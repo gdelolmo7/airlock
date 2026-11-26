@@ -1070,7 +1070,7 @@ final class DictationModel {
         case .keyUp, .cancel:
             noticeRevealTask?.cancel()
             noticeRevealTask = nil
-        case .keyDown, .tick, .pressAbandoned:
+        case .keyDown, .tick, .pressAbandoned, .nowhereToType:
             break
         }
         let limit = gesture.limit
@@ -1582,6 +1582,15 @@ final class DictationModel {
             self.route = DictationRoute.decide(probe)
             if case .focused = probe { self.targetWasConfirmed = self.route == .type }
             dictationLog("  focus probe → \(probe.shortDescription) route=\(self.route.rawValue)")
+            // A tap with nowhere to type is a hand brushing the key, not a
+            // request: called off if it locked on, and kept from locking if it
+            // is still down. Holds carry on to the clipboard as before.
+            if self.route == .copy, self.gesture.isRecording, self.gesture.locksOnTap {
+                dictationLog(self.gesture.isLocked
+                    ? "  tapped with nowhere to type — not dictating"
+                    : "  nowhere to type — a tap here won't lock on")
+                self.handle(.nowhereToType)
+            }
             if case .focused(let snapshot) = probe, FocusTarget.containsPasswordField(snapshot) {
                 dictationLog("  password field — this dictation is not kept")
                 self.historySecure = true

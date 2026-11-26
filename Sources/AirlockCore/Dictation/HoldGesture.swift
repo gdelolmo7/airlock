@@ -100,6 +100,16 @@ public struct HoldGesture: Equatable, Sendable {
         /// shortcut, not a tap, so the release that follows neither locks a
         /// new dictation on nor stops a locked one.
         case pressAbandoned
+        /// Where the words would go turned out to be no text box at all.
+        ///
+        /// A tap is only a request to dictate where there is something to type
+        /// into. Elsewhere it is far more often a hand brushing the key while
+        /// it works the trackpad (dragging tabs, moving windows), and those
+        /// brushes are as short as real taps, so their length cannot tell them
+        /// apart. A tap that already locked on is called off; one still down
+        /// will not lock when it comes up. A hold is untouched: holding the key
+        /// on purpose dictates anywhere, and lands on the clipboard there.
+        case nowhereToType
     }
 
     public enum Effect: Equatable, Sendable {
@@ -239,6 +249,15 @@ public struct HoldGesture: Equatable, Sendable {
             isStopping = false
             if startedAt != nil, !isLocked { isShared = true }
             return nil
+
+        case .nowhereToType:
+            guard startedAt != nil else { return nil }
+            guard isLocked else {
+                isShared = true
+                return nil
+            }
+            reset()
+            return .discard(.tooShort)
         }
     }
 }

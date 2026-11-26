@@ -26690,6 +26690,26 @@
           }
         }
       }
+    },
+    "Dictation stays put" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dictado no se activa solo"
+          }
+        }
+      }
+    },
+    "Dragging tabs or windows no longer starts dictation. A quick tap starts it only where you can type." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mover pestañas o ventanas ya no inicia el dictado. Un toque solo lo inicia donde puedes escribir."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -182,6 +182,45 @@ final class HoldGestureTests: XCTestCase {
         XCTAssertFalse(gesture.isLocked)
     }
 
+    /// A hand brushing the key while it drags tabs about: a tap, as short as
+    /// a real one, with no text box to type into. It must not leave the
+    /// microphone on.
+    func testATapWithNowhereToTypeIsCalledOff() {
+        var gesture = HoldGesture(locksOnTap: true)
+        gesture.apply(.keyDown(at: at(0)))
+        XCTAssertEqual(gesture.apply(.keyUp(at: at(0.03))), .lock)
+        // The look at the focus lands after the release.
+        XCTAssertEqual(gesture.apply(.nowhereToType), .discard(.tooShort))
+        XCTAssertFalse(gesture.isRecording)
+        XCTAssertFalse(gesture.isLocked)
+        // The next tap starts afresh rather than stopping anything.
+        XCTAssertEqual(gesture.apply(.keyDown(at: at(5))), .startCapture)
+    }
+
+    /// The look at the focus can land before the release, too.
+    func testATapStillDownWithNowhereToTypeDoesNotLock() {
+        var gesture = HoldGesture(locksOnTap: true)
+        gesture.apply(.keyDown(at: at(0)))
+        XCTAssertNil(gesture.apply(.nowhereToType))
+        XCTAssertEqual(gesture.apply(.keyUp(at: at(0.1))), .discard(.tooShort))
+        XCTAssertFalse(gesture.isLocked)
+    }
+
+    /// Holding on purpose still dictates anywhere; the words go to the clipboard.
+    func testAHoldWithNowhereToTypeStillFinishes() {
+        var gesture = HoldGesture(locksOnTap: true)
+        gesture.apply(.keyDown(at: at(0)))
+        XCTAssertNil(gesture.apply(.nowhereToType))
+        XCTAssertEqual(gesture.apply(.keyUp(at: at(2))), .finish(.released))
+    }
+
+    /// Nothing running: nothing to call off.
+    func testNowhereToTypeWithNoHoldDoesNothing() {
+        var gesture = HoldGesture(locksOnTap: true)
+        XCTAssertNil(gesture.apply(.nowhereToType))
+        XCTAssertEqual(gesture.apply(.keyDown(at: at(1))), .startCapture)
+    }
+
     /// The key went down to stop and became a shortcut instead: keep going.
     func testAnAbandonedPressDoesNotStopALockedDictation() {
         var gesture = HoldGesture(locksOnTap: true)
