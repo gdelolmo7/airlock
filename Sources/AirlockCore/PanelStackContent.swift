@@ -45,10 +45,19 @@ public enum PanelStackContent: Equatable, Sendable, CaseIterable {
     ///   step installs — but a rare way to strand a waiting agent is still a
     ///   way to strand one, and this is the rule that promised it would not
     ///   happen.
+    ///
+    /// - Parameter questionsLeaving: the panel opened for a question is
+    ///   closing, answered or not. It keeps the question-only layout while it
+    ///   shrinks (empty once answered, the waiting card otherwise): switching
+    ///   to `.tab` there draws the whole tab at full size for the length of
+    ///   the close (reported 2026-11-26). The
+    ///   caller clears it once the panel has closed, or the moment it stays
+    ///   open, so it never leaves an open panel empty for longer than that.
     public static func resolve(dictating: Bool,
                                demandsAttention: Bool,
                                onboarding: Bool = false,
-                               askingYou: Bool = false) -> PanelStackContent {
+                               askingYou: Bool = false,
+                               questionsLeaving: Bool = false) -> PanelStackContent {
         if onboarding { return demandsAttention ? .attentionOnly : .none }
         // The transcript owns the panel outright — see the exception above.
         // `.none`, not an emptied `.tab`: the emptied region was kept so the
@@ -66,6 +75,7 @@ public enum PanelStackContent: Equatable, Sendable, CaseIterable {
         // `.tab` once nothing is blocking, never `.none`: the flag outliving its
         // gate by one evaluation must cost a full tab, not an empty panel.
         if askingYou { return demandsAttention ? .attentionOnly : .tab }
+        if questionsLeaving { return .attentionOnly }
         return .tab
     }
 }

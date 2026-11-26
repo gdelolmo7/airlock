@@ -106,4 +106,50 @@ final class PanelStackContentTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - The panel opened for a question is closing
+
+    /// Reported 2026-11-26: answering the last card drew the whole Agents tab
+    /// at full size while the panel closed. Closing, it keeps the question's
+    /// layout, empty now, so nothing new is drawn on the way out.
+    func testAClosingPanelKeepsTheQuestionLayout() {
+        XCTAssertEqual(PanelStackContent.resolve(dictating: false, demandsAttention: false,
+                                                 questionsLeaving: true),
+                       .attentionOnly)
+    }
+
+    /// A new question arriving while the panel closes is drawn: the safety
+    /// rule holds through the close as everywhere else.
+    func testAQuestionArrivingDuringTheCloseIsDrawn() {
+        XCTAssertEqual(PanelStackContent.resolve(dictating: false, demandsAttention: true,
+                                                 questionsLeaving: true),
+                       .attentionOnly)
+    }
+
+    /// Still asking wins over leaving: a question still waiting keeps its
+    /// meaning, and a cleared one hands the tab back as before.
+    func testAskingYouStillDecidesWhenSet() {
+        for attention in [true, false] {
+            XCTAssertEqual(
+                PanelStackContent.resolve(dictating: false, demandsAttention: attention,
+                                          askingYou: true, questionsLeaving: true),
+                PanelStackContent.resolve(dictating: false, demandsAttention: attention,
+                                          askingYou: true),
+                "attention=\(attention)")
+        }
+    }
+
+    /// Dictation and setup own the panel through a close too.
+    func testLeavingChangesNothingElseOwnsThePanel() {
+        for attention in [true, false] {
+            for (dictating, onboarding) in [(true, false), (false, true)] {
+                XCTAssertEqual(
+                    PanelStackContent.resolve(dictating: dictating, demandsAttention: attention,
+                                              onboarding: onboarding, questionsLeaving: true),
+                    PanelStackContent.resolve(dictating: dictating, demandsAttention: attention,
+                                              onboarding: onboarding),
+                    "attention=\(attention) d=\(dictating) o=\(onboarding)")
+            }
+        }
+    }
 }

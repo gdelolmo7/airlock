@@ -26670,6 +26670,26 @@
           }
         }
       }
+    },
+    "Answers close the notch" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Responder cierra el notch"
+          }
+        }
+      }
+    },
+    "Answer an agent's question and the notch closes straight away, without growing first." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Responde a la pregunta de un agente y el notch se cierra al momento, sin agrandarse antes."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

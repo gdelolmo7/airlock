@@ -93,7 +93,7 @@ struct NotchExpandedView: View {
                     // The way back to the whole tab, when what opened the panel
                     // was the question. Under the cards, so it never sits
                     // between you and the one with a deadline.
-                    if focusesQuestions {
+                    if focusesQuestions || leavesQuestions {
                         ShowAllAgentsLink { uiState.askingYou = false }
                     }
                 }
@@ -424,7 +424,8 @@ struct NotchExpandedView: View {
         PanelStackContent.resolve(dictating: dictationOwnsPanel,
                                   demandsAttention: registry.demandsAttention,
                                   onboarding: panelIsTaken,
-                                  askingYou: focusesQuestions)
+                                  askingYou: focusesQuestions,
+                                  questionsLeaving: leavesQuestions)
     }
 
     /// Dictation's surface is on screen: a hold, its notice or card, or the
@@ -440,6 +441,12 @@ struct NotchExpandedView: View {
     /// the stack rule, by the prompt bar, and by the "Show all" link.
     private var focusesQuestions: Bool {
         uiState.askingYou && uiState.selectedTab == .agents
+    }
+
+    /// The panel opened for a question is shrinking away from it, answered or
+    /// not (`NotchUIState.questionsLeaving`).
+    private var leavesQuestions: Bool {
+        uiState.questionsLeaving && uiState.selectedTab == .agents
     }
 
     /// Setup, a new version's card or a one-time question owns the panel

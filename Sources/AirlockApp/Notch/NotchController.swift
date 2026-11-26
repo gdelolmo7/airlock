@@ -30,6 +30,7 @@ final class NotchUIState {
         didSet {
             guard selectedTab != oldValue else { return }
             askingYou = false
+            questionsLeaving = false
             tabChanged()
         }
     }
@@ -46,6 +47,19 @@ final class NotchUIState {
     /// arrival and the gate hotkey — and cleared by "Show all", by another
     /// tab, by the panel closing, and by the last question being answered.
     var askingYou = false
+    /// The panel opened for a question is closing, because the last question
+    /// was answered or because it was closed without an answer: it keeps the
+    /// question-only layout (empty once answered, the waiting card otherwise)
+    /// until it has finished shrinking.
+    /// Without it the panel draws the whole Agents tab at full size for the
+    /// length of the close, which was reported on 2026-11-26 as "as soon as I
+    /// click Always, the notch expands to full size for a bit and then
+    /// disappears". The same fix as `whatsNewLeaving`, with one difference:
+    /// answering a gate sends more state changes straight after (the bridge
+    /// settling it, "Always" settling the queue), so a pass that finds the
+    /// panel already collapsing must not clear it. Only a panel that stays or
+    /// comes back open clears it early, and then it shows the tab.
+    var questionsLeaving = false
     /// A question card's own words field was clicked: the panel takes the
     /// keyboard the way the gate hotkey would, so typing lands here and the
     /// keyboard goes back once the card is answered. Set by the controller.
@@ -2477,6 +2491,7 @@ final class NotchController {
             stickyExpand = true
             uiState.selectedTab = .agents
             uiState.askingYou = true
+            uiState.questionsLeaving = false
             announceGate()
             Moments.shared.announce(.gateArrived)
         } else if let promoted {
@@ -2487,6 +2502,9 @@ final class NotchController {
         }
         if attention == 0, lastAttention > 0 {
             stickyExpand = false // resolved → get out of the way
+            // Still drawn as the question, now empty, through the collapse
+            // this causes. See `questionsLeaving`.
+            if uiState.askingYou { uiState.questionsLeaving = true }
             uiState.askingYou = false
             // And give the keyboard back, but only if the gate is what took it.
             // Collapsing does not order the panel out (it is one window across
@@ -2810,8 +2828,13 @@ final class NotchController {
             uiState.crashQuestionLeaving = false
             uiState.usageQuestionLeaving = false
             uiState.onboardingLeaving = nil
+            // Only when the panel is staying open: a pass during the collapse
+            // lands here too. See `questionsLeaving`.
+            if desired == .expanded { uiState.questionsLeaving = false }
             return
         }
+        // Opening again: draw the tab, not the emptied question.
+        if desired == .expanded { uiState.questionsLeaving = false }
         // The panel is about to get SMALLER because we asked it to — a drop
         // settling, a tap, the chevron, a gate resolving. `.onHover` reports
         // that as an exit, and `HoverArbiter` is built to ignore an exit the
@@ -2847,7 +2870,13 @@ final class NotchController {
         if shrinking { calendar.select(day: nil) }
         // Closing ends the "an agent is asking" view: reopened by hand, the
         // panel is the tab you chose. The next gate's arrival sets it again.
-        if shrinking { uiState.askingYou = false }
+        // Still drawn as the question through the shrink, the card included
+        // while it waits: clearing it alone drew the whole Agents tab at full
+        // size on the way out. See `questionsLeaving`.
+        if shrinking {
+            if uiState.askingYou { uiState.questionsLeaving = true }
+            uiState.askingYou = false
+        }
         // The system meters are drawn by a panel section and nothing else, so
         // this is the only signal that tells them whether anyone is reading.
         // Expanded, not merely visible: the compact island has never carried a
@@ -3165,6 +3194,7 @@ final class NotchController {
             self?.uiState.crashQuestionLeaving = false
             self?.uiState.usageQuestionLeaving = false
             self?.uiState.onboardingLeaving = nil
+            self?.uiState.questionsLeaving = false
         }
     }
 
