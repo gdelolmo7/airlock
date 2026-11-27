@@ -266,8 +266,14 @@ public enum MeetingPage {
     /// "Mapa", heard as ["napa", "mapá"]. Nil for any other line.
     public static func word(_ text: String) -> (best: String, heard: [String])? {
         let marker = "** — \(heardAs) "
-        guard text.hasPrefix("**"), let split = text.range(of: marker) else { return nil }
-        let best = text[text.index(text.startIndex, offsetBy: 2)..<split.lowerBound]
+        // Looked for after the opening stars: the marker begins with two of
+        // its own, so on a line whose word had been deleted it was found at
+        // the very start and the range below ran backwards, which is a crash
+        // every time that call's notes were opened.
+        guard text.hasPrefix("**") else { return nil }
+        let opened = text.index(text.startIndex, offsetBy: 2)
+        guard let split = text.range(of: marker, range: opened..<text.endIndex) else { return nil }
+        let best = text[opened..<split.lowerBound]
         var heard: [String] = []
         var rest = text[split.upperBound...]
         while let open = rest.firstIndex(of: "“"),

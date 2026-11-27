@@ -18,6 +18,25 @@ final class PolicyEngineTests: XCTestCase {
         XCTAssertEqual(PolicyEngine.evaluate(bash("git push"), policy: p), .deny(rule: "Bash(git push*)"))
     }
 
+    /// A wildcard never APPROVES a chained command, and that guard used to sit
+    /// in front of deny rules too: the rule was skipped, and the broad allow
+    /// rule under it approved the command without asking.
+    func testADenyRuleStillDeniesAChainedCommand() throws {
+        let p = try policy("allow:\n  - Bash\ndeny:\n  - Bash(*npm publish*)")
+        for command in ["npm publish", "echo hi; npm publish", "cd pkg && npm publish",
+                        "npm publish > log.txt", "npm publish | tee log", "true\nnpm publish"] {
+            XCTAssertEqual(PolicyEngine.evaluate(bash(command), policy: p),
+                           .deny(rule: "Bash(*npm publish*)"), command)
+        }
+    }
+
+    func testADenyRuleStillDeniesAPathThatClimbs() throws {
+        let p = try policy("allow:\n  - Write\ndeny:\n  - Write(*/.env*)")
+        let request = PermissionRequest(id: "r", toolName: "Write", summary: "Write",
+                                        target: "/proj/sub/../.env", createdAt: Date())
+        XCTAssertEqual(PolicyEngine.evaluate(request, policy: p), .deny(rule: "Write(*/.env*)"))
+    }
+
     func testRiskFloorBeatsAllow() throws {
         // Even an explicit allow cannot auto-approve a risky command.
         let p = try policy("allow:\n  - Bash(sudo rm -rf /tmp/x)")

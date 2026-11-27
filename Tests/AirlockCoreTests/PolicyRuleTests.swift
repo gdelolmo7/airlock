@@ -65,5 +65,7 @@ final class PolicyRuleTests: XCTestCase {
         )
         // Newlines collapse so the rule stays a single line.
         XCTAssertEqual(PolicyRule.exactRuleText(for: bash("echo a\necho b")), "Bash(echo a echo b)")
+        // What a pattern would read as a wildcard is written as itself.
+        XCTAssertEqual(PolicyRule.exactRuleText(for: bash("ls *.txt")), "Bash(ls \\*.txt)")
     }
 }

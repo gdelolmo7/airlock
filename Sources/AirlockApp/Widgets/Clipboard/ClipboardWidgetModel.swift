@@ -166,6 +166,11 @@ final class ClipboardWidgetModel {
         didSet {
             guard isEnabled != oldValue else { return }
             toggle.value = isEnabled
+            // Start from the pasteboard as it is now. The count was last read
+            // before history went off, so the first look after it came back on
+            // found a change and kept whatever had been copied in between —
+            // the one thing Settings says does not happen with history off.
+            if isEnabled { lastChangeCount = pasteboard.changeCount }
             isEnabled ? startPolling() : stopPolling()
             // The hotkey's only job is to open the panel on the clipboard tab,
             // and a switched-off widget has no such tab — the key still fired

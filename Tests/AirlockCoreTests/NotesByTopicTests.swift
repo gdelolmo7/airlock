@@ -326,6 +326,8 @@ final class NotesByTopicPageTests: XCTestCase {
         XCTAssertEqual(MeetingPage.word("**Mapa** — heard as “napa”, “mapá”")?.heard, ["napa", "mapá"])
         XCTAssertNil(MeetingPage.word("**Mapa** — heard as nothing"))
         XCTAssertNil(MeetingPage.word("Mapa — heard as “napa”"))
+        // The word deleted by hand: read as no word, where it used to crash.
+        XCTAssertNil(MeetingPage.word("** — heard as “napa”"))
         XCTAssertEqual(MeetingPage.question("Why? — _Because_").context, "Because")
         XCTAssertNil(MeetingPage.question("Why – not now?").context)
         XCTAssertNil(MeetingPage.question("Why? — _ _").context)

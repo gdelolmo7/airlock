@@ -57,13 +57,15 @@ public struct PolicyDocument: Equatable, Sendable {
     public mutating func insert(_ ruleText: String, into kind: PolicyRuleKind) -> Bool {
         guard let rule = Self.canonical(ruleText), !contains(rule, in: kind) else { return false }
 
+        guard let line = Self.line(for: rule) else { return false }
+
         var lines = Self.split(text)
         if let header = Self.headerIndex(lines, kind) {
-            lines.insert("  - \(rule)", at: header + 1)
+            lines.insert(line, at: header + 1)
         } else {
             // No such section yet — append one rather than refusing.
             if lines.last == "" { lines.removeLast() }
-            lines.append(contentsOf: ["", "\(kind.rawValue):", "  - \(rule)", ""])
+            lines.append(contentsOf: ["", "\(kind.rawValue):", line, ""])
         }
         text = lines.joined(separator: "\n")
         return true
@@ -86,6 +88,20 @@ public struct PolicyDocument: Equatable, Sendable {
     }
 
     // MARK: - Line analysis
+
+    /// The line that holds `rule`, or nil when no line this file can hold
+    /// reads back as it.
+    ///
+    /// Written bare when that is enough, in quotes when it is not. A rule from
+    /// a real command can hold ` #`, which starts a comment: "Always" on
+    /// `npm test && npm run build # ci` wrote a line the parser read as a rule
+    /// with no closing bracket, and one line like that makes the whole file
+    /// unreadable, so every other rule in it, the deny rules included,
+    /// stopped counting until somebody mended it by hand. So nothing is
+    /// written unless the parser reads this very rule back from it.
+    private static func line(for rule: String) -> String? {
+        ["  - \(rule)", "  - \"\(rule)\"", "  - '\(rule)'"].first { Self.rule(on: $0) == rule }
+    }
 
     private static func split(_ text: String) -> [String] {
         text.components(separatedBy: "\n")

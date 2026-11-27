@@ -189,6 +189,11 @@ final class SessionStateTests: XCTestCase {
             SessionState.displayLine("## Summary\n\n- fixed   parser\n- added tests"),
             "Summary · fixed parser · added tests")
 
+        // Only at the start of a line. A dash, plus or star inside one stays.
+        XCTAssertEqual(SessionState.displayLine("what is 2 + 2"), "what is 2 + 2")
+        XCTAssertEqual(SessionState.displayLine("run the tests - then fix lint\na * b, see # 12"),
+                       "run the tests - then fix lint a * b, see # 12")
+
         // Inline emphasis survives for the renderer to style.
         XCTAssertEqual(SessionState.displayLine("**Try** `code` [sha](x)"), "**Try** `code` [sha](x)")
 

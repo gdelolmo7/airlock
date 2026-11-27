@@ -186,7 +186,7 @@ public struct PolicyStore: Sendable {
     // MARK: - Templates
 
     public static let globalTemplate = """
-    # agentic-notch policy
+    # Airlock policy
     #
     # The notch consults this file before interrupting you:
     #   deny rules   → auto-denied (the agent is told which rule)

@@ -202,8 +202,10 @@ public enum PolicySuggestions {
             // broad `Bash(git *)` covers `Bash(git status)`, and re-suggesting
             // it would be noise.
             let request = matching[0].asRequest
-            let existing = kind == .allow ? policy.allow : policy.deny
-            if existing.contains(where: { $0.matches(request) }) { continue }
+            let handled = kind == .allow
+                ? policy.allow.contains { $0.matches(request) }
+                : policy.deny.contains { $0.denies(request) }
+            if handled { continue }
 
             suggestions.append(PolicySuggestion(
                 ruleText: ruleText,

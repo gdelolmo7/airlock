@@ -181,7 +181,7 @@ final class PolicyStoreEditingTests: XCTestCase {
     func testAddCreatesTheFileFromTheTemplate() throws {
         XCTAssertTrue(try store.add("Bash(npm test)", kind: .allow))
         let text = try String(contentsOf: store.globalFileURL, encoding: .utf8)
-        XCTAssertTrue(text.contains("# agentic-notch policy"))
+        XCTAssertTrue(text.contains("# Airlock policy"))
         XCTAssertTrue(store.load(projectRoot: nil).policy.allow.contains { $0.text == "Bash(npm test)" })
     }
 

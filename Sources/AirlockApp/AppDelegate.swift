@@ -40,6 +40,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var repositoryWidget: RepositoryWidgetModel?
     private var updater: UpdaterModel?
     private var license: LicenseModel?
+    /// The key from an `airlock://activate` link that arrived before `license`
+    /// existed. See `application(_:open:)`.
+    private var activationKeyWaiting: String?
     /// The limits last passed on by `watchPlanLimits`.
     private var planLimits: PlanLimits?
     private var systemControls: SystemControlsModel?
@@ -154,8 +157,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in OwnerMarkQuestion.ask(keeping: mark, in: UsageCounts.shared) }
             return
         }
-        guard let key = urls.lazy.compactMap({ ActivationURL.key(from: $0) }).first,
-              let license else { return }
+        guard let key = urls.lazy.compactMap({ ActivationURL.key(from: $0) }).first else { return }
+        guard let license else {
+            // A link that LAUNCHED the app arrives before
+            // `applicationDidFinishLaunching` has made the licence. It used to
+            // be dropped here, so paying and clicking "Open Airlock" with the
+            // app closed left it on Free without a word. Kept, and applied the
+            // moment there is a licence to apply it to.
+            activationKeyWaiting = key
+            return
+        }
         // A key that went in shows Settings › Plans already on the new plan,
         // where "Finish paying in your browser" has turned into "You're on
         // Plus". One that failed to verify leaves the page waiting, which is
@@ -213,6 +224,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // starts checking with the server further down, as it always has.
         let license = LicenseModel()
         self.license = license
+        if let key = activationKeyWaiting {
+            activationKeyWaiting = nil
+            Task { @MainActor [weak self] in
+                if await license.apply(key) { self?.appWindow?.show(pane: .license) }
+            }
+        }
         // Usage counts, for people who said yes (`UsageCounts`). After the
         // licence, whose plan every batch carries, and before anything that
         // counts. A demo run never starts them, so it never sends or touches

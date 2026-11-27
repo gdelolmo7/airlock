@@ -29,6 +29,11 @@ final class RuleGeneralizerTests: XCTestCase {
             bash("echo hi && rm -rf /tmp/x"), bash("cat a.txt | grep b"),
             edit("/Users/g/proj/src/app.ts"), edit("/tmp/notes.md"),
             PermissionRequest(id: "1", toolName: "Read", summary: "Read", createdAt: epoch),
+            // Characters a pattern reads as something else, and more than one line.
+            bash("ls *.txt | wc -l"), bash("ls *.txt -la"), bash("grep -r \"a\\.b\" src"),
+            bash("git status\n# now the diff\ngit diff"), bash("test [ -f x ] && echo y"),
+            edit("/Users/g/proj/app/[slug]/page.tsx"), edit("/Users/g/proj/what?.md"),
+            edit("/Users/g/proj/a*b/c.[ab]"),
         ]
         for request in requests {
             for candidate in RuleGeneralizer.candidates(for: request) {
@@ -36,6 +41,41 @@ final class RuleGeneralizerTests: XCTestCase {
                 XCTAssertTrue(rule.matches(request),
                               "\(candidate.text) does not match \(PolicyRule.subject(of: request) ?? "-")")
             }
+        }
+    }
+
+    /// A command of more than one line is as compound as one with `;` in it.
+    /// Read after its newlines had become spaces, it was widened into
+    /// `Bash(git status # now the diff git *)`.
+    func testACommandOfSeveralLinesIsNotWidened() {
+        let request = bash("git status\n# now the diff\ngit diff")
+        XCTAssertEqual(texts(request), ["Bash(git status # now the diff git diff)"])
+        XCTAssertTrue(RuleGeneralizer.recommended(for: request).isExact)
+    }
+
+    /// "Always" is these two steps: the recommended rule, written to the file.
+    /// Whatever the command holds, the file still loads afterwards, the rules
+    /// already in it still count, and the command is approved next time.
+    func testTheRecommendedRuleSurvivesTheFileAndApprovesItsCommand() throws {
+        let requests = [
+            bash("npm test && npm run build # ci"), bash("git status\n# now the diff\ngit diff"),
+            bash("echo \"a # b\" && true"), bash("echo 'it is' && true # \"quoted\""),
+            bash("ls *.txt | wc -l"), bash("git log --oneline -5"),
+            edit("/Users/g/proj/app/[slug]/page.tsx"), edit("/Users/g/proj/notes #1.md"),
+        ]
+        for request in requests {
+            var document = PolicyDocument("allow:\n  - Read\ndeny:\n  - Bash(*production*)\n")
+            let rule = RuleGeneralizer.recommended(for: request).text
+            XCTAssertTrue(document.insert(rule, into: .allow), rule)
+            let policy = try PolicyParser.parse(document.text)
+            XCTAssertEqual(policy.allow.count, 2, rule)
+            XCTAssertEqual(policy.deny.map(\.text), ["Bash(*production*)"], rule)
+            XCTAssertTrue(document.contains(rule, in: .allow), rule)
+            guard case .allow = PolicyEngine.evaluate(request, policy: policy) else {
+                XCTFail("\(rule) does not approve the command it was written from"); continue
+            }
+            XCTAssertTrue(document.remove(rule, from: .allow), rule)
+            XCTAssertEqual(try PolicyParser.parse(document.text).allow.map(\.text), ["Read"], rule)
         }
     }
 

@@ -45,8 +45,12 @@ public enum RuleGeneralizer {
             return [exact] // tool-only rule; there is nothing to widen
         }
 
+        // Asked of the request as it arrived. `subject` has had its newlines
+        // turned into spaces, and a newline ends a shell command as surely as
+        // `;` does: a two-line command read as one line was widened into
+        // `Bash(git status # now the diff git *)`, a rule for nothing.
         let wider = request.toolName == "Bash"
-            ? commandCandidates(tool: request.toolName, command: subject)
+            ? (PolicyRule.escapesWildcard(request) ? [] : commandCandidates(tool: request.toolName, command: subject))
             : pathCandidates(tool: request.toolName, path: subject)
         return [exact] + wider
     }
@@ -94,7 +98,7 @@ public enum RuleGeneralizer {
         // Widest last, so a picker reads narrow → broad.
         return prefixes.reversed().map { prefix in
             let joined = prefix.joined(separator: " ")
-            return RuleCandidate(text: "\(tool)(\(joined) *)",
+            return RuleCandidate(text: "\(tool)(\(PolicyRule.literal(joined)) *)",
                                  summary: String(localized: "Any `\(joined)` command"),
                                  isExact: false)
         }
@@ -110,14 +114,14 @@ public enum RuleGeneralizer {
         let directory = url.deletingLastPathComponent().path
         if directory != "/" && !directory.isEmpty {
             result.append(RuleCandidate(
-                text: "\(tool)(\(directory)/*)",
+                text: "\(tool)(\(PolicyRule.literal(directory))/*)",
                 summary: String(localized: "Any file in \(url.deletingLastPathComponent().lastPathComponent)/"),
                 isExact: false))
         }
 
         let ext = url.pathExtension
         if !ext.isEmpty {
-            result.append(RuleCandidate(text: "\(tool)(*.\(ext))",
+            result.append(RuleCandidate(text: "\(tool)(*.\(PolicyRule.literal(ext)))",
                                         summary: String(localized: "Any .\(ext) file, anywhere"),
                                         isExact: false))
         }
