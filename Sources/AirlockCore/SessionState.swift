@@ -335,20 +335,30 @@ public struct SessionState: Codable, Sendable, Equatable {
             if trimmed.allSatisfy({ $0 == "-" || $0 == "=" }), trimmed.count >= 3 {
                 continue                                     // setext rule / hr
             }
-            kept.append(trimmed)
+            kept.append(unmarked(trimmed))
         }
 
         // A reply that is ONLY a table or code block would vanish — never
         // render nothing; fall back to the raw text in that case.
         var text = kept.joined(separator: " ").trimmingCharacters(in: .whitespaces)
-        if text.isEmpty { text = raw }
+        if text.isEmpty {
+            text = raw.components(separatedBy: .newlines)
+                .map { unmarked($0.trimmingCharacters(in: .whitespaces)) }
+                .joined(separator: " ")
+        }
 
-        text = text.replacingOccurrences(
-            of: "(^|\\s)#{1,6}\\s+", with: "$1", options: .regularExpression)
-        text = text.replacingOccurrences(
-            of: "(^|\\s)[-*+]\\s+", with: "$1· ", options: .regularExpression)
         text = text.replacingOccurrences(of: "```", with: "")
         return oneLine(text, limit: limit)
+    }
+
+    /// One line without the heading or list mark it begins with.
+    ///
+    /// Line by line, before the lines are joined. Done afterwards, "the start
+    /// of a line" had become "after any space", so `what is 2 + 2` was shown
+    /// as "what is 2 · 2" and `run the tests - then fix lint` lost its dash.
+    static func unmarked(_ line: String) -> String {
+        line.replacingOccurrences(of: "^#{1,6}\\s+", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "^[-*+]\\s+", with: "· ", options: .regularExpression)
     }
 
     /// Collapse whitespace runs (newlines included) and cap the length.

@@ -1,7 +1,7 @@
 import Foundation
 import AirlockCore
 
-// agentic-notch-hook — the tiny CLI agents invoke.
+// airlock-hook — the tiny CLI agents invoke.
 //
 // Contract: read the agent's JSON on stdin, forward it to the app over the
 // bridge socket, and — only for a permission gate — wait for a decision and

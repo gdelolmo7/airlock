@@ -209,11 +209,16 @@ public enum SpokenCommands {
                 if !rule.isBreak, continues { insert += " " }
                 let offset = result.distance(from: result.startIndex, to: low) + insert.count
                 result.replaceSubrange(low..<high, with: insert)
-                let next = result.index(result.startIndex, offsetBy: offset)
+                // Never past the end. What goes in can join what is beside it
+                // into one character (a new line after a carriage return), and
+                // the text is then a character shorter than was counted.
+                let next = result.index(result.startIndex, offsetBy: offset, limitedBy: result.endIndex)
+                    ?? result.endIndex
                 if let last = rule.output.last, ".?!\n".contains(last) {
                     result = capitalisingFirstLetter(in: result, at: next)
                 }
-                from = result.index(result.startIndex, offsetBy: offset)
+                from = result.index(result.startIndex, offsetBy: offset, limitedBy: result.endIndex)
+                    ?? result.endIndex
             }
         }
         return result

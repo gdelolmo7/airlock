@@ -1668,7 +1668,9 @@ private struct PolicyRows: View {
     }
 
     private func add() {
-        guard let parsed else { return }
+        // Return in the field comes here too, and must stop where the button
+        // does: see the note on its `disabled`.
+        guard let parsed, !model.scopedPolicy.parseFailed else { return }
         model.addPolicyRule(parsed.canonicalText, kind: draftKind)
         draft = ""
     }

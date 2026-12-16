@@ -468,7 +468,9 @@ final class SettingsModel {
     }
 
     func revealPolicy() {
-        NSWorkspace.shared.activateFileViewerSelecting([store.globalFileURL])
+        // The file this pane is showing, as "Open in editor" above. It was the
+        // global file whatever the scope.
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: scopedPolicy.path)])
     }
 
     // MARK: - Helpers

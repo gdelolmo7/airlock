@@ -51,10 +51,10 @@ the CLI does, in-app.
 
 ```bash
 swift build
-swift run NotchSetup install                    # Claude Code → ~/.claude/settings.json
-swift run NotchSetup install --agent codex      # Codex → ~/.codex/config.toml (managed block)
-swift run NotchSetup status  [--agent codex]
-swift run NotchSetup uninstall [--agent codex]   # removes only our entries, preserves yours
+swift run airlock-setup install                    # Claude Code → ~/.claude/settings.json
+swift run airlock-setup install --agent codex      # Codex → ~/.codex/config.toml (managed block)
+swift run airlock-setup status  [--agent codex]
+swift run airlock-setup uninstall [--agent codex]   # removes only our entries, preserves yours
 ```
 
 Hooks **fail open**: if the app isn't running, your agent is unaffected.
@@ -74,7 +74,7 @@ The notch auto-handles the boring 90% and only interrupts you for the risky
 10%.
 
 ```bash
-swift run NotchSetup init-policy   # writes a commented starter policy
+swift run airlock-setup init-policy   # writes a commented starter policy
 ```
 
 Rules live in `~/.airlock/policy.yaml` (global), merged with your own rules

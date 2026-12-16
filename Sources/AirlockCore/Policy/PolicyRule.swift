@@ -53,17 +53,59 @@ public struct PolicyRule: Sendable, Equatable, Hashable {
         return "\(tool)(\(pattern))"
     }
 
+    /// Whether this rule, as an ALLOW rule, covers the request.
     public func matches(_ request: PermissionRequest) -> Bool {
+        covers(request, stretching: false)
+    }
+
+    /// Whether this rule, as a DENY rule, covers the request.
+    ///
+    /// Not `matches`. That one refuses to let a wildcard reach over a chained
+    /// command or a path with `..` in it, because approving more than was
+    /// written is the dangerous direction. For a deny rule the dangerous
+    /// direction is the other one, and the same refusal meant
+    /// `Bash(*npm publish*)` stopped nothing once the command read
+    /// `cd pkg && npm publish`: the rule was skipped, and a broad allow rule
+    /// below it then approved the command without asking.
+    public func denies(_ request: PermissionRequest) -> Bool {
+        covers(request, stretching: true)
+    }
+
+    private func covers(_ request: PermissionRequest, stretching: Bool) -> Bool {
         guard tool == request.toolName else { return false }
         guard let pattern else { return true } // tool-only rule
         guard let subject = Self.subject(of: request) else { return false }
-        if Self.isWildcard(pattern), Self.escapesWildcard(request) { return false }
+        if !stretching, Self.isWildcard(pattern), Self.escapesWildcard(request) { return false }
         return fnmatch(pattern, subject, 0) == 0
     }
 
-    /// Whether a pattern can match more than one subject.
+    /// Whether a pattern can match more than one subject. A character with a
+    /// backslash before it is that character and nothing more, as `fnmatch`
+    /// reads it, so `ls \*.txt` is not a wildcard.
     static func isWildcard(_ pattern: String) -> Bool {
-        pattern.contains { "*?[".contains($0) }
+        var escaped = false
+        for character in pattern {
+            if escaped { escaped = false; continue }
+            if character == "\\" { escaped = true; continue }
+            if "*?[".contains(character) { return true }
+        }
+        return false
+    }
+
+    /// `text` as a pattern that matches only itself: a backslash before each
+    /// character `fnmatch` would read as something else.
+    ///
+    /// A rule written from a real command or path used to carry it verbatim,
+    /// so "Always" on `app/[slug]/page.tsx` wrote a rule for a file named
+    /// `s`, `l`, `u` or `g`, and one on `ls *.txt | wc -l` wrote a wildcard
+    /// that could never approve a piped command. Both asked again every time.
+    static func literal(_ text: String) -> String {
+        var result = ""
+        for character in text {
+            if "*?[\\".contains(character) { result.append("\\") }
+            result.append(character)
+        }
+        return result
     }
 
     /// A subject no wildcard rule may approve, so it falls through to asking.
@@ -93,7 +135,7 @@ public struct PolicyRule: Sendable, Equatable, Hashable {
     /// `Bash(git status)` or `Read`.
     public static func exactRuleText(for request: PermissionRequest) -> String {
         guard let subject = subject(of: request) else { return request.toolName }
-        return "\(request.toolName)(\(subject))"
+        return "\(request.toolName)(\(literal(subject)))"
     }
 
     /// Collapse whitespace runs (including newlines) so patterns and subjects

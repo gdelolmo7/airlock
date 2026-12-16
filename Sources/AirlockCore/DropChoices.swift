@@ -302,10 +302,11 @@ public struct DropAbilities: Equatable, Sendable {
     public var writablePictures: Set<String>
     /// Vision can lift a subject off its background.
     public var cutsOut: Bool
-    /// A speech model for this Mac's language is there to write a recording out.
+    /// A speech model for this Mac's language is there to write a recording or
+    /// a film out.
     public var writesOut: Bool
-    /// A recording can be read into call notes right now (nothing else being
-    /// read).
+    /// A recording or a film can be read into call notes right now (nothing
+    /// else being read).
     public var takesNotes: Bool
 
     public init(writablePictures: Set<String>, cutsOut: Bool = true, writesOut: Bool = true,
@@ -355,6 +356,9 @@ public struct DropOffer: Equatable, Sendable {
         let count = sources.count
         let several = count > 1
         let inOrder: [DropChoice] = several ? [.nameInOrder] : []
+        // What a recording or a film says: its words, and notes from one.
+        let spoken: [DropChoice] = (abilities.writesOut ? [.writeItOut] : [])
+            + (abilities.takesNotes && !several ? [.notesFromIt] : [])
 
         if case .picture = first, sources.allSatisfy(\.isPicture) {
             let shared = Self.shared(sources.map { source -> PictureFormat? in
@@ -379,18 +383,15 @@ public struct DropOffer: Equatable, Sendable {
         if case .video = first, sources.allSatisfy(\.isVideo) {
             let allMP4 = sources.allSatisfy { $0 == .video(isMP4: true) }
             return DropOffer(formats: (allMP4 ? [] : [.mp4]) + [.gif, .soundOnly],
-                             actions: [.smaller, .noSound] + inOrder, count: count)
+                             actions: [.smaller, .noSound] + spoken + inOrder, count: count)
         }
         if case .audio = first, sources.allSatisfy(\.isAudio) {
             let shared = Self.shared(sources.map { source -> AudioFormat? in
                 if case .audio(let format) = source { return format }
                 return nil
             })
-            var actions: [DropChoice] = []
-            if abilities.writesOut { actions.append(.writeItOut) }
-            if abilities.takesNotes, !several { actions.append(.notesFromIt) }
             return DropOffer(formats: AudioFormat.allCases.filter { $0 != shared }.map(DropChoice.audio),
-                             actions: actions + inOrder, count: count)
+                             actions: spoken + inOrder, count: count)
         }
         if case .document = first, sources.allSatisfy(\.isDocument) {
             let shared = Self.shared(sources.map { source -> DocumentFormat? in

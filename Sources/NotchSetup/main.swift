@@ -1,11 +1,11 @@
 import Foundation
 import AirlockCore
 
-// agentic-notch-setup — installs/removes an agent's hook wiring.
+// airlock-setup — installs/removes an agent's hook wiring.
 //
-//   agentic-notch-setup install   [--agent claude-code] [--hook-path PATH]
-//   agentic-notch-setup status    [--agent claude-code]
-//   agentic-notch-setup uninstall [--agent claude-code]
+//   airlock-setup install   [--agent claude-code] [--hook-path PATH]
+//   airlock-setup status    [--agent claude-code]
+//   airlock-setup uninstall [--agent claude-code]
 
 func argument(_ name: String) -> String? {
     let args = CommandLine.arguments
@@ -49,7 +49,7 @@ let installer = integration.installer
 switch command {
 case "install":
     guard let sourceHook = resolveSourceHook(explicit: argument("--hook-path")) else {
-        fail("Could not find the agentic-notch-hook binary next to this tool. Pass --hook-path.")
+        fail("Could not find the airlock-hook binary next to this tool. Pass --hook-path.")
     }
     do {
         let staged = try HookBinaryStager.stage(from: sourceHook)
@@ -84,12 +84,12 @@ case "uninstall":
 
 default:
     print("""
-    agentic-notch-setup — wire a coding agent's hooks to the notch
+    airlock-setup — wire a coding agent's hooks to the notch
 
     USAGE:
-      agentic-notch-setup install     [--agent \(source)] [--hook-path PATH]
-      agentic-notch-setup status      [--agent \(source)]
-      agentic-notch-setup uninstall   [--agent \(source)]
-      agentic-notch-setup init-policy   write a starter ~/.airlock/policy.yaml
+      airlock-setup install     [--agent \(source)] [--hook-path PATH]
+      airlock-setup status      [--agent \(source)]
+      airlock-setup uninstall   [--agent \(source)]
+      airlock-setup init-policy   write a starter ~/.airlock/policy.yaml
     """)
 }

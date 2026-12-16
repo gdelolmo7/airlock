@@ -13,8 +13,7 @@ import XCTest
 /// those sentences is caught on its own, before that.
 ///
 /// It misses sentences built far from where they are drawn (a `return` in a
-/// helper). It is a fence, not a proof; `docs/b1-before-after.md` is the
-/// read-through.
+/// helper). It is a fence, not a proof.
 final class HouseWordsTests: XCTestCase {
     /// Whole words, case-insensitive. Each maps to what to say instead, so the
     /// failure tells the next person the fix rather than the rule.

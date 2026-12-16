@@ -60,7 +60,15 @@ final class DropOfferTests: XCTestCase {
     func testAFilm() {
         XCTAssertEqual(offer([.video(isMP4: false)]).formats, [.mp4, .gif, .soundOnly])
         XCTAssertEqual(offer([.video(isMP4: true)]).formats, [.gif, .soundOnly], "no MP4 copy of an MP4")
-        XCTAssertEqual(offer([.video(isMP4: false)]).actions, [.smaller, .noSound])
+        XCTAssertEqual(offer([.video(isMP4: false)]).actions, [.smaller, .noSound, .writeItOut, .notesFromIt])
+    }
+
+    /// A film's words and notes follow the same rules as a recording's.
+    func testFilmActionsNeedTheMac() {
+        let abilities = DropAbilities(writablePictures: [], writesOut: false, takesNotes: false)
+        XCTAssertEqual(offer([.video(isMP4: true)], abilities).actions, [.smaller, .noSound])
+        XCTAssertEqual(offer([.video(isMP4: true), .video(isMP4: false)]).actions,
+                       [.smaller, .noSound, .writeItOut, .nameInOrder], "notes are from one film")
     }
 
     /// Any sound file, MP3 included.

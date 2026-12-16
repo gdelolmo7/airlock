@@ -9,6 +9,13 @@ final class SpokenCommandsTests: XCTestCase {
 
     // MARK: Punctuation
 
+    /// A new line put after a carriage return becomes one character with it,
+    /// which left the text shorter than was counted and crashed.
+    func testALineBreakBesideACarriageReturnDoesNotCrash() {
+        XCTAssertEqual(SpokenCommands.apply("one\rnew line").text, "one\r\n")
+        _ = SpokenCommands.apply("\rnew paragraph two")
+    }
+
     func testCommaAndFullStop() {
         XCTAssertEqual(said("Hello comma how are you full stop").text, "Hello, how are you.")
     }

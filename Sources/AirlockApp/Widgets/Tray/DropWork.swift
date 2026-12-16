@@ -154,15 +154,18 @@ enum DropWork {
                               text: parts.isEmpty ? nil : parts.joined(separator: "\n\n"))
     }
 
-    /// What is said in every recording dragged, for the clipboard, in drag
-    /// order and a blank line apart. One that can't be heard leaves the
-    /// others' words.
+    /// What is said in every recording or film dragged, for the clipboard,
+    /// in drag order and a blank line apart. One that can't be heard leaves
+    /// the others' words.
     private static func writeOut(_ inputs: [PictureInput]) async -> DropWorkResult {
         var parts: [String] = []
         var failures: [TrayIngestResult.Failure] = []
         for input in inputs {
             do {
-                guard case .audio = kind(of: input) else { throw Failure.unreadable }
+                switch kind(of: input) {
+                case .audio, .video: break
+                default: throw Failure.unreadable
+                }
                 let words = try await DropMediaWork.writtenOut(url(input))
                 let trimmed = words.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty { parts.append(trimmed) }

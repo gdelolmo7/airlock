@@ -46,7 +46,7 @@ public struct PolicyEngine: Sendable {
 
     /// Pure evaluation — unit-testable without a filesystem.
     public static func evaluate(_ request: PermissionRequest, policy: Policy) -> PolicyVerdict {
-        if let rule = policy.deny.first(where: { $0.matches(request) }) {
+        if let rule = policy.deny.first(where: { $0.denies(request) }) {
             return .deny(rule: rule.text)
         }
         if let risk = RiskAssessor.assess(request) {

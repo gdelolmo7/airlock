@@ -26710,6 +26710,36 @@
           }
         }
       }
+    },
+    "Words from a video" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las palabras de un vídeo"
+          }
+        }
+      }
+    },
+    "Drop a video on the notch: Write it out copies what's said, Notes from it makes call notes." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suelta un vídeo en el notch: Transcribir copia lo que se dice y Sacar notas hace notas de llamada."
+          }
+        }
+      }
+    },
+    "Fixes for rules, clipboard history, and key links opened while Airlock is closed." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arreglos en reglas, historial del portapapeles y enlaces de clave abiertos con Airlock cerrado."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

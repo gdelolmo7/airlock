@@ -8,8 +8,7 @@
 // depends on running this.
 //
 // **STATUS LIGHT** — a sealed recess with one bar of light at its lip. Chosen
-// from four Airlock concepts (door ajar, chamber, status light, threshold); the
-// others are kept in `scripts/icon-concepts.swift`.
+// from four Airlock concepts (door ajar, chamber, status light, threshold).
 //
 // The name is the brief: an airlock is a chamber you do not enter until it says
 // you may, and the only thing you read off it is the lamp. That is also what the
