@@ -106,11 +106,10 @@ public struct MeetingShadowLine: Codable, Equatable, Sendable {
 }
 
 /// A name the person gave one voice: "Person 2" is Ana, or, in the room,
-/// "Person 2" is me. A name is given by hand, never guessed: a wrong name
-/// is worse than none, so the app only ever suggests one. The one
-/// exception is "You" in the room (`guessed`): the voice nearest the Mac,
-/// clearly the loudest, is the person taking the notes, until they say
-/// otherwise.
+/// "Person 2" is me. Two kinds of name are guessed (`guessed`), and any
+/// name given by hand replaces them: "You" in the room, the voice nearest
+/// the Mac, clearly the loudest; and, with "Remember voices" on, a voice
+/// that clearly sounds like someone named before (`VoiceBook`).
 public struct MeetingVoiceName: Codable, Equatable, Sendable {
     /// The voice: its person number, or `MeetingRecord.otherSide` for the
     /// other side of a call heard as one voice.
@@ -119,16 +118,16 @@ public struct MeetingVoiceName: Codable, Equatable, Sendable {
     public var name: String
     /// "That's me": in the room, the voice of the person the notes are for.
     public var isYou: Bool
-    /// "You" worked out from how loud each voice was on the Mac's
-    /// microphone, not said by the person. Each pass of telling voices
-    /// apart may move or drop it; any name given by hand replaces it.
+    /// Worked out, not said by the person: "You" from how loud each voice
+    /// was on the Mac's microphone, which each pass of telling voices apart
+    /// may move or drop, or a name from a remembered voice.
     public var guessed: Bool
 
     public init(voice: Int, name: String, isYou: Bool = false, guessed: Bool = false) {
         self.voice = voice
         self.name = isYou ? "" : name
         self.isYou = isYou
-        self.guessed = isYou && guessed
+        self.guessed = guessed
     }
 
     private enum CodingKeys: String, CodingKey { case voice, name, isYou, guessed }
@@ -141,6 +140,9 @@ public struct MeetingVoiceName: Codable, Equatable, Sendable {
         // Names saved before guesses existed were all given by hand.
         guessed = try container.decodeIfPresent(Bool.self, forKey: .guessed) ?? false
     }
+
+    /// "You" worked out from loudness.
+    public var isGuessedYou: Bool { isYou && guessed }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
@@ -450,7 +452,7 @@ public struct MeetingRecord: Codable, Equatable, Sendable {
     /// call that wasn't locked, and once a paid plan opened it.
     public var locked: LockedPart?
     /// How many minutes a paid plan opened (`unlock`): the notes of the
-    /// first 30 were written without them, which the offer to write them
+    /// part before the limit were written without them, which the offer to write them
     /// again says. Nil on every call that was never locked.
     public var openedMinutes: Int?
     /// The name the person gave the call in the notes window. It names the
@@ -697,13 +699,13 @@ public struct MeetingRecord: Codable, Equatable, Sendable {
         give(voice, name, isYou: isYou, guessed: false)
     }
 
-    /// `name`, keeping whether "You" was a guess. "You" said by hand takes
-    /// any guessed "You" away: there is only one of you.
+    /// `name`, keeping whether it was a guess. "You" said by hand takes any
+    /// guessed "You" away: there is only one of you.
     mutating func give(_ voice: Int, _ name: String?, isYou: Bool, guessed: Bool) {
         let name = MeetingText.oneLine(name ?? "")
         let you = isYou && isInPerson
         names.removeAll { $0.voice == voice }
-        if you && !guessed { names.removeAll(where: \.guessed) }
+        if you && !guessed { names.removeAll(where: \.isGuessedYou) }
         guard you || !name.isEmpty else { return }
         names.append(MeetingVoiceName(voice: voice, name: name, isYou: you, guessed: guessed))
     }

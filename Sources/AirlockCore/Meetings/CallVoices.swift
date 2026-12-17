@@ -21,8 +21,9 @@ import Foundation
 ///   `fewestSeconds(outOf:)` of talk, a voice is not believed, and a laugh
 ///   or a "yes, yes" is not talk (`isTalk`).
 /// - **One voice left is no voice at all**: the lines stay "Them".
-/// - **Nothing is remembered between calls.** The voices are numbered for
-///   this call only, from what was heard in it.
+/// - **The numbers are for this call only**, from what was heard in it. A
+///   name for a number may come from a remembered voice (`VoiceBook`), and
+///   only once the call is over.
 public enum CallVoices {
     /// One stretch of one voice, in seconds of the meeting. `voice` is the
     /// model's own number for it, in no particular order.
@@ -107,6 +108,9 @@ public enum CallVoices {
         public var moved = 0
         /// The person guessed to be you, in the room (`youGap`).
         public var guessedYou: Int?
+        /// In the room: how many dB the loudest voice was over the next,
+        /// what the "You" guess is decided on.
+        public var loudestBy: Float?
 
         public init(heard: Int = 0, people: Int = 0, folded: Int = 0, split: Int = 0, reason: String? = nil,
                     talk: [TimeInterval] = []) {
@@ -346,6 +350,8 @@ public enum CallVoices {
             let levels = lines.map { loudness.level(from: $0.start, to: $0.end) }
             let means = meanLevels(levels, lines: lines, owners: owners)
             outcome.moved = moveBack(&owners, lines: lines, levels: levels, means: means)
+            let ranked = means.values.sorted(by: >)
+            if ranked.count > 1 { outcome.loudestBy = ranked[0] - ranked[1] }
             if guessesYou { you = CallVoices.loudest(means, talk: talk) }
         }
 
@@ -436,9 +442,9 @@ public enum CallVoices {
     }
 
     /// The guessed "You" on `person`, or on nobody: never over a "You" or
-    /// a name given by hand.
+    /// any other name.
     static func guessYou(_ person: Int?, in record: inout MeetingRecord) {
-        var names = record.names.filter { !$0.guessed }
+        var names = record.names.filter { !$0.isGuessedYou }
         if let person, !names.contains(where: { $0.isYou || $0.voice == person }) {
             names.append(MeetingVoiceName(voice: person, name: "", isYou: true, guessed: true))
         }

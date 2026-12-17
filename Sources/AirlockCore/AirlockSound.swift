@@ -2,8 +2,8 @@ import Foundation
 
 /// Airlock's four sounds (card D1), and which moments get them (card D2).
 ///
-/// One family, made for this app: the files are `Resources/Sounds/<name>.wav`
-/// and `SOURCE.md` beside them says where they come from. Which moment plays
+/// Three made for this app, in `Resources/Sounds/<name>.wav`, and Done, the
+/// Mac's own Purr; `SOURCE.md` beside them says where each comes from and why. Which moment plays
 /// which is decided here, where it can be tested; playing them is the app's.
 public enum AirlockSound: String, CaseIterable, Sendable {
     /// A request or a question waiting on you. The most recognisable of the
@@ -16,11 +16,13 @@ public enum AirlockSound: String, CaseIterable, Sendable {
     /// Something stopped and needs you: the guide gave up.
     case wentWrong
 
-    /// The file name in the app's resources, without the extension.
+    /// The file name, without the extension: in the app's resources, or for
+    /// `done` the Mac's own sound, played from the system's folder and never
+    /// copied into the app (the file is Apple's).
     public var resourceName: String {
         switch self {
         case .needsYou: "AirlockNeedsYou"
-        case .done: "AirlockDone"
+        case .done: "Purr"
         case .approved: "AirlockApproved"
         case .wentWrong: "AirlockWentWrong"
         }

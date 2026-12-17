@@ -10,8 +10,16 @@ enum TrayFix: Equatable {
     case downloadsAccess
     /// Automation › Finder, for "Add selection".
     case finderAutomation
+    /// "Write it out" didn't work on this recording: Calls can try it, with
+    /// its own way of hearing a recording and somewhere to keep it.
+    case sendToCalls(URL)
 
-    static let button = String(localized: "Open Settings")
+    var button: String {
+        switch self {
+        case .downloadsAccess, .finderAutomation: String(localized: "Open Settings")
+        case .sendToCalls: String(localized: "Send to Calls")
+        }
+    }
 
     var settingsURL: URL? {
         switch self {
@@ -19,6 +27,8 @@ enum TrayFix: Equatable {
             URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")
         case .finderAutomation:
             URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")
+        case .sendToCalls:
+            nil
         }
     }
 }
@@ -96,6 +106,8 @@ final class TrayModel {
     /// more than redraw for it: the drop catcher and the mouse watch follow.
     @ObservationIgnored var onSwitch: (() -> Void)?
     @ObservationIgnored var onNavigateAway: (() -> Void)?
+    /// Hands a recording to Calls, for `TrayFix.sendToCalls`.
+    @ObservationIgnored var sendToCalls: ((URL) -> Void)?
     /// Dragging an item out means moving the pointer off the panel, which is
     /// exactly the gesture that collapses it. The controller pins it open.
     @ObservationIgnored var onDragOut: (() -> Void)?
@@ -725,16 +737,21 @@ final class TrayModel {
         let tray = layout.tray
         Task { [weak self] in
             let result = await DropWork.run(inputs, choice: choice, names: names, tray: tray)
-            self?.finishDrop(names, result)
+            self?.finishDrop(names, result, inputs: inputs)
             onDone?(result)
         }
         return true
     }
 
-    private func finishDrop(_ names: [String], _ result: DropWorkResult) {
+    private func finishDrop(_ names: [String], _ result: DropWorkResult, inputs: [PictureInput]) {
         let landed = Set(names)
         ingesting.removeAll { landed.contains($0) }
         lastError = result.message
+        // A recording that couldn't be written out can still go to Calls.
+        if result.choice == .writeItOut, let failed = result.failures.first,
+           case .file(let url)? = inputs.first(where: { $0.name == failed.name }) {
+            lastErrorFix = .sendToCalls(url)
+        }
         if let text = result.text {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
@@ -904,7 +921,14 @@ final class TrayModel {
     /// The card's button when the problem has a switch: open its pane, and put
     /// the card away — the person is now looking at System Settings.
     func openFix() {
-        if let url = lastErrorFix?.settingsURL { NSWorkspace.shared.open(url) }
+        switch lastErrorFix {
+        case .sendToCalls(let url):
+            sendToCalls?(url)
+        case let fix?:
+            if let url = fix.settingsURL { NSWorkspace.shared.open(url) }
+        case nil:
+            break
+        }
         lastError = nil
         onNavigateAway?()
     }

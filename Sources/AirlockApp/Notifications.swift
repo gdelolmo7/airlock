@@ -111,10 +111,8 @@ enum Notifications {
 
     /// Identifiers, so a repeat of the same problem replaces rather than stacks.
     enum ID {
-        static let accessibilityMissing = "dictation.accessibility"
-        /// The hold key is dead. Distinct from the one above because it is a
-        /// distinct permission with a distinct pane, and collapsing the two is
-        /// exactly the mistake that made this failure unfindable.
+        /// The hold key is dead. Its own identifier: a distinct permission
+        /// with a distinct pane.
         static let inputMonitoringMissing = "dictation.inputMonitoring"
         /// One per call, so two calls' notes both stay in the list until read.
         static func notesReady(_ folder: String) -> String { "meetings.notesReady.\(folder)" }

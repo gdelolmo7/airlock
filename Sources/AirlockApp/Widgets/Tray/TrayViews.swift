@@ -116,10 +116,11 @@ struct TraySectionView: View {
                 // one with a shelf — and "couldn't add that file" is exactly the
                 // message that arrives while items are already sitting there.
                 if let error = tray.lastError {
-                    if tray.lastErrorFix != nil {
-                        // A switch in System Settings fixes this one, so the
-                        // card's one button goes there rather than only closing.
-                        ProblemCard(sentence: error, tone: .needs, button: TrayFix.button,
+                    if let fix = tray.lastErrorFix {
+                        // Something fixes this one (a switch in System
+                        // Settings, or Calls), so the card's one button goes
+                        // there rather than only closing.
+                        ProblemCard(sentence: error, tone: .needs, button: fix.button,
                                     action: { tray.openFix() })
                     } else {
                         notice(error, dismiss: { tray.dismissError() })

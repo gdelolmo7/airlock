@@ -593,8 +593,8 @@ extension MeetingFiles {
         "The online notes service didn't answer, so these were written on your Mac"
 
     /// Under the date of notes a plan's limit stopped
-    /// (`MeetingRecord.stoppedAtLimit`): "These notes cover the first 30
-    /// minutes of a 42-minute call." The call's length only when it is known
+    /// (`MeetingRecord.stoppedAtLimit`): "These notes cover the first 60
+    /// minutes of a 72-minute call." The call's length only when it is known
     /// and a whole minute longer.
     public static func coverLine(_ listened: TimeInterval, of call: TimeInterval? = nil) -> String {
         let minutes = max(1, Int((listened / 60).rounded()))

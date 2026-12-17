@@ -15,8 +15,8 @@ import XCTest
 /// Free's is kept, and the Mac's model is not asked. `=plus` or `=pro`
 /// writes that plan's page alone, for when one plan's model changes.
 ///
-/// Free: Apple's on-device model on THIS Mac, from the first 30 minutes, as
-/// Free writes them. Plus and Pro: the models the licence server uses for
+/// Free: Apple's on-device model on THIS Mac, from Free's record of the
+/// call, as Free writes them. Plus and Pro: the models the licence server uses for
 /// each plan, asked the way it asks them for the app's notes by topic (the
 /// same instructions, prompt, answer shape, request and privacy settings:
 /// zero data retention, no data collection),
@@ -37,12 +37,15 @@ final class NotesComparisonSampleMaker: XCTestCase {
     private static let enabled = ["1", "free", "online", "plus", "pro"].contains(asked)
     /// The plans whose pages are written; the others are kept as they are.
     private static let writing: Set<AirlockPlan> = switch asked {
-    case "1": Set(AirlockPlan.allCases)
+    case "1": Set(paged)
     case "free": [.free]
     case "plus": [.plus]
     case "pro": [.pro]
     default: [.plus, .pro]
     }
+    /// The plans with a page of their own: Lifetime shows Free's
+    /// (`NotesComparisonSample.written`).
+    private static let paged: [AirlockPlan] = [.free, .plus, .pro]
     /// Free's page alone, written on this Mac: no request leaves it.
     private static let freeOnly = writing == [.free]
 
@@ -117,7 +120,7 @@ final class NotesComparisonSampleMaker: XCTestCase {
         }
         print(String(format: "SPENT $%.4f", spent))
 
-        for plan in AirlockPlan.allCases {
+        for plan in Self.paged {
             print("\n===== \(plan.label) =====\n" + (pages[plan] ?? ""))
         }
         try Self.save(pages)
@@ -290,13 +293,13 @@ final class NotesComparisonSampleMaker: XCTestCase {
         enum NotesComparisonPages {
 
         """
-        for plan in AirlockPlan.allCases {
+        for plan in paged {
             let page = try XCTUnwrap(pages[plan])
             XCTAssertFalse(page.contains("\"\"\"#"), "the page can't sit in a raw string")
             let indented = page.split(separator: "\n", omittingEmptySubsequences: false)
                 .map { $0.isEmpty ? "" : "        " + $0 }.joined(separator: "\n")
             source += "    static let \(plan.rawValue) = #\"\"\"\n\(indented)\n        \"\"\"#\n"
-            if plan != AirlockPlan.allCases.last { source += "\n" }
+            if plan != paged.last { source += "\n" }
         }
         source += "}\n"
         try source.write(to: file, atomically: true, encoding: .utf8)

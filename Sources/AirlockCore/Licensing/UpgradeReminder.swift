@@ -153,7 +153,7 @@ public struct FreeMonth: Codable, Equatable, Sendable {
     /// The recap's rows, skipping any that never happened.
     public var lines: [(count: Int, label: String)] {
         var lines: [(Int, String)] = []
-        let minutes = Int(PlanLimits.freeNotesListen / 60)
+        let minutes = PlanLimits.freeNotesListenMinutes
         if callsStopped > 0 {
             lines.append((callsStopped, callsStopped == 1
                           ? String(localized: "call had notes stop at \(minutes) minutes")

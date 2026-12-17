@@ -49,20 +49,14 @@ final class SpeechSession {
         var characters = 0
         var confidence: Double { characters > 0 ? weighted / Double(characters) : 0 }
         /// The mean confidence of the LATEST result carrying any, replaced
-        /// rather than accumulated.
+        /// rather than accumulated, for the live preview's `liveChoice`.
         ///
-        /// A second score, for the live preview only, because the one above
-        /// cannot serve it: that one counts finals exclusively and so reads zero
-        /// for both takes until the first final lands — which on a short hold
-        /// can be most of the time the user spends talking. Replacing rather
-        /// than summing is what makes it safe to feed volatile results in:
-        /// volatile results are revised in place, so *adding* them would count
-        /// the same audio repeatedly and favour whichever transcriber churned
-        /// more. Taking the newest one instead just reads the current estimate.
-        ///
-        /// Stays at zero if the recogniser attaches no confidence to volatile
-        /// results — in which case the preview simply waits for the first final
-        /// before it can switch, which is the old behaviour and no worse.
+        /// Replaced rather than summed so it would stay safe if volatile
+        /// results ever carried confidence: they are revised in place, and
+        /// adding them would count the same audio repeatedly. Today they carry
+        /// none (measured), so this is the newest final's score and reads zero
+        /// until the first final; the preview goes by the language the words
+        /// read as until then (`TranscriptRace.previewChoice`).
         var liveConfidence = 0.0
 
         init(localeIdentifier: String, transcriber: SpeechTranscriber) {
@@ -82,7 +76,7 @@ final class SpeechSession {
     /// The product was right and the progress indicator was nonsense.
     ///
     /// Still a progress indicator, so it can change its mind — see
-    /// `TranscriptRace.liveChoice`. `finish()` remains the product, and the
+    /// `TranscriptRace.previewChoice`. `finish()` remains the product, and the
     /// final decision is made over the whole hold rather than on partial
     /// evidence, so the last live frame and the delivered text can still differ.
     private(set) var transcript = DictationTranscript()
@@ -221,8 +215,8 @@ final class SpeechSession {
                             characters += count
                         }
                         if characters > 0 {
-                            // Every result, volatile included: the preview has
-                            // to pick a language WHILE the words appear.
+                            // Any result carrying a score. Volatile ones carry
+                            // none today (measured), so in practice finals.
                             take.liveConfidence = weighted / Double(characters)
                             // Finals only. Volatile results are revised in
                             // place, so accumulating them would count the same
@@ -258,8 +252,8 @@ final class SpeechSession {
                                      text: $0.transcript.display,
                                      confidence: $0.liveConfidence)
         }
-        let choice = TranscriptRace.liveChoice(among: candidates,
-                                               showing: showingLocaleIdentifier)
+        let choice = TranscriptRace.previewChoice(among: candidates,
+                                                  showing: showingLocaleIdentifier)
         if choice != showingLocaleIdentifier {
             dictationLog("  live preview → \(choice) " + candidates
                 .map { String(format: "%@ %.3f", $0.localeIdentifier, $0.confidence) }

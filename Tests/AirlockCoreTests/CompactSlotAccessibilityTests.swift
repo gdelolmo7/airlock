@@ -59,7 +59,8 @@ final class CompactSlotAccessibilityTests: XCTestCase {
                                        sessionCount: 1, anyRunning: false,
                                        completionTick: true,
                                        now: Date(timeIntervalSince1970: 1_700_000_000))
-        XCTAssertEqual(CompactIsland.leading(input), .completionTick)
+        XCTAssertEqual(CompactIsland.leading(input), .agentLamp(attention: true, working: false),
+                       "a waiting agent keeps orange over the finish")
         XCTAssertEqual(CompactIsland.trailing(input), .attentionDot)
     }
 

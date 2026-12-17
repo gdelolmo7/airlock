@@ -96,6 +96,8 @@ final class DictationModel {
     /// nothing would redraw. This codebase has been bitten by that twice.
     /// Named so the add-on list (`AddOnSwitches`) reads the same key this does.
     static let enabledKey = "dictation.enabled"
+    /// Typing has been offered once in the notch (`DictationHoldNotice.offerTyping`).
+    static let typingOfferedKey = "dictation.typingOffered"
 
     var isEnabled: Bool = WidgetToggle.stored(DictationModel.enabledKey, default: false) {
         didSet {
@@ -487,7 +489,7 @@ final class DictationModel {
             chooseInput()
         case .chooseLanguage:
             onChooseLanguage?()
-        case .letAirlockType:
+        case .typeForMe:
             PermissionSwitch.allowAccessibility()
         case .rememberWord:
             if let learned = offeredWord { DictationWordsStore.keep(learned) }
@@ -1448,36 +1450,24 @@ final class DictationModel {
             let trusted = TypeService.isTrusted
             dictationLog("  could not type (axTrusted=\(trusted)) — copying instead")
             // Whatever the notice said about this hold assumed it was typed.
-            // Without Accessibility the notch says why instead, with the
-            // button that leads to the switch: the person is looking at the
-            // app they meant to type into, and "on the clipboard" with no
-            // reason is what made dictation look like it chose at random.
+            // Without Accessibility the notch says where the words are, and
+            // the first time, ever, offers typing. Only offers: macOS guards
+            // it with a frightening warning, so dictation works by copying
+            // until the person asks for more (the owner's call, 2026-12-16).
             if trusted {
                 self.dismissHoldNotice()
             } else {
-                self.showNotice(.copiedCantTypeYet)
+                let offered = Defaults.bool(Self.typingOfferedKey, default: false)
+                if !offered { Defaults.set(true, Self.typingOfferedKey) }
+                self.showNotice(DictationHoldNotice.copiedWithoutTyping(typingOffered: offered))
             }
             self.onCopyTranscript?(text)
             finish(.copied)
+            // Copying without typing is how it works, not a fault, so
+            // Settings shows no card for it: the Type for me row says it.
             self.statusMessage = trusted
                 ? String(localized: "Couldn't type that one — copied to your clipboard instead.")
-                : DictationHoldNotice.copiedCantTypeYet.sentence
-            guard !trusted else {
-                self.refreshReadiness()
-                return
-            }
-            // The status line above is in the notch, and dictation types
-            // into OTHER apps — so at the moment this fails, that surface is
-            // behind whatever the user is working in. A notification is the
-            // only channel that survives not being frontmost.
-            //
-            // Not the transcript. What they said is theirs and could be
-            // anything; the body says where it went, not what it was.
-            Notifications.post(
-                title: String(localized: "Airlock can't type yet"),
-                body: String(localized: "Your words are on the clipboard — ⌘V pastes them. Click here to let Airlock type them for you."),
-                identifier: Notifications.ID.accessibilityMissing,
-                opens: SettingsAnchor.permissionAccessibility)
+                : nil
             self.refreshReadiness()
             return
         }

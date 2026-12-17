@@ -996,9 +996,12 @@ struct NotchCompactLeadingView: View {
         // branch at opacity 0: the spoken-media blank island. Unanimated, the
         // swap gets no transition at all and cannot. See
         // `NotchUIState.panelConverting`.
+        //
+        // The face too: listening, offline or a meeting change the Bloub's
+        // face and colour without changing the slot, and those morph as well.
         .animation(ui.panelConverting ? nil
                        : Motion.swap.animation(reduceMotion: reduceMotion),
-                   value: slot)
+                   value: look)
         .padding(.horizontal, 4)
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
@@ -1011,6 +1014,20 @@ struct NotchCompactLeadingView: View {
         .accessibilityHint("Opens the panel")
     }
 
+    /// What the leading slot looks like: an animation is keyed off this.
+    private struct Look: Equatable {
+        var slot: CompactSlot
+        var face: BloubFace?
+    }
+
+    /// The face is read only while the slot draws the Bloub, so music or a
+    /// meeting on this side never redraws it for a face nobody sees.
+    private var look: Look {
+        let slot = slot
+        return Look(slot: slot, face: CompactLeadingGlyph.bloubSize(slot) == nil ? nil
+                        : BloubFace.resolve(slot: slot, ambient: ambient))
+    }
+
     private var ambient: BloubFace.Ambient {
         BloubFace.Ambient(
             isListening: dictation.showsIndicator,
@@ -1020,7 +1037,8 @@ struct NotchCompactLeadingView: View {
             meetingSoon: calendar.glanceEvent != nil,
             // `hasResolvedNetwork` guards the first beat after launch, when no
             // path has arrived and "offline" would be a guess rather than a fact.
-            isOffline: controls.hasResolvedNetwork && !controls.network.isSatisfied)
+            isOffline: controls.hasResolvedNetwork && !controls.network.isSatisfied,
+            dropWork: ui.dropWork)
     }
 
 }
@@ -1160,8 +1178,11 @@ struct CompactLeadingGlyph: View {
 
     var body: some View {
         Group {
-            switch slot {
-            case .completionTick:
+            if let size = Self.bloubSize(slot) {
+                // One Bloub view for every Bloub rung, so a change between
+                // them morphs rather than cross-fading two Bloubs.
+                //
+                // Finished (`.completionTick`):
                 // A session just finished: acknowledged passively, the island
                 // never expands for completions.
                 //
@@ -1177,9 +1198,8 @@ struct CompactLeadingGlyph: View {
                 // colour and face, not its place. It hops on arrival
                 // (`BloubFace.celebrates`), and still APPEARS with reduced
                 // motion — a completion pulse is the island's product contract.
-                bloub(for: slot, width: 17, height: 15)
-                    .transition(.opacity)
-            case .agentLamp(let attention, let working):
+                //
+                // Agents (`.agentLamp`):
                 // The bloub, tinted with the colour the chamber lamp carried.
                 //
                 // It replaced `AgentLampView`, which is still in the tree and
@@ -1205,15 +1225,8 @@ struct CompactLeadingGlyph: View {
                 //
                 // `working` now drives the expression as well as the blink, which
                 // is the distinction the lamp made with motion alone.
-                bloub(for: .agentLamp(attention: attention, working: working),
-                      width: 17, height: 15)
-            case .artwork:
-                ArtworkView(url: artworkURL(), size: 15)
-            case .meetingIcon:
-                Image(systemName: "calendar")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Theme.needs)
-            case .idle:
+                //
+                // At rest (`.idle`):
                 // The island at rest.
                 //
                 // **Sized to be SEEN, after the first version was not.** A 5pt
@@ -1242,9 +1255,18 @@ struct CompactLeadingGlyph: View {
                 // the one thing it does spend, and it is spent on the problem
                 // the rung exists for — a resting state nobody can see was
                 // reported as a crash four times.
-                bloub(for: .idle, width: 15, height: 13)
-            default:
-                EmptyView()
+                bloub(for: slot, size: size)
+            } else {
+                switch slot {
+                case .artwork:
+                    ArtworkView(url: artworkURL(), size: 15)
+                case .meetingIcon:
+                    Image(systemName: "calendar")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Theme.needs)
+                default:
+                    EmptyView()
+                }
             }
         }
         // Something needs you: a Nudge — a few gentle beats, then the amber
@@ -1260,15 +1282,25 @@ struct CompactLeadingGlyph: View {
         }
     }
 
-    /// One face for both rungs, so the resting island and the agent lamp cannot
+    /// The rungs drawn as the Bloub, and its size: the agent's a little
+    /// larger than the resting one.
+    fileprivate static func bloubSize(_ slot: CompactSlot) -> CGSize? {
+        switch slot {
+        case .completionTick, .agentLamp: CGSize(width: 17, height: 15)
+        case .idle: CGSize(width: 15, height: 13)
+        default: nil
+        }
+    }
+
+    /// One face for every rung, so the resting island and the agent lamp cannot
     /// drift apart — they were two separate sets of ternaries before, which is
     /// how the resting one ended up unable to say anything at all.
-    private func bloub(for slot: CompactSlot, width: CGFloat, height: CGFloat) -> some View {
+    private func bloub(for slot: CompactSlot, size: CGSize) -> some View {
         let face = BloubFace.resolve(slot: slot, ambient: ambient())
         return BloubView(expression: face.expression,
                          motion: face.motion,
                          tint: face.tint.color)
-            .frame(width: width, height: height)
+            .frame(width: size.width, height: size.height)
             .opacity(face.isDimmed ? 0.6 : 1)
             // A finished guide or an agent's ✓. Mostly squash: the cloud sits
             // against the top of the screen, so there is little room to rise.
@@ -1445,7 +1477,7 @@ struct CompactTrailingGlyph: View {
                     .foregroundStyle(Theme.textPrimary)
                     .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
             case .dropWork(let glance):
-                DropWorkCloud(glance: glance)
+                DropWorkWords(glance: glance)
                     .transition(.opacity)
             default:
                 EmptyView()
@@ -1453,33 +1485,27 @@ struct CompactTrailingGlyph: View {
         }
     }
 }
-/// The drop box's cloud, island-sized, for work that outlasted the box: it
-/// keeps filling with the box's blue while the new file is being made, then
-/// fills up in the completion tick's green and hops once, the way a finished
-/// session does. With Reduce Motion the fill rises once a second; the hop
-/// still plays, as the completion tick's does.
-struct DropWorkCloud: View {
+/// What the island's right side says about drop box work that outlasted the
+/// box, in words only: the Bloub on the left wears its face (`BloubFace`,
+/// rung 1b), so a second one here would read as two things happening.
+/// Short, like "Writing notes…": "Copied · ⌘V" is there because nothing else
+/// shows the clipboard.
+struct DropWorkWords: View {
     let glance: DropWorkGlance
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var started = Date()
 
     var body: some View {
-        let working = glance == .working
-        TimelineView(.animation(minimumInterval: reduceMotion ? 1 : nil, paused: !working)) { context in
-            // It takes over from the box, which was up for `workingFor`, so
-            // it carries on filling from where the box's cloud had got to.
-            let level = working
-                ? DropWorkFill.level(after: DropPocket.workingFor + context.date.timeIntervalSince(started))
-                : 1
-            BloubView(expression: working ? .curious : .happy,
-                      motion: working ? .working : .still,
-                      tint: working ? BloubTint.working.color : BloubTint.done.color,
-                      fill: level)
-                .frame(width: 17, height: 15)
+        Text(Self.words(glance))
+            .font(Theme.fixed(11, .semibold))  // see the meeting countdown
+            .foregroundStyle(Theme.textSecondary)
+    }
+
+    static func words(_ glance: DropWorkGlance) -> String {
+        switch glance {
+        case .working: String(localized: "Making…")
+        case .done: String(localized: "On the shelf")
+        case .copied: String(localized: "Copied · ⌘V")
+        case .failed: String(localized: "Didn't work")
         }
-        .animation(Motion.confirm.animation(reduceMotion: reduceMotion), value: glance)
-        .bloubHop(when: !working, lift: 2, onAppear: true)
-        .onAppear { started = Date() }
     }
 }
 

@@ -232,4 +232,17 @@ final class BloubFaceTests: XCTestCase {
         let quiet = Face.Ambient(meetingSoon: true, isOffline: true)
         XCTAssertEqual(resolve(.agentLamp(attention: false, working: false), quiet).tint, .working)
     }
+
+    /// Drop box work after the box closed wears the one Bloub's face, so
+    /// the island never shows a second one beside it, except over an agent
+    /// waiting for an answer, whose orange is the only sign of the gate.
+    func testDropWorkWearsTheMarkButNeverHidesAWaitingAgent() {
+        XCTAssertEqual(resolve(.idle, .init(dropWork: .working)).motion, .working)
+        XCTAssertEqual(resolve(.idle, .init(dropWork: .copied)).tint, .done)
+        XCTAssertEqual(resolve(.idle, .init(dropWork: .failed)).tint, .error)
+        XCTAssertEqual(resolve(.agentLamp(attention: false, working: true), .init(dropWork: .failed)).tint, .error)
+        XCTAssertEqual(resolve(.agentLamp(attention: true, working: true), .init(dropWork: .copied)).tint, .attention)
+        XCTAssertEqual(resolve(.idle, .init(isListening: true, dropWork: .copied)).tint, .assistant,
+                       "a held dictation key still comes first")
+    }
 }

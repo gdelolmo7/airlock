@@ -1,25 +1,31 @@
 import Foundation
 
-/// The three things hold to talk needs from macOS, walked one at a time.
+/// The two things hold to talk needs from macOS, walked one at a time.
 ///
-/// **Why a walk and not three rows.** Asked in the owner's words after a test
+/// **Why a walk and not rows.** Asked in the owner's words after a test
 /// install: "how will they take advantage of it if permissions sometimes work
-/// and sometimes don't?" Each of the three behaves differently, and that is
+/// and sometimes don't?" Each behaves differently, and that is
 /// what made them look random:
 ///
 /// 1. **Microphone** is a real question. macOS asks it once, in a dialog, and
 ///    Allow there is the whole job.
-/// 2. **Input Monitoring** and **Accessibility** are never granted from a
+/// 2. **Input Monitoring** is never granted from a
 ///    dialog. The most macOS ever shows is a note that offers to open System
 ///    Settings, once per app, and after that nothing at all — so a button that
-///    only raised the note looked dead from the second click on. Both are
-///    switches in two different lists, and only the list turns them on.
+///    only raised the note looked dead from the second click on. It is a
+///    switch in a list, and only the list turns it on.
 ///
 /// So setup shows one thing at a time, says which list is about to open and
 /// what to do in it, and ticks the step itself when the switch flips. The
 /// order is the order the feature fails in: without the microphone nothing is
-/// heard, without Input Monitoring the key is not noticed, and without
-/// Accessibility the words go to the clipboard instead of being typed.
+/// heard, and without Input Monitoring the key is not noticed.
+///
+/// **Accessibility is not a step.** Without it the words go to the clipboard
+/// and ⌘V pastes them, which is a working dictation. Typing needs it, and
+/// macOS guards it with a warning that reads like a security alarm (hidden
+/// photos, browsing history, control of the Mac), so setup no longer asks:
+/// the notch offers typing once, after a first dictation, and Settings ›
+/// Dictation keeps the switch (the owner's call, 2026-12-16).
 ///
 /// The words live here rather than in the two wizards, so the panel and the
 /// window cannot describe the same step two ways, and so they can be tested.
@@ -27,10 +33,9 @@ public struct DictationSwitches: Equatable, Sendable {
     public enum Step: CaseIterable, Equatable, Sendable {
         case microphone
         case inputMonitoring
-        case accessibility
     }
 
-    /// The one of the three that is a question rather than a switch.
+    /// The one of the two that is a question rather than a switch.
     public enum Microphone: Equatable, Sendable {
         /// macOS has not asked yet, so its dialog can still appear.
         case notAsked
@@ -48,7 +53,8 @@ public struct DictationSwitches: Equatable, Sendable {
     /// The hold key is noticed — Input Monitoring is on, or macOS lets the
     /// Accessibility approval stand in for it.
     public var keyNoticed: Bool
-    /// Accessibility is on, so the words are typed rather than copied.
+    /// Accessibility is on, so the words are typed rather than copied. Not a
+    /// step: it only changes what the finished walk says.
     public var canType: Bool
     /// Input Monitoring reads on, yet the key never arrives: macOS kept an old
     /// approval that no longer matches this copy. Switching it on cannot help
@@ -83,11 +89,10 @@ public struct DictationSwitches: Equatable, Sendable {
         switch step {
         case .microphone: microphone == .allowed
         case .inputMonitoring: keyNoticed
-        case .accessibility: canType
         }
     }
 
-    /// The first step still to do, in order. Nil once all three are done.
+    /// The first step still to do, in order. Nil once both are done.
     ///
     /// Strictly in order, even when a later one is already on: a walk that
     /// skips ahead and comes back reads as the app changing its mind.
@@ -116,7 +121,6 @@ public struct DictationSwitches: Equatable, Sendable {
         switch step {
         case .microphone: String(localized: "Microphone")
         case .inputMonitoring: String(localized: "Input Monitoring")
-        case .accessibility: String(localized: "Accessibility")
         }
     }
 
@@ -134,10 +138,10 @@ public struct DictationSwitches: Equatable, Sendable {
             String(localized: "Airlock already looks on, but macOS isn't passing \(key) along. In the list that opens, remove Airlock with –, then add it back with +.")
         case .inputMonitoring:
             String(localized: "Switch Airlock on in the list that opens, so it notices you holding \(key). It sees that key, not what you type.")
-        case .accessibility:
-            String(localized: "Last one. Switch Airlock on in the list that opens, so your words are typed where you're writing.")
         case nil:
-            String(localized: "Hold \(key) and talk. Let go, and your words are typed.")
+            canType
+                ? String(localized: "Hold \(key) and talk. Let go, and your words are typed.")
+                : String(localized: "Hold \(key) and talk. Let go, and your words are on the clipboard: ⌘V pastes them.")
         }
     }
 
@@ -149,7 +153,7 @@ public struct DictationSwitches: Equatable, Sendable {
         switch current {
         case .microphone where microphone == .blocked: nil
         case .microphone: microphone == .refused ? Self.openList : String(localized: "Ask macOS")
-        case .inputMonitoring, .accessibility: Self.openList
+        case .inputMonitoring: Self.openList
         case nil: nil
         }
     }
@@ -158,7 +162,7 @@ public struct DictationSwitches: Equatable, Sendable {
     public var opensList: Bool {
         switch current {
         case .microphone: microphone == .refused
-        case .inputMonitoring, .accessibility: true
+        case .inputMonitoring: true
         case nil: false
         }
     }

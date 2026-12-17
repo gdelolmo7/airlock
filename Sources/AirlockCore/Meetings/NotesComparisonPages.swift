@@ -7,47 +7,43 @@ enum NotesComparisonPages {
 
         2026-09-26 09:00–09:42 · 42 min
 
-        _These notes cover the first 30 minutes of a 42-minute call._
-
         ## Summary
 
-        Quarterly budget and expenses review Travel is halved for the rest of the quarter, software is revised to be two thousand under due to a design tool renewal, and salaries are on plan.
+        Quarterly review and planning Travel budget cut, software cost adjustment, and marketing budget review.
 
         ## To-dos
 
-        - [ ] Halve travel January · 4:31
-        - [ ] Update the forecast with that · 5:43
-        - [ ] Tell my team not to book anything new until the rules are written down · 5:43
+        - [ ] I'll update the forecast with that · 5:43
+        - [ ] I'll tell my team not to book anything new until the rules are written down · 5:43
+        - [ ] I need the agency answer first, and the travel bookings that are already paid Friday · 6:10
         - [ ] Send the revised numbers to both of us by Friday · 6:23
-        - [ ] Leave the coffee machine for January · 7:55
-        - [ ] Set up the monthly check Every first Monday · 10:58
-        - [ ] Write the note — You · 16:31
-        - [ ] Prepare the deck for the board meeting · 17:40
-        - [ ] Move the design tool renewal into the first quarter forecast · 25:02
+        - [ ] Set up the monthly check — Marta · 10:58
+        - [ ] Talk to the head of sales — You · 11:24
+        - [ ] Chase the agency for the invoice Tomorrow morning · 15:34
+        - [ ] Move the offsite to January — You · 31:00
+        - [ ] Send the agency terms to them today · 35:04
+        - [ ] Talk to the account manager about the client visit in Lisbon before next week — You · 38:40
 
         ## Decisions
 
         - Travel is halved for the rest of the quarter · 5:33
         - Software is two thousand under, because the design tool renewal moved to January · 6:49
-        - Salaries are on plan · 8:15
-        - Revenue is three percent above plan, mostly from the two renewals in August · 8:32
-        - Let's talk about how we stop this from happening again · 10:20
-        - I'll talk to the head of sales myself · 11:45
+        - Let's leave the coffee machine for January. It's not the moment · 7:55
+        - I'd like a monthly check as well. Fifteen minutes, every first Monday, just the lines that moved · 10:20
+        - That helps · 11:54
         - Agreed. We decide the April hire in March · 14:26
-        - That's it. Plus whatever comes back from the agency on the invoice. I'll chase them tomorrow morning · 15:34
+        - Agree to a twelve-month contract with a ten percent higher monthly fee · 34:26
 
         ## Open questions
 
         - Was the second wave approved? · 1:22
-        - Is that a real saving or just a later invoice? · 7:04
-        - What about the coffee machine? · 7:40
+        - Does the travel cut include the client visit in Lisbon? · 38:00
 
         ## Key points
 
-        - Quarter's budget · 0:04
-        - Marketing · 0:52
-        - Office costs · 7:22
-        - Campaign overspend · 9:07
+        - Travel budget cut to 36,000 euros · 4:20
+        - Software cost adjustment to 2,000 euros · 6:49
+        - Marketing budget review to 18,000 euros · 0:52
 
         ---
 

@@ -345,8 +345,8 @@ final class OnboardingModel {
     /// of the walk shows the same step on every Mac it is taken on.
     var previewSwitches: DictationSwitches?
 
-    /// Setup walks hold to talk's switches only once it is on: off, none of
-    /// the three is needed.
+    /// Setup walks hold to talk's switches only once it is on: off, neither
+    /// is needed.
     var walksDictationSwitches: Bool { dictationEnabled || previewSwitches != nil }
 
     /// Where the hold to talk walk is, read the way the Permissions page
@@ -359,7 +359,7 @@ final class OnboardingModel {
     }
 
     /// The walk's one button, for the step on show. The microphone is asked;
-    /// a refused microphone and the two switches end at their list. A
+    /// a refused microphone and the key's switch end at their list. A
     /// blocked microphone has no button, so nothing reaches here for it.
     func performDictationStep(_ switches: DictationSwitches) {
         switch switches.current {
@@ -375,7 +375,6 @@ final class OnboardingModel {
             // would never open. The fix is by hand, in the list.
             PermissionPage.permission(.inputMonitoring).open()
         case .inputMonitoring: PermissionSwitch.allowInputMonitoring(dictation)
-        case .accessibility: PermissionSwitch.allowAccessibility()
         case nil: break
         }
     }

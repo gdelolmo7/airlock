@@ -90,6 +90,19 @@ enum GalleryShelf {
             GalleryState("S35", area, "First three drags: the line under the notch") {
                 DragHintLabel()
             },
+            shelf("S36", "Write it out: a long recording still being heard", items: Array(files.prefix(2)),
+                  ingesting: ["Voice note words.txt"]),
+            shelf("S37", "Write it out stopped (nothing moved), with Send to Calls", items: files,
+                  error: DropWorkResult(choice: .writeItOut, made: 0, failures: [
+                      .init(name: "Voice note.m4a", reason: DropWorkResult.stuck),
+                  ]).message,
+                  fix: .sendToCalls(URL(fileURLWithPath: "/Users/you/Downloads/Voice note.m4a"))),
+            GalleryIsland.compact("S38", "Compact: drop box work still going after the box closed",
+                                  CompactIslandInput(now: Date(), dropWork: .working), area: area),
+            GalleryIsland.compact("S39", "Compact: a long recording written out, copied",
+                                  CompactIslandInput(now: Date(), dropWork: .copied), area: area),
+            GalleryIsland.compact("S40", "Compact: drop box work failed after the box closed",
+                                  CompactIslandInput(now: Date(), dropWork: .failed), area: area),
         ]
     }
 

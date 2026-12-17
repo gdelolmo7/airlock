@@ -29,10 +29,10 @@ final class NotesByPlanTests: XCTestCase {
 
     /// The example call with `writer` on its record, and its page: notes
     /// when the Mac's model is ready or they were written online, none
-    /// otherwise.
+    /// otherwise; `stopped`, as a Free call the limit stopped.
     private func call(_ writer: MeetingNotesWriter?, model: ModelAvailability = .ready,
                       stopped: Bool = false) -> (record: MeetingRecord, page: String) {
-        var record = stopped ? NotesComparisonSample.freeRecord : NotesComparisonSample.record
+        var record = stopped ? NotesComparisonSample.stoppedFreeRecord : NotesComparisonSample.record
         record.notesWriter = writer
         let written = model == .ready || writer?.place == .online
         let page = MeetingFiles.notesPage(for: record, notes: written ? notes() : nil, writer: writer,
@@ -212,7 +212,7 @@ final class NotesByPlanTests: XCTestCase {
                        MeetingFiles.turnOnAppleIntelligence, "switched off is said even without online notes")
     }
 
-    // MARK: - Free's 30 minutes
+    // MARK: - Free's limit
 
     func testNotesStoppedByTheLimitSayHowMuchTheyCover() {
         XCTAssertEqual(MeetingFiles.coverLine(30 * 60, of: 42 * 60),
@@ -223,7 +223,7 @@ final class NotesByPlanTests: XCTestCase {
         XCTAssertEqual(MeetingFiles.coverLine(40), "These notes cover the first minute.")
 
         let stopped = call(macWriter(.free), stopped: true)
-        XCTAssertEqual(firstParagraph(stopped), "These notes cover the first 30 minutes of a 42-minute call.")
+        XCTAssertEqual(firstParagraph(stopped), "These notes cover the first 60 minutes of a 72-minute call.")
         XCTAssertNil(firstParagraph(call(macWriter(.free))).flatMap(CallNotesNotice.of),
                      "notes that heard the whole call say nothing")
     }
@@ -309,16 +309,17 @@ final class NotesByPlanTests: XCTestCase {
     /// The notices come out of the cards, and the card above the first
     /// heading goes when they were all it held.
     func testTheNoticesAreTakenOutOfTheCards() {
-        let page = call(.mac(at: ended, why: .allowanceUsed, plan: Self.plus, backOn: firstOfNovember),
-                        stopped: true).page
-        let header = MeetingFiles.header(of: NotesComparisonSample.freeRecord, timeZone: utc)
+        let stopped = call(.mac(at: ended, why: .allowanceUsed, plan: Self.plus, backOn: firstOfNovember),
+                           stopped: true)
+        let page = stopped.page
+        let header = MeetingFiles.header(of: stopped.record, timeZone: utc)
         let sections = MeetingPage.sections(MeetingPage.placed(MeetingPage.body(of: page, header: header))).sections
         XCTAssertNil(sections.first?.heading)
         let split = CallNotesNotice.split(sections)
         XCTAssertEqual(split.notices, [
             .allowanceUsed(MeetingFiles.allowanceUsedMacLine(backOn: firstOfNovember, plan: Self.plus,
                                                              locale: gb, timeZone: utc)),
-            .cover("These notes cover the first 30 minutes of a 42-minute call."),
+            .cover("These notes cover the first 60 minutes of a 72-minute call."),
         ])
         XCTAssertEqual(split.sections.first?.heading, MeetingFiles.summaryHeading)
         XCTAssertEqual(split.sections.count, sections.count - 1)
@@ -381,26 +382,26 @@ final class NotesByPlanTests: XCTestCase {
 
     // MARK: - What each plan writes
 
-    func testTheExampleCallIsFortyTwoMinutesAndFreeHearsThirty() {
+    /// Shorter than Free's limit, so Free heard all of it. The plan
+    /// comparison window says "The whole call" for every plan and has no line
+    /// for notes the limit stopped: a shorter limit needs both back.
+    func testTheExampleCallIsFortyTwoMinutesAndFreeHearsAllOfIt() {
         XCTAssertEqual(NotesComparisonSample.minutes, 42)
-        XCTAssertEqual(NotesComparisonSample.freeListened, PlanLimits.freeNotesListen)
-        XCTAssertEqual(NotesComparisonSample.freeLeavesOut, 12)
+        XCTAssertLessThan(TimeInterval(NotesComparisonSample.minutes * 60), PlanLimits.freeNotesListen)
         let whole = NotesComparisonSample.record
         let free = NotesComparisonSample.freeRecord
-        XCTAssertTrue(free.segments.allSatisfy { $0.start < PlanLimits.freeNotesListen })
-        XCTAssertTrue(whole.segments.contains { $0.start > PlanLimits.freeNotesListen })
-        XCTAssertEqual(free.stoppedAtLimit, PlanLimits.freeNotesListen)
+        XCTAssertEqual(free.segments.count, whole.segments.count)
+        XCTAssertNil(free.stoppedAtLimit)
         XCTAssertNil(whole.stoppedAtLimit)
         XCTAssertEqual(whole.endedAt?.timeIntervalSince(whole.startedAt), 42 * 60)
     }
 
-    /// Free's page is what the Mac's model wrote of the first 30 minutes,
-    /// said at the top and the foot, from a call whose other side is one
-    /// "Them": telling voices apart is Plus's, and Free's example never
-    /// shows it.
-    func testFreesExamplePageIsTheMacsFromTheFirstThirtyMinutes() throws {
+    /// Free's page is what the Mac's model wrote of the whole call, said at
+    /// the foot, from a call whose other side is one "Them": telling voices
+    /// apart is Plus's, and Free's example never shows it.
+    func testFreesExamplePageIsTheMacsOfTheWholeCall() throws {
         let page = NotesComparisonSample.page(.free)
-        XCTAssertTrue(page.contains("_These notes cover the first 30 minutes of a 42-minute call._"))
+        XCTAssertFalse(page.contains("These notes cover"), "the call is shorter than Free's limit")
         XCTAssertTrue(page.contains("_\(MeetingFiles.basicModelFooter). "))
         XCTAssertFalse(page.contains("Person "), "no voice told apart")
         XCTAssertTrue(NotesComparisonSample.freeRecord.segments.allSatisfy { $0.person == nil },

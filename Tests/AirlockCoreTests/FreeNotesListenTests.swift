@@ -1,7 +1,7 @@
 import XCTest
 @testable import AirlockCore
 
-/// Call notes on Free stop listening at 30 minutes, counted in the Mac's
+/// Call notes on Free stop listening at their limit, counted in the Mac's
 /// running time from the call's first notes, and nothing gets around it:
 /// not the clock, not a stop and a start, not a quit, not notes in the room.
 final class FreeNotesListenTests: XCTestCase {
@@ -81,11 +81,11 @@ final class FreeNotesListenTests: XCTestCase {
         _ = look(&plusNotes, half - 60, plan: plus)
         XCTAssertNil(plusNotes.limitWord(running: boot + half - 60, plan: plus))
 
-        XCTAssertEqual(MeetingNotesFlow.LimitWord.stopsSoon.pillWord, "Notes stop at 30 min")
+        XCTAssertEqual(MeetingNotesFlow.LimitWord.stopsSoon.pillWord, "Notes stop at 60 min")
         XCTAssertEqual(MeetingNotesFlow.LimitWord.stopsSoon.line,
-                       "Notes stop at 30 minutes on Free. The call itself goes on.")
+                       "Notes stop at 60 minutes on Free. The call itself goes on.")
         XCTAssertEqual(MeetingNotesFlow.LimitWord.stopped.line,
-                       "The first 30 minutes are saved. Plus takes notes of the whole call.")
+                       "The first 60 minutes are saved. Plus takes notes of the whole call.")
     }
 
     func testWithoutARunningTimeNothingIsCounted() {
@@ -124,7 +124,7 @@ final class FreeNotesListenTests: XCTestCase {
         var flow = notes()
         _ = send(&flow, .pause(at: at(600)), 600)
         _ = send(&flow, .resume(at: at(1800)), 1800)
-        XCTAssertEqual(look(&flow, half + 1199), [], "20 minutes paused, 29:59 listened")
+        XCTAssertEqual(look(&flow, half + 1199), [], "20 minutes paused, a second short of the limit listened")
         XCTAssertTrue(isRecording(flow))
         XCTAssertEqual(look(&flow, half + 1200), [.finishNotes])
     }
@@ -139,8 +139,8 @@ final class FreeNotesListenTests: XCTestCase {
         _ = send(&flow, .callStarted(zoom(at: at(1560)), at: at(1560)), 1560)
         _ = send(&flow, .accept(at: at(1560)), 1560)
         XCTAssertTrue(isRecording(flow))
-        XCTAssertEqual(look(&flow, 1560 + 599), [], "20 + 9:59 minutes")
-        XCTAssertEqual(look(&flow, 1560 + 600), [.finishNotes], "20 + 10 minutes")
+        XCTAssertEqual(look(&flow, 1560 + half - 1200 - 1), [], "20 minutes, then a second short of the rest")
+        XCTAssertEqual(look(&flow, 1560 + half - 1200), [.finishNotes], "20 minutes, then the rest")
     }
 
     /// Used up, the same call is not offered notes again however long it
@@ -168,29 +168,30 @@ final class FreeNotesListenTests: XCTestCase {
         _ = send(&flow, .saved(folder: "f"), 1205)
         XCTAssertEqual(send(&flow, .takeNotesInPerson(at: at(4 * 3600)), 4 * 3600),
                        [.startNotes(.inPerson(at: at(4 * 3600)), continuing: false)])
-        XCTAssertEqual(look(&flow, 4 * 3600 + 599), [])
-        XCTAssertEqual(look(&flow, 4 * 3600 + 600), [.finishNotes], "the room notes carry on the call's count")
+        XCTAssertEqual(look(&flow, 4 * 3600 + half - 1200 - 1), [])
+        XCTAssertEqual(look(&flow, 4 * 3600 + half - 1200), [.finishNotes], "the room notes carry on the call's count")
     }
 
     func testWithinTenMinutesOfTheEndItCarriesOnAndAfterItIsANewMeeting() {
+        let ended = half + 600
         func used() -> MeetingNotesFlow {
             var flow = notes()
             _ = look(&flow, half)
             _ = send(&flow, .saved(folder: "f"), half + 5)
-            _ = send(&flow, .callEnded(at: at(2400)), 2400)
-            _ = send(&flow, .dismiss, 2410)
+            _ = send(&flow, .callEnded(at: at(ended)), ended)
+            _ = send(&flow, .dismiss, ended + 10)
             return flow
         }
         var soon = used()
-        XCTAssertEqual(send(&soon, .callStarted(zoom(at: at(2400 + 599)), at: at(2400 + 599)), 2400 + 599), [])
+        XCTAssertEqual(send(&soon, .callStarted(zoom(at: at(ended + 599)), at: at(ended + 599)), ended + 599), [])
         XCTAssertEqual(soon.phase, .idle, "9:59 after the end: the same meeting, used up")
 
         var later = used()
-        _ = send(&later, .callStarted(zoom(at: at(2400 + 601)), at: at(2400 + 601)), 2400 + 601)
-        XCTAssertEqual(later.phase, .offering(zoom(at: at(2400 + 601))), "10:01 after: a new meeting")
-        _ = send(&later, .accept(at: at(2400 + 601)), 2400 + 601)
-        XCTAssertEqual(look(&later, 2400 + 601 + half - 1), [])
-        XCTAssertTrue(isRecording(later), "with its own 30 minutes")
+        _ = send(&later, .callStarted(zoom(at: at(ended + 601)), at: at(ended + 601)), ended + 601)
+        XCTAssertEqual(later.phase, .offering(zoom(at: at(ended + 601))), "10:01 after: a new meeting")
+        _ = send(&later, .accept(at: at(ended + 601)), ended + 601)
+        XCTAssertEqual(look(&later, ended + 601 + half - 1), [])
+        XCTAssertTrue(isRecording(later), "with its own limit")
     }
 
     /// The ten minutes go by running time too: a clock set forward does not
@@ -199,10 +200,11 @@ final class FreeNotesListenTests: XCTestCase {
         var flow = notes()
         _ = look(&flow, half)
         _ = send(&flow, .saved(folder: "f"), half + 5)
-        _ = send(&flow, .callEnded(at: at(2400)), 2400)
-        _ = send(&flow, .dismiss, 2410)
-        let jumped = at(2400 + 86_400)
-        XCTAssertEqual(send(&flow, .callStarted(zoom(at: jumped), at: jumped), 2400 + 86_400, running: 2460), [])
+        let ended = half + 600
+        _ = send(&flow, .callEnded(at: at(ended)), ended)
+        _ = send(&flow, .dismiss, ended + 10)
+        let jumped = at(ended + 86_400)
+        XCTAssertEqual(send(&flow, .callStarted(zoom(at: jumped), at: jumped), ended + 86_400, running: ended + 60), [])
         XCTAssertEqual(flow.phase, .idle)
     }
 
@@ -227,15 +229,15 @@ final class FreeNotesListenTests: XCTestCase {
         soon.restore(back)
         _ = send(&soon, .callStarted(zoom(at: at(1800)), at: at(1800)), 1800)
         _ = send(&soon, .accept(at: at(1800)), 1800)
-        XCTAssertEqual(look(&soon, 1800 + 299), [])
-        XCTAssertEqual(look(&soon, 1800 + 300), [.finishNotes], "25 minutes before the quit, 5 after")
+        XCTAssertEqual(look(&soon, 1800 + half - 1500 - 1), [])
+        XCTAssertEqual(look(&soon, 1800 + half - 1500), [.finishNotes], "25 minutes before the quit, the rest after")
 
         var nextDay = MeetingNotesFlow()
         nextDay.restore(back)
         _ = send(&nextDay, .callStarted(zoom(at: at(86_400)), at: at(86_400)), 86_400)
         _ = send(&nextDay, .accept(at: at(86_400)), 86_400)
         XCTAssertEqual(look(&nextDay, 86_400 + half - 1), [])
-        XCTAssertTrue(isRecording(nextDay), "the next day's call has its own 30 minutes")
+        XCTAssertTrue(isRecording(nextDay), "the next day's call has its own limit")
     }
 
     /// A restart of the Mac starts its running time again: a count from

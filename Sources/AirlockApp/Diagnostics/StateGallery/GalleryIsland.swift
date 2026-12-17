@@ -155,6 +155,14 @@ enum GalleryIsland {
             GalleryState("I27", area, "Bloub's faces: every one, then stressed in blue") {
                 bloubFaces
             },
+            // The faces the ladder picks that no row above reaches: the
+            // ambient facts the slot does not carry (`BloubFace.Ambient`).
+            compact("I30", "Compact: a dictation key held (purple, listening)", input(), listening: true),
+            compact("I31", "Compact: offline (grey, dimmed, confused)", input(), offline: true),
+            compact("I32", "Compact: agents open, none working (blue, breathing)",
+                    input(agentsEnabled: true, sessionCount: 2)),
+            compact("I33", "Compact: drop box work made a new file (green, happy)",
+                    CompactIslandInput(now: now, dropWork: .done)),
         ]
     }
 
@@ -241,10 +249,11 @@ enum GalleryIsland {
                         area: String = GalleryIsland.area, meetingStart: Date? = nil,
                         notesMark: @escaping @MainActor () -> MeetingNotesFlow.PillMark = { .none },
                         notesLimit: @escaping @MainActor () -> CallNotesLimit? = { nil },
-                        shownBudget: CGFloat? = nil)
+                        shownBudget: CGFloat? = nil, listening: Bool = false, offline: Bool = false)
         -> GalleryState {
-        let ambient = BloubFace.Ambient(batteryCritical: input.batteryCritical,
-                                        meetingSoon: input.meetingSoon)
+        let ambient = BloubFace.Ambient(isListening: listening, batteryCritical: input.batteryCritical,
+                                        meetingSoon: input.meetingSoon, isOffline: offline,
+                                        dropWork: input.dropWork)
         var state = GalleryState(id, area, name, ground: .compact) {
             // Empty levels draw the canned loop, which is what most Macs see:
             // there is usually no audio tap.

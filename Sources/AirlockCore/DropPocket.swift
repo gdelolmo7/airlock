@@ -343,9 +343,11 @@ public struct DropPocketNote: Equatable, Sendable {
     }
 
     /// A chip's work ended well. Copied words go to the clipboard, where
-    /// nothing shows them, so that line says where they are.
+    /// nothing shows them, so that line says where they are, and where
+    /// written-out words are kept as well.
     public static func finished(_ result: DropWorkResult) -> DropPocketNote {
-        let line = result.text != nil ? String(localized: "Copied, ready to paste")
+        let line = result.text != nil
+            ? (result.made > 0 ? String(localized: "Copied, and kept on the shelf") : String(localized: "Copied, ready to paste"))
             : result.made > 1 ? String(localized: "Done, they're on the shelf")
             : String(localized: "Done, it's on the shelf")
         return DropPocketNote(line: line, ok: true, work: .finished)

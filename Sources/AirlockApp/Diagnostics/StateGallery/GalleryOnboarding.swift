@@ -96,24 +96,25 @@ enum GalleryOnboarding {
             GalleryState("O20", area, "Set up before counts existed: usage counts, asked once") {
                 UsageQuestionCard()
             },
-            // Hold to talk's three switches, one at a time: the microphone is
-            // asked, the other two are switches in a list that opens.
-            GalleryState("O21", area, "Setup: hold to talk, 1 of 3 (microphone)") {
+            // Hold to talk's two steps, one at a time: the microphone is
+            // asked, the key is a switch in a list that opens. Typing is not
+            // a step: without it the words are copied.
+            GalleryState("O21", area, "Setup: hold to talk, 1 of 2 (microphone)") {
                 panel(at: .permissions, switches: walk(.notAsked))
             },
             GalleryState("O21a", area, "Setup: hold to talk, microphone refused") {
                 panel(at: .permissions, switches: walk(.refused))
             },
-            GalleryState("O21b", area, "Setup: hold to talk, 2 of 3 (Input Monitoring)") {
+            GalleryState("O21b", area, "Setup: hold to talk, 2 of 2 (Input Monitoring)") {
                 panel(at: .permissions, switches: walk(.allowed))
             },
-            GalleryState("O21c", area, "Setup: hold to talk, 3 of 3 (Accessibility)") {
+            GalleryState("O21c", area, "Setup: hold to talk, ready (words copied, no typing)") {
                 panel(at: .permissions, switches: walk(.allowed, keyNoticed: true))
             },
-            GalleryState("O21d", area, "Setup: hold to talk, ready") {
+            GalleryState("O21d", area, "Setup: hold to talk, ready (typing already on)") {
                 panel(at: .permissions, switches: walk(.allowed, keyNoticed: true, canType: true))
             },
-            GalleryState("O21e", area, "Setup window: hold to talk, 2 of 3", ground: .window,
+            GalleryState("O21e", area, "Setup window: hold to talk, 2 of 2", ground: .window,
                          width: windowWidth) {
                 window(at: .permissions, switches: walk(.allowed))
             },

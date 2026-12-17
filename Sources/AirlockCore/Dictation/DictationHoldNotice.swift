@@ -33,11 +33,15 @@ public enum DictationHoldNotice: Equatable, Sendable {
     case nothingCaught(key: String)
     /// Nothing in front could take text, so the words went to the clipboard.
     case copiedNowhereToType
-    /// Accessibility is off, so the words went to the clipboard rather than
-    /// being typed. The one copy that is a problem: it happens on every hold
-    /// until the switch is on, and without the reason it reads as dictation
-    /// deciding at random where words go.
-    case copiedCantTypeYet
+    /// Airlock doesn't type (Accessibility is off), so the words went to the
+    /// clipboard. Not a problem: it is how dictation works until the person
+    /// asks for typing, which macOS guards with a frightening warning, so it
+    /// is never pushed (`offerTyping`, once).
+    case copiedToPaste
+    /// The first `copiedToPaste`, which also offers typing, once ever. Ignored,
+    /// the card goes and the words stay on the clipboard; typing can still be
+    /// turned on in Settings › Dictation.
+    case offerTyping
     /// A key or a click came while the person was talking. The hold kept
     /// listening, and the words went to the clipboard rather than to wherever
     /// that key or click left the cursor (`HoldInterruption`).
@@ -73,7 +77,7 @@ public enum DictationHoldNotice: Equatable, Sendable {
         case chooseLanguage
         /// Asks for Accessibility and opens its list in System Settings,
         /// the only place macOS turns it on.
-        case letAirlockType
+        case typeForMe
         /// Puts the fixed word on "Words to know".
         case rememberWord
 
@@ -82,7 +86,7 @@ public enum DictationHoldNotice: Equatable, Sendable {
             case .openMicrophoneSettings: return String(localized: "Open System Settings")
             case .chooseInput: return String(localized: "Choose input…")
             case .chooseLanguage: return String(localized: "Choose language…")
-            case .letAirlockType: return String(localized: "Let Airlock type")
+            case .typeForMe: return String(localized: "Type for me")
             case .rememberWord: return String(localized: "Remember")
             }
         }
@@ -117,8 +121,11 @@ public enum DictationHoldNotice: Equatable, Sendable {
             return String(localized: "Didn't catch anything. Hold \(key) and try again.")
         case .copiedNowhereToType:
             return String(localized: "There was nowhere to type, so your words are on the clipboard.")
-        case .copiedCantTypeYet:
-            return String(localized: "Airlock isn't allowed to type yet, so your words are on the clipboard.")
+        case .copiedToPaste:
+            return Self.onTheClipboardSentence
+        case .offerTyping:
+            return Self.onTheClipboardSentence + " "
+                + String(localized: "Airlock can type them for you instead. macOS will show a stern warning, but Airlock only types what you dictate.")
         case .copiedAfterKeyOrClick:
             return String(localized: "You pressed a key or clicked while talking, so your words are on the clipboard.")
         case .copiedNotSeenLanding:
@@ -144,7 +151,7 @@ public enum DictationHoldNotice: Equatable, Sendable {
         case .microphoneDenied: return .openMicrophoneSettings
         case .microphoneFailedToStart: return .chooseInput
         case .noSpeechModel: return .chooseLanguage
-        case .copiedCantTypeYet: return .letAirlockType
+        case .offerTyping: return .typeForMe
         case .rememberWord: return .rememberWord
         default: return nil
         }
@@ -152,9 +159,10 @@ public enum DictationHoldNotice: Equatable, Sendable {
 
     public var tone: Tone {
         switch self {
-        case .microphoneDenied, .noSpeechModel, .notBundled, .microphoneFailedToStart, .copiedCantTypeYet:
+        case .microphoneDenied, .noSpeechModel, .notBundled, .microphoneFailedToStart:
             return .problem
         case .microphoneAllowed, .nothingCaught, .copiedNowhereToType, .copiedAfterKeyOrClick, .copiedNotSeenLanding,
+             .copiedToPaste, .offerTyping,
              .reachedLimit, .tidyingFailed, .secureInput, .rememberWord, .rememberedWord:
             return .note
         }
@@ -170,8 +178,9 @@ public enum DictationHoldNotice: Equatable, Sendable {
         case .microphoneFailedToStart: return "mic.badge.xmark"
         case .microphoneAllowed: return "mic"
         case .nothingCaught: return "ear"
-        case .copiedNowhereToType, .copiedAfterKeyOrClick, .copiedNotSeenLanding: return "doc.on.clipboard"
-        case .copiedCantTypeYet: return "keyboard"
+        case .copiedNowhereToType, .copiedAfterKeyOrClick, .copiedNotSeenLanding, .copiedToPaste:
+            return "doc.on.clipboard"
+        case .offerTyping: return "keyboard"
         case .reachedLimit: return "timer"
         case .tidyingFailed: return "wand.and.stars"
         case .secureInput: return "lock"
@@ -219,7 +228,18 @@ public enum DictationHoldNotice: Equatable, Sendable {
         return nil
     }
 
+    /// What to say when the words went to the clipboard because Airlock
+    /// doesn't type: the offer the first time, ever, and after that only
+    /// where they are.
+    public static func copiedWithoutTyping(typingOffered: Bool) -> DictationHoldNotice {
+        typingOffered ? .copiedToPaste : .offerTyping
+    }
+
     // MARK: - Sentences shared with Settings
+
+    /// Where the words are when Airlock doesn't type: both copy cards open
+    /// with it, so the offer never words it a second way.
+    static let onTheClipboardSentence = String(localized: "Your words are on the clipboard. ⌘V pastes them.")
 
     /// Shared with `DictationReadiness.Blocker.message`, so the notch and
     /// Settings never word it two ways.

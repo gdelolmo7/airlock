@@ -191,7 +191,7 @@ public enum DropChoice: Hashable, Sendable {
             return many ? String(localized: "Make \(count) copies with no sound")
                 : String(localized: "Make a copy with no sound")
         case .writeItOut:
-            return String(localized: "Write out what's said, to paste anywhere")
+            return String(localized: "Write out what's said, to paste anywhere and keep on the shelf")
         case .notesFromIt:
             return String(localized: "Get notes from it, the way a call gets them")
         case .nameInOrder:
@@ -260,7 +260,7 @@ public enum DropChoice: Hashable, Sendable {
             return many ? String(localized: "Making \(count) copies with no sound on the shelf")
                 : String(localized: "Making a copy with no sound on the shelf")
         case .writeItOut:
-            return String(localized: "Listening, then the words are yours to paste")
+            return String(localized: "Listening, then the words go on the shelf, copied to paste")
         case .notesFromIt:
             return String(localized: "Getting notes from it, in Calls")
         case .nameInOrder:
@@ -436,7 +436,10 @@ public enum DropNames {
     /// A choice that makes one file from the whole drag (one PDF, a zip) is
     /// named after the first item. A choice that makes a file per page is
     /// given a folder for each item, "Report pages", since how many pages
-    /// there are is only known once it is open. Nothing is named for a choice
+    /// there are is only known once it is open. Written-out words are a text
+    /// file per recording, "Memo words.txt": a long one takes minutes, and
+    /// its tile on the shelf is what shows it is still being heard (and the
+    /// words survive the clipboard changing). Nothing is named for a choice
     /// that makes no file (copying the words, notes in Calls).
     ///
     /// A copy that keeps its item's own kind of file (a smaller one, one with
@@ -456,7 +459,7 @@ public enum DropNames {
             } ?? []
         case .pages, .splitPages:
             desired = sources.map { String(localized: "\(base($0)) pages") }
-        case .copyText, .writeItOut, .notesFromIt:
+        case .copyText, .notesFromIt:
             desired = []
         case .nameInOrder:
             let stem = sources.first.map(base) ?? String(localized: "File")
@@ -491,6 +494,7 @@ public enum DropNames {
         case .noLocation: return String(localized: "\(base) (no location)")
         case .noSound: return String(localized: "\(base) (no sound)")
         case .soundOnly: return String(localized: "\(base) (sound)")
+        case .writeItOut: return String(localized: "\(base) words")
         default: return base
         }
     }
@@ -499,7 +503,7 @@ public enum DropNames {
     static func fileExtension(_ choice: DropChoice) -> String? {
         switch choice {
         case .picture(let format): return format.fileExtension
-        case .textFile: return "txt"
+        case .textFile, .writeItOut: return "txt"
         case .mp4: return "mp4"
         case .gif: return "gif"
         case .soundOnly: return "m4a"
@@ -520,13 +524,22 @@ public enum DropNames {
     }
 }
 
+/// How long drop box work may go without a sign of progress before it is
+/// given up: no new words heard, no step of the setup finished. Long enough
+/// for a speech model to download on a slow network; short enough that
+/// something stuck says so while the person still remembers dropping it.
+public enum DropWorkWatch {
+    public static let stuckAfter: TimeInterval = 5 * 60
+    public static var stuckMinutes: Int { Int(stuckAfter / 60) }
+}
+
 /// How a drop's work went, said the way the shelf says everything else.
 public struct DropWorkResult: Equatable, Sendable {
     public let choice: DropChoice
     public let made: Int
     public let failures: [TrayIngestResult.Failure]
-    /// The words "Copy text" read, for the clipboard. Nil for every other
-    /// choice, and when no words were found.
+    /// The words "Copy text" read or "Write it out" heard, for the
+    /// clipboard. Nil for every other choice, and when no words were found.
     public let text: String?
 
     public init(choice: DropChoice, made: Int, failures: [TrayIngestResult.Failure], text: String? = nil) {
@@ -545,6 +558,11 @@ public struct DropWorkResult: Equatable, Sendable {
     }
     public static var noSound: String { String(localized: "There's no sound in it.") }
     public static var alreadySmall: String { String(localized: "It's already about as small as it gets.") }
+    /// Work that stopped moving (`DropWorkWatch`): Apple's speech engine,
+    /// busy with a call, once sat on a recording until Airlock quit.
+    public static var stuck: String {
+        String(localized: "Nothing moved for \(DropWorkWatch.stuckMinutes) minutes, so it stopped.")
+    }
 
     /// Nil when everything was made, which also clears what an earlier drop
     /// complained about. A run of failures names the first.

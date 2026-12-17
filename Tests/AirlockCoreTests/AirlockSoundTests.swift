@@ -33,7 +33,7 @@ final class AirlockSoundTests: XCTestCase {
 
     func testTheFilesHaveTheirNames() {
         XCTAssertEqual(AirlockSound.allCases.map(\.resourceName),
-                       ["AirlockNeedsYou", "AirlockDone", "AirlockApproved", "AirlockWentWrong"])
+                       ["AirlockNeedsYou", "Purr", "AirlockApproved", "AirlockWentWrong"])
     }
 
     // MARK: Which level

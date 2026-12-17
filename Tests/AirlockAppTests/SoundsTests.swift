@@ -32,7 +32,7 @@ final class SoundsTests: XCTestCase {
         moments.announce(.approved, now: rig.now)
         moments.announce(.agentFailed, now: rig.now)
         moments.announce(.agentFinished, now: rig.now)
-        XCTAssertEqual(rig.played, ["AirlockNeedsYou", "AirlockDone"])
+        XCTAssertEqual(rig.played, ["AirlockNeedsYou", "Purr"])
         _ = sounds
     }
 
@@ -64,7 +64,7 @@ final class SoundsTests: XCTestCase {
         let sounds = make(rig, moments)
         moments.announce(.gateArrived, now: t0)
         XCTAssertEqual(rig.played, ["Submarine"])
-        XCTAssertEqual(Sounds.name(for: .done, needsYouChoice: "Submarine"), "AirlockDone")
+        XCTAssertEqual(Sounds.name(for: .done, needsYouChoice: "Submarine"), "Purr")
         _ = sounds
     }
 
@@ -86,13 +86,21 @@ final class SoundsTests: XCTestCase {
         _ = sounds
     }
 
-    func testEveryResourceFileIsInTheRepo() throws {
+    /// Every sound has a file: Airlock's own in the repo, or the Mac's own in
+    /// the system's folder, where `Sounds.url` looks when the app has none.
+    func testEverySoundHasAFile() throws {
         let folder = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Resources/Sounds")
         for sound in AirlockSound.allCases {
-            let file = folder.appendingPathComponent(sound.resourceName + ".wav")
-            XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), file.lastPathComponent)
+            let own = folder.appendingPathComponent(sound.resourceName + ".wav").path
+            let mac = Sounds.macSound(sound.resourceName).path
+            XCTAssertTrue(FileManager.default.fileExists(atPath: own) || FileManager.default.fileExists(atPath: mac),
+                          sound.resourceName)
         }
+    }
+
+    func testTheFinishIsTheMacsPurrAndNotAFileOfOurs() {
+        XCTAssertEqual(Sounds.url(for: AirlockSound.done.resourceName)?.path, "/System/Library/Sounds/Purr.aiff")
     }
 }

@@ -40,8 +40,8 @@ import Foundation
 ///   The app never takes the microphone, so nothing follows it: the notes
 ///   end on "Stop", the app quitting, the Mac sleeping or `silenceLimit` of
 ///   nothing heard, and are kept however short, as notes in the room are.
-/// - **On a plan that caps them, notes stop listening at the cap** (Free:
-///   the first 30 minutes, `PlanLimits.notesListenFor`), the call itself
+/// - **On a plan that caps them, notes stop listening at the cap** (Free,
+///   `PlanLimits.notesListenFor`), the call itself
 ///   untouched, and what was heard is written. Stopping and starting again
 ///   carries on the same count (`NotesListening`), so no restart, dropped
 ///   call or "Take notes" in the room buys more; a call whose notes are used
@@ -760,7 +760,7 @@ public struct MeetingNotesFlow: Equatable, Sendable {
         /// In the call pill, in place of the call's timer.
         public var pillWord: String {
             switch self {
-            case .stopsSoon, .locksSoon: String(localized: "Notes stop at \(Self.minutes) min")
+            case .stopsSoon, .locksSoon: String(localized: "Notes stop at \(PlanLimits.freeNotesListenMinutes) min")
             case .stopped: String(localized: "Notes stopped")
             case .stillListening: String(localized: "Still listening")
             case .kept: String(localized: "Notes ready")
@@ -771,15 +771,15 @@ public struct MeetingNotesFlow: Equatable, Sendable {
         public var line: String {
             switch self {
             case .stopsSoon:
-                String(localized: "Notes stop at \(Self.minutes) minutes on Free. The call itself goes on.")
+                String(localized: "Notes stop at \(PlanLimits.freeNotesListenMinutes) minutes on Free. The call itself goes on.")
             case .stopped:
-                String(localized: "The first \(Self.minutes) minutes are saved. Plus takes notes of the whole call.")
+                String(localized: "The first \(PlanLimits.freeNotesListenMinutes) minutes are saved. Plus takes notes of the whole call.")
             case .locksSoon:
-                String(localized: "Free's notes cover the first \(Self.minutes) minutes. After that Airlock goes on listening and holds the rest \(LockedCallWords.keptDays) days, for Plus.")
+                String(localized: "Free's notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes. After that Airlock goes on listening and holds the rest \(LockedCallWords.keptDays) days, for Plus.")
             case .stillListening:
-                String(localized: "Your notes cover the first \(Self.minutes) minutes. The rest is kept \(LockedCallWords.keptDays) days, for Plus.")
+                String(localized: "Your notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes. The rest is kept \(LockedCallWords.keptDays) days, for Plus.")
             case .kept:
-                String(localized: "Notes cover the first \(Self.minutes) minutes. The rest is kept \(LockedCallWords.keptDays) days, for Plus.")
+                String(localized: "Notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes. The rest is kept \(LockedCallWords.keptDays) days, for Plus.")
             }
         }
 
@@ -787,10 +787,8 @@ public struct MeetingNotesFlow: Equatable, Sendable {
         /// would also have told apart (`FreeVoicesHint`): one line for both.
         public func line(voicesToo: Bool) -> String {
             guard voicesToo, self == .stopped else { return line }
-            return String(localized: "The first \(Self.minutes) minutes are saved. Plus takes notes of the whole call and tells each voice apart.")
+            return String(localized: "The first \(PlanLimits.freeNotesListenMinutes) minutes are saved. Plus takes notes of the whole call and tells each voice apart.")
         }
-
-        static var minutes: Int { Int(PlanLimits.freeNotesListen / 60) }
     }
 
     public enum PillMark: Equatable, Sendable {

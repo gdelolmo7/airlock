@@ -3,15 +3,19 @@ import XCTest
 
 final class PeekDwellTests: XCTestCase {
     /// Everything holding, pointer settled.
-    private func step(tick: Int = 1,
+    private func step(enabled: Bool = true,
+                      tick: Int = 1,
                       suppressed: Bool = false,
                       presentation: IslandPresentation? = .compact,
                       pointerReported: Bool = true,
+                      pointerOnIsland: Bool = true,
                       pointerStopped: Bool = true) -> PeekDwell.Step {
-        PeekDwell.step(tick: tick,
+        PeekDwell.step(enabled: enabled,
+                       tick: tick,
                        suppressed: suppressed,
                        presentation: presentation,
                        pointerReported: pointerReported,
+                       pointerOnIsland: pointerOnIsland,
                        pointerStopped: pointerStopped)
     }
 
@@ -19,6 +23,23 @@ final class PeekDwellTests: XCTestCase {
 
     func testAPointerThatHasSettledGetsItsPeek() {
         XCTAssertEqual(step(), .peek)
+    }
+
+    /// "Open on hover" off in Settings: resting on the notch opens nothing,
+    /// and turning it off while a dwell is under way stops that one too.
+    func testOpenOnHoverOffNeverPeeks() {
+        XCTAssertEqual(step(enabled: false), .abandon)
+        XCTAssertEqual(step(enabled: false, tick: 12), .abandon)
+    }
+
+    /// The owner, 2026-12-16: leave the open panel, come straight back over
+    /// the space it covered, and it opened again. The panel's window still
+    /// answered "hovering" down there while it shrank. A stop below the
+    /// island is not a rest on it: keep looking (the pointer may yet move up),
+    /// never peek.
+    func testAStopBelowTheIslandIsNotARestOnIt() {
+        XCTAssertEqual(step(pointerOnIsland: false), .sample)
+        XCTAssertEqual(step(tick: 12, pointerOnIsland: false), .sample)
     }
 
     func testAPointerStillMovingIsSampledAgain() {
@@ -85,23 +106,26 @@ final class PeekDwellTests: XCTestCase {
     /// nobody thinks to write the case by hand.
     func testPeekingImpliesEveryPreconditionHeld() {
         for tick in [0, 1, 7, PeekDwell.maxTicks - 1, PeekDwell.maxTicks, PeekDwell.maxTicks + 1] {
-            for suppressed in [false, true] {
-                for presentation in [IslandPresentation?.none, .hidden, .compact, .expanded] {
-                    for reported in [false, true] {
-                        for stopped in [false, true] {
-                            let result = PeekDwell.step(tick: tick,
-                                                        suppressed: suppressed,
-                                                        presentation: presentation,
-                                                        pointerReported: reported,
-                                                        pointerStopped: stopped)
-                            guard result == .peek else { continue }
-                            XCTAssertLessThan(tick, PeekDwell.maxTicks)
-                            XCTAssertFalse(suppressed)
-                            XCTAssertEqual(presentation, .compact)
-                            XCTAssertTrue(reported)
-                            XCTAssertTrue(stopped)
-                        }
-                    }
+            for presentation in [IslandPresentation?.none, .hidden, .compact, .expanded] {
+                // Every combination of the five switches, one bit each.
+                for bits in 0..<32 {
+                    let (enabled, suppressed, reported, onIsland, stopped) =
+                        (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0, bits & 16 != 0)
+                    let result = PeekDwell.step(enabled: enabled,
+                                                tick: tick,
+                                                suppressed: suppressed,
+                                                presentation: presentation,
+                                                pointerReported: reported,
+                                                pointerOnIsland: onIsland,
+                                                pointerStopped: stopped)
+                    guard result == .peek else { continue }
+                    XCTAssertTrue(enabled)
+                    XCTAssertLessThan(tick, PeekDwell.maxTicks)
+                    XCTAssertFalse(suppressed)
+                    XCTAssertEqual(presentation, .compact)
+                    XCTAssertTrue(reported)
+                    XCTAssertTrue(onIsland)
+                    XCTAssertTrue(stopped)
                 }
             }
         }
@@ -111,11 +135,13 @@ final class PeekDwellTests: XCTestCase {
     /// move the answer away from `.peek`, never towards it.
     func testNoSingleInputTurningAgainstUsCanProduceAPeek() {
         XCTAssertEqual(step(), .peek, "the baseline is the only peeking combination")
+        XCTAssertNotEqual(step(enabled: false), .peek)
         XCTAssertNotEqual(step(suppressed: true), .peek)
         XCTAssertNotEqual(step(presentation: .hidden), .peek)
         XCTAssertNotEqual(step(presentation: .expanded), .peek)
         XCTAssertNotEqual(step(presentation: nil), .peek)
         XCTAssertNotEqual(step(pointerReported: false), .peek)
+        XCTAssertNotEqual(step(pointerOnIsland: false), .peek)
         XCTAssertNotEqual(step(pointerStopped: false), .peek)
         XCTAssertNotEqual(step(tick: PeekDwell.maxTicks), .peek)
     }

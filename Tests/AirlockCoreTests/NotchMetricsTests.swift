@@ -212,4 +212,11 @@ final class VirtualCutoutTests: XCTestCase {
         XCTAssertFalse(TopEdgeReveal.hoverKeeps(hovering: false, pointer: CGPoint(x: 756, y: 960), screen: builtIn),
                        "no hover, no keep: the top edge is its own reason")
     }
+
+    /// The space an open panel covered, below the island: the peek must not
+    /// arm there while the panel shrinks back (2026-12-16).
+    func testWhereTheOpenPanelWasIsNotTheIsland() {
+        XCTAssertTrue(TopEdgeReveal.isOnIsland(pointer: CGPoint(x: 756, y: 960), screen: builtIn))
+        XCTAssertFalse(TopEdgeReveal.isOnIsland(pointer: CGPoint(x: 756, y: 700), screen: builtIn))
+    }
 }

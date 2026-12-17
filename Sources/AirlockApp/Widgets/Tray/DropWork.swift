@@ -1,5 +1,6 @@
 import AirlockCore
 import Foundation
+import Synchronization
 import os
 
 /// Does what a chip in the drop box says, off the main actor, and says how it
@@ -16,6 +17,8 @@ enum DropWork {
     /// Why one item gave nothing, said through `DropWorkResult`'s sentences.
     enum Failure: Error {
         case unreadable, unwritable, noWords, noSpeech, noSubject, noSound, alreadySmall
+        /// Nothing moved for `DropWorkWatch.stuckAfter` (`watched`).
+        case stuck
     }
 
     private static let log = Logger(subsystem: "com.airlock.app", category: "shelf")
@@ -42,7 +45,7 @@ enum DropWork {
         case .copyText:
             return await copyText(inputs)
         case .writeItOut:
-            return await writeOut(inputs)
+            return await writeOut(inputs, names: names, tray: tray)
         default:
             return await each(inputs, choice: choice, names: names, tray: tray)
         }
@@ -154,31 +157,103 @@ enum DropWork {
                               text: parts.isEmpty ? nil : parts.joined(separator: "\n\n"))
     }
 
-    /// What is said in every recording or film dragged, for the clipboard,
-    /// in drag order and a blank line apart. One that can't be heard leaves
-    /// the others' words.
-    private static func writeOut(_ inputs: [PictureInput]) async -> DropWorkResult {
+    /// What is said in every recording or film dragged: a text file each on
+    /// the shelf, named in `names`, and all of it for the clipboard, in drag
+    /// order and a blank line apart. One that can't be heard leaves the
+    /// others' words. Each is `watched`, so one stuck never hangs the rest.
+    private static func writeOut(_ inputs: [PictureInput], names: [String], tray: URL) async -> DropWorkResult {
         var parts: [String] = []
+        var made = 0
         var failures: [TrayIngestResult.Failure] = []
-        for input in inputs {
+        for (input, name) in zip(inputs, names) {
             do {
                 switch kind(of: input) {
                 case .audio, .video: break
                 default: throw Failure.unreadable
                 }
-                let words = try await DropMediaWork.writtenOut(url(input))
+                let file = try url(input)
+                let words = try await watched { beat in try await DropMediaWork.writtenOut(file, beat: beat) }
                 let trimmed = words.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty { parts.append(trimmed) }
+                guard !trimmed.isEmpty else { throw Failure.noSpeech }
+                try await write(to: tray.appendingPathComponent(name)) { destination in
+                    try await blocking { try plainText(trimmed, at: destination) }
+                }
+                parts.append(trimmed)
+                made += 1
             } catch {
                 log.error("drop box: write it out gave nothing: \(String(describing: error), privacy: .public)")
                 failures.append(.init(name: input.name, reason: reason(error)))
             }
         }
-        if parts.isEmpty, failures.isEmpty, let first = inputs.first {
-            failures.append(.init(name: first.name, reason: DropWorkResult.noSpeech))
-        }
-        return DropWorkResult(choice: .writeItOut, made: 0, failures: failures,
+        return DropWorkResult(choice: .writeItOut, made: made, failures: failures,
                               text: parts.isEmpty ? nil : parts.joined(separator: "\n\n"))
+    }
+
+    /// `body`, given a beat to call as it moves, and given up with `.stuck`
+    /// once nothing has moved for `DropWorkWatch.stuckAfter`. The work is
+    /// cancelled then but not waited for: a call into Apple's speech engine
+    /// that is stuck may never hear the cancel, and waiting for it is the
+    /// hang this exists to end.
+    ///
+    /// Time is counted on the suspending clock, so a Mac asleep mid-job
+    /// doesn't count as the job standing still. The limit is only ever
+    /// changed by the tests.
+    static func watched<T: Sendable>(
+        stuckAfter limit: Duration = .seconds(DropWorkWatch.stuckAfter),
+        _ body: @escaping @Sendable (_ beat: @escaping @Sendable () -> Void) async throws -> T
+    ) async throws -> T {
+        let watch = Watch()
+        return try await withCheckedThrowingContinuation { continuation in
+            let work = Task {
+                do { watch.end(continuation, .success(try await body { watch.beat() })) }
+                catch { watch.end(continuation, .failure(error)) }
+            }
+            // Sleeps until the limit after the last sign, and again while
+            // signs keep coming; stopped as soon as the work answers.
+            watch.keep(Task {
+                while !watch.isOver {
+                    let deadline = watch.lastSign.advanced(by: limit)
+                    if Watch.clock.now >= deadline {
+                        log.error("drop box: nothing moved for \(DropWorkWatch.stuckMinutes, privacy: .public) minutes, stopped")
+                        work.cancel()
+                        watch.end(continuation, .failure(Failure.stuck))
+                        return
+                    }
+                    try? await Watch.clock.sleep(until: deadline)
+                }
+            })
+        }
+    }
+
+    /// When `watched` work last moved, and whether it has been answered.
+    /// Only ever answered once: by the work or by the watch, whichever
+    /// first, and the answer stops the watch's own task.
+    private final class Watch: Sendable {
+        static let clock = SuspendingClock()
+        private let state = Mutex((lastSign: clock.now, over: false, watcher: Task<Void, Never>?.none))
+
+        var lastSign: SuspendingClock.Instant { state.withLock { $0.lastSign } }
+        var isOver: Bool { state.withLock { $0.over } }
+
+        func beat() { state.withLock { $0.lastSign = Self.clock.now } }
+
+        func keep(_ watcher: Task<Void, Never>) {
+            let over = state.withLock { state -> Bool in
+                if !state.over { state.watcher = watcher }
+                return state.over
+            }
+            if over { watcher.cancel() }
+        }
+
+        func end<T: Sendable>(_ continuation: CheckedContinuation<T, any Error>, _ result: Result<T, any Error>) {
+            let (first, watcher) = state.withLock { state in
+                defer { state.over = true; state.watcher = nil }
+                return (!state.over, state.watcher)
+            }
+            guard first else { return }
+            continuation.resume(with: result)
+            watcher?.cancel()
+        }
     }
 
     // MARK: - Shared
@@ -229,6 +304,7 @@ enum DropWork {
             case .noSubject: return DropWorkResult.noSubject
             case .noSound: return DropWorkResult.noSound
             case .alreadySmall: return DropWorkResult.alreadySmall
+            case .stuck: return DropWorkResult.stuck
             }
         case let failure as PictureConverter.Failure:
             return failure == .unreadable ? DropWorkResult.unreadable : DropWorkResult.unwritable

@@ -10,7 +10,9 @@ final class AddOnAccessTests: XCTestCase {
         XCTAssertEqual(AddOn.codingAgents.needs, [])
         XCTAssertEqual(AddOn.meetingNotes.needs, [.microphone, .systemAudio])
         XCTAssertEqual(AddOn.windowLayouts.needs, [.accessibility])
-        XCTAssertEqual(AddOn.dictation.needs, [.microphone, .inputMonitoring, .accessibility])
+        // Typing for you is optional and offered later, never asked on Add:
+        // macOS's warning for it reads like a security alarm.
+        XCTAssertEqual(AddOn.dictation.needs, [.microphone, .inputMonitoring])
     }
 
     /// Its question sends the person to System Settings, so nothing may be
@@ -33,7 +35,7 @@ final class AddOnAccessTests: XCTestCase {
             }
         }
         XCTAssertTrue(AddOn.dictation.asks.contains("Input Monitoring"))
-        XCTAssertTrue(AddOn.dictation.asks.contains("Accessibility"))
+        XCTAssertFalse(AddOn.dictation.asks.contains("Accessibility"))
         XCTAssertTrue(AddOn.windowLayouts.asks.contains("Accessibility"))
         XCTAssertTrue(AddOn.meetingNotes.asks.contains("system audio"))
     }
@@ -96,10 +98,10 @@ final class AddOnAccessTests: XCTestCase {
 
     /// Every missing one is named, in asking order; the button is about the first.
     func testSeveralMissingAreAllNamed() {
-        let result = check(.dictation, [.inputMonitoring: .notAllowed, .accessibility: .notAllowed])
-        XCTAssertEqual(result.missing, [.inputMonitoring, .accessibility])
+        let result = check(.dictation, [.microphone: .notAllowed, .inputMonitoring: .notAllowed])
+        XCTAssertEqual(result.missing, [.microphone, .inputMonitoring])
         XCTAssertEqual(result.sentence(for: .dictation),
-                       "Not working yet. Still to allow: Input Monitoring and Accessibility.")
+                       "Not working yet. Still to allow: Microphone and Input Monitoring.")
     }
 
     /// System audio is asked on the first call. Before then nothing has said

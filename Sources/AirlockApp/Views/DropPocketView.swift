@@ -318,7 +318,6 @@ struct DropPocketView: View {
 /// How full a chip's cloud is while its work goes, by time alone: nothing
 /// in the work reports how far along it is. The pour fills the bottom, then
 /// it creeps up and never quite reaches full, which only the finish does.
-/// The notch's small cloud carries on from where the box left it.
 enum DropWorkFill {
     /// How long the file takes to pour in, and how full that leaves it.
     static let pour: Double = 0.9

@@ -111,7 +111,7 @@ public struct WelcomeCard: Equatable, Sendable {
     }
 
     /// Under the question. Only the writer is named: a call Free stopped
-    /// listening to at 30 minutes has no more words to write from, so
+    /// listening to at its limit has no more words to write from, so
     /// promising the rest of it would be a promise the redo can't keep.
     public static let redoReason = String(localized: "Its notes were written on your Mac.")
 

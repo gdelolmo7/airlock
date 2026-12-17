@@ -119,12 +119,17 @@ final class Sounds {
     private static var loaded: [String: SystemSoundID] = [:]
     private static var lengths: [String: TimeInterval] = [:]
 
-    /// Airlock's own sounds sit flat in the app's resources; the gate
-    /// picker's Mac sounds in the system's folder.
+    /// Airlock's own sounds sit flat in the app's resources; Done and the
+    /// gate picker's Mac sounds in the system's folder.
     static func url(for name: String) -> URL? {
         if let own = Bundle.main.url(forResource: name, withExtension: "wav") { return own }
-        let system = URL(fileURLWithPath: "/System/Library/Sounds/\(name).aiff")
+        let system = macSound(name)
         return FileManager.default.fileExists(atPath: system.path) ? system : nil
+    }
+
+    /// Where the Mac keeps its own sounds.
+    static func macSound(_ name: String) -> URL {
+        URL(fileURLWithPath: "/System/Library/Sounds/\(name).aiff")
     }
 
     static func play(_ name: String) {

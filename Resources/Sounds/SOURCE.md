@@ -1,4 +1,4 @@
-# Airlock's four sounds: where they come from
+# Airlock's sounds: where they come from
 
 Card D1 (Feel & Finish, Phase D). One family, "soft glass", picked by the
 owner by ear on 2026-10-06 from 15 candidates.
@@ -6,9 +6,15 @@ owner by ear on 2026-10-06 from 15 candidates.
 | File | Moment | Candidate | ElevenLabs generation |
 |---|---|---|---|
 | `AirlockNeedsYou.wav` | A request is waiting | needs C | `4Eb6EHWdainR6S98zo43` |
-| `AirlockDone.wav` | An agent finished | done C | `fd1dDAZNsTGfcLUPfG8q` |
 | `AirlockApproved.wav` | You approved | approved A | `KkTGjd9qavpZXm63J81y` |
 | `AirlockWentWrong.wav` | Something went wrong | wrong A | `SOgVBYi5S5VTl6uqXoMc` |
+
+The fourth, Done ("done C", `fd1dDAZNsTGfcLUPfG8q`), is no longer in the app.
+On 2026-12-17 the owner swapped it by ear for the Mac's own "Purr": made from
+nearly the same description as Needs you, it could sound like a request. Purr
+is played from `/System/Library/Sounds` and never copied here, since the file
+is Apple's. It plays about 3 dB louder than done C did. The old file is still
+in the workspace archive, as `archive/sounds-d1/candidates/done-3.wav`.
 
 ## Made with
 

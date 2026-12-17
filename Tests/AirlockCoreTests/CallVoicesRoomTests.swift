@@ -71,20 +71,24 @@ final class CallVoicesRoomTests: XCTestCase {
 
     // MARK: - Guessing you
 
-    func testTheLoudestVoiceInTheRoomIsGuessedToBeYou() {
+    func testTheLoudestVoiceInTheRoomIsGuessedToBeYou() throws {
         var (record, spans, words, loudness) = meeting()
         let outcome = CallVoices.number(&record, spans: spans, words: words, loudness: loudness)
 
         XCTAssertEqual(outcome.guessedYou, 1)
+        // Six times the amplitude: about 15.6 dB, logged with the guess.
+        XCTAssertEqual(try XCTUnwrap(outcome.loudestBy), 20 * log10(near / far), accuracy: 0.5)
         XCTAssertEqual(record.names, [MeetingVoiceName(voice: 1, name: "", isYou: true, guessed: true)])
         XCTAssertEqual(record.segments.map { record.label(for: $0) }, ["You", "Person 2", "You"])
     }
 
-    func testVoicesAboutAsLoudAreNotGuessed() {
+    func testVoicesAboutAsLoudAreNotGuessed() throws {
         var (record, spans, words, _) = meeting()
         let outcome = CallVoices.number(&record, spans: spans, words: words,
                                         loudness: loudness([(20, near), (45, near * 0.8), (60, near)]))
         XCTAssertNil(outcome.guessedYou)
+        // About 1.9 dB apart, under the 4 dB a guess needs.
+        XCTAssertEqual(try XCTUnwrap(outcome.loudestBy), 20 * log10(1 / 0.8), accuracy: 0.5)
         XCTAssertTrue(record.names.isEmpty)
     }
 

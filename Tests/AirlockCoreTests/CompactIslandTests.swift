@@ -84,6 +84,13 @@ final class CompactIslandTests: XCTestCase {
         XCTAssertEqual(CompactIsland.leading(i), .completionTick)
     }
 
+    /// But not a waiting agent (see `CompactSlot.completionTick`).
+    func testAWaitingAgentBeatsTheCompletionTick() {
+        let i = input { $0.agentsEnabled = true; $0.sessionCount = 2; $0.attentionCount = 1
+                        $0.anyRunning = true; $0.completionTick = true }
+        XCTAssertEqual(CompactIsland.leading(i), .agentLamp(attention: true, working: true))
+    }
+
     /// Agents off and nothing waiting: the island belongs to everything else.
     func testWithAgentsOffTheLeadingSlotGoesToMedia() {
         let i = input { $0.agentsEnabled = false; $0.sessionCount = 3; $0.hasMedia = true }
@@ -740,5 +747,30 @@ final class CompactIslandFileInHandTests: XCTestCase {
     func testLateDropWorkIsSaid() {
         XCTAssertEqual(CompactSlot.dropWork(.working).accessibilityLabel, "Making a new file for the shelf")
         XCTAssertEqual(CompactSlot.dropWork(.done).accessibilityLabel, "New file on the shelf")
+        XCTAssertEqual(CompactSlot.dropWork(.copied).accessibilityLabel, "Words copied, ⌘V pastes them")
+        XCTAssertEqual(CompactSlot.dropWork(.failed).accessibilityLabel, "That didn't work. The shelf says why")
+    }
+
+    /// How late work ended: a failure anywhere is said, copied words are
+    /// said, and a new file is the happy pulse.
+    func testLateDropWorkEndingFollowsTheResult() {
+        let failed = TrayIngestResult.Failure(name: "Memo.m4a", reason: DropWorkResult.stuck)
+        XCTAssertEqual(DropWorkGlance(ending: DropWorkResult(choice: .writeItOut, made: 1, failures: [failed],
+                                                             text: "hola")), .failed)
+        XCTAssertEqual(DropWorkGlance(ending: DropWorkResult(choice: .writeItOut, made: 1, failures: [],
+                                                             text: "hola")), .copied)
+        XCTAssertEqual(DropWorkGlance(ending: DropWorkResult(choice: .copyText, made: 0, failures: [],
+                                                             text: "hi")), .copied)
+        XCTAssertEqual(DropWorkGlance(ending: DropWorkResult(choice: .mp4, made: 1, failures: [])), .done)
+    }
+
+    /// An ending with something to read stays up as long as "Notes ready",
+    /// longer than the happy pulse, and it still summons the island.
+    func testLateDropWorkWithWordsStaysLongEnoughToRead() {
+        XCTAssertEqual(DropWorkGlance.done.duration, CompactIsland.agentDoneDuration)
+        XCTAssertEqual(DropWorkGlance.copied.duration, CompactIsland.notesReadyDuration)
+        XCTAssertEqual(DropWorkGlance.failed.duration, CompactIsland.notesReadyDuration)
+        XCTAssertTrue(CompactIsland.hasContent(CompactIslandInput(now: t, dropWork: .failed)))
+        XCTAssertEqual(CompactIsland.trailing(CompactIslandInput(now: t, dropWork: .copied)), .dropWork(.copied))
     }
 }

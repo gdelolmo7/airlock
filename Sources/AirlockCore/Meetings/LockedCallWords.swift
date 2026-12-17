@@ -7,8 +7,6 @@ public enum LockedCallWords {
     /// How many days the part is kept, as said.
     public static var keptDays: Int { Int(CallLock.keptFor / 86_400) }
 
-    static var limitMinutes: Int { Int(PlanLimits.freeNotesListen / 60) }
-
     /// "Tuesday 27 October".
     public static func day(_ date: Date, timeZone: TimeZone = .current) -> String {
         format("EEEE d MMMM", template: "EEEEdMMMM", date, timeZone)
@@ -34,16 +32,16 @@ public enum LockedCallWords {
         return format.string(from: date)
     }
 
-    /// The ready card's line: "Notes cover the first 30 minutes. The last
+    /// The ready card's line: "Notes cover the first 60 minutes. The last
     /// 12 are kept until Tuesday 27 October, for Plus."
     public static func ready(minutes: Int, until: Date, timeZone: TimeZone = .current) -> String {
         let untilDay = day(until, timeZone: timeZone)
         return minutes == 1
-            ? String(localized: "Notes cover the first \(limitMinutes) minutes. The last minute is kept until \(untilDay), for Plus.")
-            : String(localized: "Notes cover the first \(limitMinutes) minutes. The last \(minutes) are kept until \(untilDay), for Plus.")
+            ? String(localized: "Notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes. The last minute is kept until \(untilDay), for Plus.")
+            : String(localized: "Notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes. The last \(minutes) are kept until \(untilDay), for Plus.")
     }
 
-    /// Said after the window's "These notes cover the first 30 minutes…"
+    /// Said after the window's "These notes cover the first 60 minutes…"
     /// while the part is kept.
     public static func kept(minutes: Int, until: Date, timeZone: TimeZone = .current) -> String {
         let untilDay = day(until, timeZone: timeZone)
@@ -79,7 +77,7 @@ public enum LockedCallWords {
     /// Under it.
     public static func redoReason(opened minutes: Int) -> String {
         minutes == 1
-            ? String(localized: "Free's notes covered the first \(limitMinutes) minutes. The other minute was kept on this Mac, and is open now.")
-            : String(localized: "Free's notes covered the first \(limitMinutes) minutes. The other \(minutes) were kept on this Mac, and are open now.")
+            ? String(localized: "Free's notes covered the first \(PlanLimits.freeNotesListenMinutes) minutes. The other minute was kept on this Mac, and is open now.")
+            : String(localized: "Free's notes covered the first \(PlanLimits.freeNotesListenMinutes) minutes. The other \(minutes) were kept on this Mac, and are open now.")
     }
 }

@@ -120,9 +120,9 @@ public enum TranscriptRace {
     /// English, previewed in Spanish. The inverse of the bug this was written to
     /// fix, which is a good reason to be careful with the word "zero".
     ///
-    /// So nothing moves until the take on screen has a score of its own. It
-    /// costs a beat at the start of a hold and it is the only way the comparison
-    /// means anything.
+    /// So nothing moves until the take on screen has a score of its own: the
+    /// only way the comparison means anything. Before that, dictation's
+    /// preview goes by what the words read as (`previewChoice`).
     ///
     /// - Parameter showing: the locale currently on screen.
     /// - Returns: the locale to show now — `showing` itself when nothing has
@@ -133,5 +133,22 @@ public enum TranscriptRace {
         guard let best = candidates.max(by: { $0.confidence < $1.confidence }),
               best.localeIdentifier != showing else { return showing }
         return best.confidence > current.confidence + takeoverMargin ? best.localeIdentifier : showing
+    }
+
+    /// Which take dictation's live words follow, from the first word of a
+    /// hold to the last.
+    ///
+    /// Until every take has a score, the words' own language decides
+    /// (`CallLanguageFollow.shown`, which says why that works); from then on,
+    /// confidence (`liveChoice`). Confidence alone waited for the first
+    /// finished sentence, since live guesses carry none: the owner's Spanish
+    /// holds showed the English take for 14 to 25 seconds.
+    public static func previewChoice(among candidates: [Candidate], showing: String) -> String {
+        if candidates.allSatisfy({ $0.confidence > 0 }) {
+            return liveChoice(among: candidates, showing: showing)
+        }
+        return CallLanguageFollow.shown(candidates.map {
+            ($0.localeIdentifier, CallLanguage.code(of: $0.localeIdentifier) ?? $0.localeIdentifier, $0.text)
+        }, showing: showing)
     }
 }

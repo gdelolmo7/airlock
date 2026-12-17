@@ -55,7 +55,7 @@ final class PlansTests: XCTestCase {
         let free = PlanSnapshot.free.limits
         XCTAssertEqual(free.clipboardShows, 100)
         XCTAssertTrue(free.oneAgentAtATime)
-        XCTAssertEqual(free.notesListenFor, 30 * 60)
+        XCTAssertEqual(free.notesListenFor, 60 * 60)
         XCTAssertFalse(free.tellsVoicesApart)
         XCTAssertFalse(PlanSnapshot(plan: .free, isPaid: true).limits.tellsVoicesApart)
         XCTAssertFalse(free.movesWindows)
@@ -74,7 +74,7 @@ final class PlansTests: XCTestCase {
         XCTAssertEqual(PlanLimits.Difference.oneAgentAtATime.sentence(macWritesNotes: true),
                        "The notch answers one coding agent at a time. Others ask in their own terminal.")
         XCTAssertEqual(PlanLimits.Difference.shorterCallNotes.sentence(macWritesNotes: false),
-                       "Call notes cover the first 30 minutes of each call.")
+                       "Call notes cover the first 60 minutes of each call.")
         XCTAssertEqual(PlanLimits.Difference.voicesTogether.sentence(macWritesNotes: true),
                        "Everyone on the other side of a call is \u{201C}Them\u{201D}. Telling voices apart comes with Plus.")
         for change in [PlanLimits.Difference.shorterClipboard, .oneAgentAtATime, .shorterCallNotes,

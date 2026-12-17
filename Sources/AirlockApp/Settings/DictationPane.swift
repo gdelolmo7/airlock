@@ -30,6 +30,8 @@ struct DictationPane: View {
     /// On unless turned off. On Plus and Pro the voice model downloads by
     /// itself while it is on (`CallVoiceDownload`).
     @AppStorage(CallVoiceModel.enabledKey) private var callVoicesOn = true
+    /// "Remember voices": off until turned on. Off forgets everyone.
+    @AppStorage(VoicePrintModel.rememberKey) private var remembersVoices = false
     /// Notes online: on unless the hidden switch says false. Their row shows
     /// only then, and only for a subscriber.
     @AppStorage(CloudNotesService.enabledKey) private var cloudNotesOn = CloudNotesService.onByDefault
@@ -66,15 +68,20 @@ struct DictationPane: View {
     /// Stands in for the voice model's download, for the state gallery's
     /// pictures, which never start one.
     private let voiceDownload: CallVoiceDownload.State?
+    /// Stands in for the people this Mac remembers by voice, for the same
+    /// pictures, so none shows this Mac's own.
+    private let rememberedPeople: [VoiceBook.Who]?
 
     init(part: Part = .dictation, moreOptions: Bool = false, callListeners: CallListeners? = nil,
-         knownWords: [String]? = nil, voiceDownload: CallVoiceDownload.State? = nil) {
+         knownWords: [String]? = nil, voiceDownload: CallVoiceDownload.State? = nil,
+         rememberedPeople: [VoiceBook.Who]? = nil) {
         self.part = part
         _moreOptions = State(initialValue: moreOptions)
         _callListeners = State(initialValue: callListeners ?? .none)
         asksCallListeners = callListeners == nil
         self.knownWords = knownWords
         self.voiceDownload = voiceDownload
+        self.rememberedPeople = rememberedPeople
     }
 
     var body: some View {
@@ -146,6 +153,9 @@ struct DictationPane: View {
                 .settingsAnchor(.ownClaudeKey)
             LookNote("With a key saved, a finished call's transcript goes from this Mac straight to Anthropic, and never through Airlock's server. The key stays in this Mac's keychain. If the key doesn't work, the notes are written the usual way and say why.")
             callVoicesRows
+            if callVoicesOn, license.map({ $0.entitlement.limits.tellsVoicesApart }) ?? true {
+                rememberVoicesRows
+            }
         } more: {
             LookGroupLabel("Language")
             callLanguageOptions
@@ -245,7 +255,7 @@ struct DictationPane: View {
     }
 
     private var notesOnlineTagRow: some View {
-        let minutes = Int(PlanLimits.freeNotesListen / 60)
+        let minutes = PlanLimits.freeNotesListenMinutes
         return LookRow(CloudNotesSetting.title,
                        subtitle: dictation.cleanupAvailability == .deviceNotEligible
                            ? String(localized: "The whole call, with notes written online by a better model. On Free: words and transcript for the first \(minutes) minutes, on your Mac.")
@@ -300,10 +310,72 @@ struct DictationPane: View {
 
     private var callVoicesLine: String {
         guard !(CallVoiceModel.isInstalled || voiceDownload == .ready) else {
-            return String(localized: "Numbers the other side Person 1, Person 2\u{2026} by sound, on your Mac. Never names anyone, and remembers no voice after the call")
+            return String(localized: "Numbers the other side Person 1, Person 2\u{2026} by sound, on your Mac")
         }
         let megabytes = CallVoiceDownload.megabytes
-        return String(localized: "Numbers the other side Person 1, Person 2\u{2026} by sound, on your Mac. Never names anyone, and remembers no voice after the call. Its model, about \(megabytes) MB, downloads by itself once")
+        return String(localized: "Numbers the other side Person 1, Person 2\u{2026} by sound, on your Mac. Its model, about \(megabytes) MB, downloads by itself once")
+    }
+
+    /// "Remember voices" (`VoicePrintModel`, `VoiceMemory`): the switch, the
+    /// small model's download while it comes, then everyone remembered,
+    /// each with Forget. Turning it off forgets everyone.
+    @ViewBuilder private var rememberVoicesRows: some View {
+        let download = CallVoiceDownload.prints.state
+        let people = rememberedPeople ?? VoiceMemory.shared.book.people
+        LookToggleRow("Remember voices",
+                      subtitle: rememberVoicesLine(knowsSomeone: !people.isEmpty),
+                      isOn: Binding(get: { remembersVoices }, set: { on in
+                          remembersVoices = on
+                          if on {
+                              if voiceDownload == nil { CallVoiceDownload.prints.startIfWanted() }
+                          } else {
+                              VoiceMemory.shared.forgetEveryone()
+                          }
+                      }))
+        if remembersVoices, case let .downloading(fraction) = download {
+            LookRow("Getting the voice-print model ready",
+                    subtitle: String(localized: "\(Int(fraction * 100))% of about 8 MB, downloaded once from useairlock.app")) {
+                RecordingProgressBar(fraction: fraction)
+                    .frame(width: 90)
+            }
+        } else if remembersVoices, download == .failed {
+            LookRow("Getting the voice-print model ready",
+                    subtitle: String(localized: "It didn't download. Airlock tries again by itself within the hour")) {
+                LookButton("Try again") {
+                    guard voiceDownload == nil else { return }
+                    CallVoiceDownload.prints.startIfWanted(asked: true)
+                }
+            }
+        }
+        if remembersVoices {
+            ForEach(people, id: \.self) { who in
+                LookRow(who.isYou ? String(localized: "You") : who.name,
+                        subtitle: String(localized: "Remembered on this Mac")) {
+                    LookButton("Forget") {
+                        guard rememberedPeople == nil else { return }
+                        VoiceMemory.shared.forget(who)
+                    }
+                }
+            }
+            if people.count > 1 {
+                LookRow("\(people.count) people remembered") {
+                    LookButton("Forget everyone") {
+                        guard rememberedPeople == nil else { return }
+                        VoiceMemory.shared.forgetEveryone()
+                    }
+                }
+            }
+        }
+    }
+
+    private func rememberVoicesLine(knowsSomeone: Bool) -> String {
+        guard remembersVoices else {
+            return String(localized: "Learns each voice you name in \u{201C}Who\u{2019}s who\u{201D}, and names it on your next calls. Kept on this Mac only")
+        }
+        if !knowsSomeone {
+            return String(localized: "Name the people in a call\u{2019}s \u{201C}Who\u{2019}s who\u{201D}, and Airlock knows them on the next call. Kept on this Mac only")
+        }
+        return String(localized: "Names the people you named before, by voice, once the call ends. A name it isn\u{2019}t sure of is a question. Kept on this Mac only")
     }
 
     private var callVoicesRow: some View {
@@ -360,9 +432,10 @@ struct DictationPane: View {
         }
     }
 
-    /// One line when macOS has allowed everything; otherwise one row per
-    /// permission still missing, each with the button that fixes it. A dead
-    /// hold key has no symptom, so this is the row that has to say it.
+    /// One line when macOS has allowed everything dictation needs; otherwise
+    /// one row per permission still missing, each with the button that fixes
+    /// it. A dead hold key has no symptom, so this is the row that has to say
+    /// it. Typing is an extra, offered below them, never counted as missing.
     @ViewBuilder private var permissionRows: some View {
         let missing = missingPermissions
         LookRow("Status") {
@@ -394,9 +467,11 @@ struct DictationPane: View {
                 .lookRowBox()
         }
 
+        // Not a missing permission: without it the words go to the clipboard,
+        // which works. Offered, with macOS's warning said before it appears.
         if !dictation.readiness.canType {
-            LookRow("Accessibility", subtitle: String(localized: "So it can type. Until then your words go to the clipboard")) {
-                LookButton("Allow", prominent: true) {
+            LookRow("Type for me", subtitle: String(localized: "Off: your words go to the clipboard and ⌘V pastes them. On needs Accessibility, which macOS warns sternly about; Airlock only types what you dictate")) {
+                LookButton("Turn on") {
                     triedAccessibility = true
                     PermissionSwitch.allowAccessibility()
                 }
@@ -426,8 +501,8 @@ struct DictationPane: View {
     /// a record pinned to a certificate the app no longer carries reads as
     /// granted while every tap comes back disabled.
     private var missingPermissions: Int {
-        [microphoneReady, dictation.readiness.canWatchHoldKey && dictation.holdKeyFault == nil,
-         dictation.readiness.canType].filter { !$0 }.count
+        [microphoneReady, dictation.readiness.canWatchHoldKey && dictation.holdKeyFault == nil]
+            .filter { !$0 }.count
     }
 
     // MARK: - More options

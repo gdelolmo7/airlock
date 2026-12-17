@@ -50,9 +50,17 @@ final class DropNamesTests: XCTestCase {
 
     func testNothingIsNamedForWhatMakesNoFile() {
         XCTAssertEqual(DropNames.names(for: ["Scan.png"], choice: .copyText, existing: []), [])
-        XCTAssertEqual(DropNames.names(for: ["Memo.mp3"], choice: .writeItOut, existing: []), [],
-                       "what's said goes to the clipboard")
         XCTAssertEqual(DropNames.names(for: ["Memo.m4a"], choice: .notesFromIt, existing: []), [])
+    }
+
+    /// Written-out words are a text file per recording as well as the
+    /// clipboard: its tile is what shows a long recording is still being
+    /// heard.
+    func testWrittenOutWordsAreATextFileEach() {
+        XCTAssertEqual(DropNames.names(for: ["Memo.mp3", "Talk.mov"], choice: .writeItOut, existing: []),
+                       ["Memo words.txt", "Talk words.txt"])
+        XCTAssertNotEqual(DropNames.names(for: ["Memo.mp3"], choice: .writeItOut, existing: ["Memo words.txt"]),
+                          ["Memo words.txt"], "a second drop of the same recording never replaces the first")
     }
 
     func testNameInOrder() {

@@ -401,9 +401,10 @@ final class NotchController {
     /// box still shows its drop or a newer one.
     private var pocketDrops = 0
     /// Chips' work still going, from any drop. While the box is up it says
-    /// so itself; once it has gone, the compact island's cloud does.
+    /// so itself; once it has gone, the compact island does.
     private var dropWorkRunning = 0
-    /// Takes the island's happy cloud down after `dropWorkDoneDuration`.
+    /// Takes the island's word on it down once its ending has been shown
+    /// (`DropWorkGlance.duration`).
     private var dropWorkDoneTask: Task<Void, Never>?
     /// Last slot description written to the trace, so only changes are logged.
     private var lastLoggedSlots: String?
@@ -1237,8 +1238,9 @@ final class NotchController {
 
     /// A chip's work ended. Most of it ends while the box still says
     /// "Making…", and a failure then puts why in that line, for as long as a
-    /// reason stays. Work that outlasts the box, a long film, gets the
-    /// refusal sound instead, and the tray keeps the whole message.
+    /// reason stays. Work that outlasts the box, a long film, ends in the
+    /// compact island instead (`lateDropWorkEnded`), and the tray keeps the
+    /// whole message.
     private func dropWorkEnded(_ result: DropWorkResult, drop: Int) {
         dropWorkRunning = max(0, dropWorkRunning - 1)
         let boxIsThisDrop = drop == pocketDrops && dropPocket.phase == .landed
@@ -1248,13 +1250,13 @@ final class NotchController {
                 holdPocketNote(for: DropPocket.landedFor)
                 pocketChanged()
             } else {
-                lateDropWorkEnded(succeeded: true)
+                lateDropWorkEnded(DropWorkGlance(ending: result))
             }
             return
         }
         guard boxIsThisDrop else {
             Moments.shared.announce(.dropRefused, "drop box work failed after the box closed")
-            lateDropWorkEnded(succeeded: false)
+            lateDropWorkEnded(DropWorkGlance(ending: result))
             return
         }
         uiState.pocketNote = .failed(reason)
@@ -1262,23 +1264,20 @@ final class NotchController {
         pocketChanged()
     }
 
-    /// Work that outlasted the box ended. The island's cloud keeps working
-    /// while any other work is still going; when the last one ends it is
-    /// happy for a moment if it went well, and goes at once if it didn't
-    /// (the refusal sound has said so, and the tray keeps why). Nothing
-    /// expands: a finish is a pulse in the compact island.
-    private func lateDropWorkEnded(succeeded: Bool) {
+    /// Work that outlasted the box ended. The island keeps saying "Making…"
+    /// while any other work is still going; when the last one ends it says
+    /// how it went: happy for a moment for a new file, "Words copied" for
+    /// written-out words (nothing else shows the clipboard), "Didn't work"
+    /// for a failure, whose why the tray keeps. Nothing expands: a finish is
+    /// a pulse in the compact island.
+    private func lateDropWorkEnded(_ ending: DropWorkGlance) {
         guard uiState.dropWork == .working, dropWorkRunning == 0 else { return }
         dropWorkDoneTask?.cancel()
-        guard succeeded else {
-            uiState.dropWork = nil
-            apply()
-            return
-        }
-        uiState.dropWork = .done
+        uiState.dropWork = ending
         apply()
+        let lasts = ending.duration
         dropWorkDoneTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(CompactIsland.dropWorkDoneDuration * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(lasts * 1_000_000_000))
             guard !Task.isCancelled, let self else { return }
             self.uiState.dropWork = nil
             self.apply()
@@ -1315,7 +1314,7 @@ final class NotchController {
     /// The box moved on: the catcher reshapes round it and the island follows.
     private func pocketChanged() {
         HoverTrace.note("drop box: \(dropPocket.phase.map(String.init(describing:)) ?? "none")")
-        // The box went with work still going: the island's cloud takes over.
+        // The box went with work still going: the compact island takes over.
         if dropPocket.phase == nil, dropWorkRunning > 0, uiState.dropWork != .working {
             dropWorkDoneTask?.cancel()
             uiState.dropWork = .working
@@ -2122,6 +2121,14 @@ final class NotchController {
     /// catcher so crossing between them is not an exit, and ignoring an exit
     /// the pointer did not actually make — SwiftUI reports "the view shrank out
     /// from under a still pointer" identically to "the user walked away".
+    /// "Open on hover" in Settings › General.
+    private var opensOnHover: Bool { Defaults.bool(PeekDwell.settingKey, default: PeekDwell.onByDefault) }
+
+    /// Whether `pointer` is up where the compact island is, on its display.
+    private func pointerOnIsland(_ pointer: CGPoint) -> Bool {
+        NotchScreen.target.map { TopEdgeReveal.isOnIsland(pointer: pointer, screen: $0.frame) } ?? false
+    }
+
     private func hoverChanged(_ source: HoverArbiter.Source, hovering: Bool) {
         let pointer = NSEvent.mouseLocation
         let change = hover.update(source, hovering: hovering, pointer: pointer)
@@ -2168,14 +2175,18 @@ final class NotchController {
             //
             // A drag never reaches here at all: it arrives through the catcher's
             // `draggingEntered` → `revealTrayForDrag`, not through `onHover`.
-            if let applied, applied != .hidden {
+            //
+            // And not over the space an open panel covered while it shrinks
+            // back: its hover goes on answering there, and a tap over empty
+            // screen is feedback for a surface that is not there either.
+            if let applied, applied != .hidden, applied != .compact || pointerOnIsland(pointer) {
                 Moments.shared.announce(.pointerArrived)
             }
             // Recorded even when already expanded — the early return below
             // skips the peek machinery, but a hotkey-opened panel is waiting
             // for precisely this event.
             if hotkeyExpand { hoveredSinceHotkey = true }
-            guard !hoverSuppressed, applied == .compact else { return }
+            guard !hoverSuppressed, applied == .compact, opensOnHover else { return }
             hoverTask = Task { [weak self] in
                 // INVARIANT, and the reason `PeekDwell` exists as a separate,
                 // tested thing: **this path may only ever REFUSE a peek; it must
@@ -2208,12 +2219,15 @@ final class NotchController {
                     // answer. An entry withdrawn in the same instant is exactly
                     // the withdrawal the arbiter swallows, so `isHovering` would
                     // still say yes.
+                    let pointer = NSEvent.mouseLocation
                     switch PeekDwell.step(
+                        enabled: self.opensOnHover,
                         tick: tick,
                         suppressed: self.hoverSuppressed,
                         presentation: self.applied,
                         pointerReported: self.hover.isReported,
-                        pointerStopped: self.hover.hasStopped(at: NSEvent.mouseLocation)
+                        pointerOnIsland: self.pointerOnIsland(pointer),
+                        pointerStopped: self.hover.hasStopped(at: pointer)
                     ) {
                     case .abandon:
                         return
@@ -2813,7 +2827,7 @@ final class NotchController {
         uiState.completionTick = true
         tickTask?.cancel()
         tickTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            try? await Task.sleep(for: .seconds(CompactIsland.agentDoneDuration))
             guard !Task.isCancelled else { return }
             self?.uiState.completionTick = false
         }

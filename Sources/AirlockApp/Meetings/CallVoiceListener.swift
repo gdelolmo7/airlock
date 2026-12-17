@@ -12,7 +12,9 @@ import Speech
 /// in the app. It tells up to eight voices apart within one stretch of
 /// audio, by sound alone. It knows nobody, and nothing it hears is kept:
 /// what it says lives in memory for one call and is gone once the call's
-/// lines are numbered (`CallVoices`).
+/// lines are numbered (`CallVoices`). Only with "Remember voices" on does a
+/// second, smaller model make a voice print of each person, which
+/// `VoiceMemory` keeps (`VoicePrints.swift`).
 enum CallVoiceModel {
     /// 10.24 s of audio a step, ten and a half seconds behind the call:
     /// the model's best quality for a stream. People are told apart in the
@@ -84,32 +86,37 @@ enum CallVoiceModel {
     /// Whether every file matches its hash, read once per launch: a model
     /// changed on disk is refused rather than run.
     static func verified() async -> Bool {
-        if let known = await VerifiedOnce.shared.result { return known }
-        let folder = folder
-        let ok = await Task.detached(priority: .utility) {
-            files.allSatisfy { file in
-                guard let data = try? Data(contentsOf: folder.appendingPathComponent(file.path),
-                                           options: .mappedIfSafe) else { return false }
-                let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-                return digest == file.sha256
-            }
-        }.value
-        await VerifiedOnce.shared.set(ok)
-        return ok
+        await ModelCheck.shared.verified(files.map { ($0.path, $0.sha256) }, in: folder)
     }
 
     /// A download that just checked every hash itself, so the first call
     /// after it does not read the model again, and a "no" from a broken copy
     /// earlier in this launch no longer stands.
     static func markVerified() async {
-        await VerifiedOnce.shared.set(true)
+        await ModelCheck.shared.set(true, for: folder)
+    }
+}
+
+/// Whether a downloaded model's files match their hashes, worked out once
+/// per launch and per model folder.
+actor ModelCheck {
+    static let shared = ModelCheck()
+    private var results: [String: Bool] = [:]
+
+    func verified(_ files: [(path: String, sha256: String)], in folder: URL) async -> Bool {
+        if let known = results[folder.path] { return known }
+        let ok = await Task.detached(priority: .utility) {
+            files.allSatisfy { file in
+                guard let data = try? Data(contentsOf: folder.appendingPathComponent(file.path),
+                                           options: .mappedIfSafe) else { return false }
+                return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == file.sha256
+            }
+        }.value
+        results[folder.path] = ok
+        return ok
     }
 
-    private actor VerifiedOnce {
-        static let shared = VerifiedOnce()
-        var result: Bool?
-        func set(_ value: Bool) { result = value }
-    }
+    func set(_ ok: Bool, for folder: URL) { results[folder.path] = ok }
 }
 
 /// Listens to the other side of a call for who is speaking when, beside
@@ -117,9 +124,14 @@ enum CallVoiceModel {
 ///
 /// It runs ten seconds behind the call in steps of ten, on the Neural
 /// Engine where it can, and keeps only stretches of "voice 3 from 12:04.2
-/// to 12:09.8" (`CallVoices.Tracker`). Nothing is written anywhere. The
-/// lines are numbered from those stretches as the call goes on, and once
-/// more when it ends.
+/// to 12:09.8" (`CallVoices.Tracker`). The lines are numbered from those
+/// stretches as the call goes on, and once more when it ends.
+///
+/// With "Remember voices" on (`takesPrints`), it also keeps the last minute
+/// of audio, in memory only, to make a voice print of each clear turn
+/// (`VoicePrinter`, `VoiceBook.clip`): one print per voice for the call,
+/// which the meeting hands to `VoiceMemory` once the call is kept. No audio
+/// is written anywhere.
 actor CallVoiceListener {
     /// What it heard and what that cost, for the numbering and the log.
     struct Report: Sendable {
@@ -135,6 +147,11 @@ actor CallVoiceListener {
         var loadSeconds: Double
         /// Why it stopped early, if it did. For the log only, never shown.
         var stopped: String?
+        /// One print per model voice, with the seconds of talk it was made
+        /// from. Empty unless asked for.
+        var prints: [Int: (print: [Float], seconds: Double)] = [:]
+        /// Why no prints were made when they were asked for. Log only.
+        var printsStopped: String?
     }
 
     private let offset: TimeInterval
@@ -148,9 +165,24 @@ actor CallVoiceListener {
     private var running: Task<Void, Never>?
     private var converter: AVAudioConverter?
 
+    private let takesPrints: Bool
+    private var printer: VoicePrinter?
+    private var printsStopped: String?
+    /// The last minute or so of audio, and the index of its first sample
+    /// since the tracker's origin.
+    private var recent: [Float] = []
+    private var recentStart = 0
+    /// How far into the meeting turns have been looked at for prints.
+    private var printedThrough: TimeInterval = 0
+    private var clips: [Int: [(print: [Float], seconds: Double)]] = [:]
+    private static let rate = 16_000.0
+    private static let clipsPerVoice = 20
+
     /// `offset`: how far into the meeting the stream's start is.
-    init(offset: TimeInterval) {
+    /// `takesPrints`: whether to make voice prints too.
+    init(offset: TimeInterval, takesPrints: Bool = false) {
         self.offset = offset
+        self.takesPrints = takesPrints
     }
 
     /// Loads the model and listens to `input` until it ends.
@@ -169,10 +201,15 @@ actor CallVoiceListener {
                 stopped = "last step: \(String(describing: error))"
             }
         }
+        takePrints(final: true)
         tracker?.finish()
         diarizer = nil
-        return Report(spans: tracker?.spans ?? [], loudness: loudness, audioSeconds: Double(samples) / 16_000,
-                      computeSeconds: computeSeconds, loadSeconds: loadSeconds, stopped: stopped)
+        printer = nil
+        recent = []
+        let prints = clips.compactMapValues(VoiceBook.merged)
+        return Report(spans: tracker?.spans ?? [], loudness: loudness, audioSeconds: Double(samples) / Self.rate,
+                      computeSeconds: computeSeconds, loadSeconds: loadSeconds, stopped: stopped,
+                      prints: prints, printsStopped: printsStopped)
     }
 
     /// What it has heard so far, and how far into the meeting: for
@@ -190,6 +227,9 @@ actor CallVoiceListener {
         diarizer = nil
         tracker = nil
         loudness = nil
+        printer = nil
+        recent = []
+        clips = [:]
     }
 
     private func listen(to input: AsyncStream<AnalyzerInput>) async {
@@ -206,6 +246,14 @@ actor CallVoiceListener {
             stopped = "load: \(String(describing: error))"
             return
         }
+        if takesPrints {
+            // Prints are extra: a failure here never stops the voices.
+            if await VoicePrintModel.verified() {
+                do { printer = try VoicePrinter.load() } catch { printsStopped = "load: \(String(describing: error))" }
+            } else {
+                printsStopped = "model files do not match"
+            }
+        }
         loadSeconds = (ContinuousClock.now - started).seconds
         for await item in input {
             if Task.isCancelled { return }
@@ -218,7 +266,9 @@ actor CallVoiceListener {
             guard let floats = mono16k(item.buffer), !floats.isEmpty else { continue }
             samples += floats.count
             loudness?.add(floats)
+            keep(floats)
             diarizer.appendAudio(floats)
+            let before = tracker?.frames
             do {
                 try step { try diarizer.processBufferedAudio() }
             } catch {
@@ -226,7 +276,46 @@ actor CallVoiceListener {
                 self.diarizer = nil
                 return
             }
+            if tracker?.frames != before { takePrints(final: false) }
         }
+    }
+
+    /// Keeps the last minute of audio while prints are being made.
+    private func keep(_ floats: [Float]) {
+        guard printer != nil else { return }
+        recent += floats
+        let most = Int(75 * Self.rate), least = Int(60 * Self.rate)
+        if recent.count > most {
+            recentStart += recent.count - least
+            recent.removeFirst(recent.count - least)
+        }
+    }
+
+    /// A print of every turn that ended since the last look, from the audio
+    /// still at hand. `final`: the call is over, so turns still open count.
+    private func takePrints(final: Bool) {
+        guard let printer, let tracker, !recent.isEmpty else { return }
+        let heard = tracker.soFar
+        let from = tracker.origin + Double(recentStart) / Self.rate
+        let within = from...(from + Double(recent.count) / Self.rate)
+        for span in heard.spans where span.end > printedThrough && (final || span.end < heard.through) {
+            guard clips[span.voice, default: []].count < Self.clipsPerVoice,
+                  let clip = VoiceBook.clip(of: span, among: heard.spans, within: within) else { continue }
+            let first = max(0, Int((clip.lowerBound - from) * Self.rate))
+            let last = min(recent.count, Int((clip.upperBound - from) * Self.rate))
+            guard last > first else { continue }
+            let started = ContinuousClock.now
+            do {
+                let print = try printer.voicePrint(of: Array(recent[first..<last]))
+                clips[span.voice, default: []].append((print, clip.upperBound - clip.lowerBound))
+            } catch {
+                printsStopped = "print: \(String(describing: error))"
+                self.printer = nil
+                return
+            }
+            computeSeconds += (ContinuousClock.now - started).seconds
+        }
+        printedThrough = heard.through
     }
 
     private func step(_ run: () throws -> [Nemotron3ChunkResult]) throws {

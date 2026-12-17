@@ -4,19 +4,28 @@ import SwiftUI
 
 /// "Who's who": every voice of a meeting, each with something it said to
 /// tell it by and a name to give it. Saving puts the names into the notes,
-/// the to-dos and the transcript (`MeetingNaming`). The names belong to this
-/// meeting alone: no voice is remembered, so none is ever recognised again.
+/// the to-dos and the transcript (`MeetingNaming`). With "Remember voices"
+/// on, a voice that sounds like somebody named before offers their name
+/// ("Sounds like Ana"), one recognised for sure comes named "by voice", and
+/// the names given here are learnt for the next call (`VoiceMemory`).
 struct CallNotesWhosWho: View {
     @Environment(CallNotesLibrary.self) private var library
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let call: CallNotesLibrary.Call
 
     @State private var drafts: [Int: CallNotesNameDraft]
+    /// Who each voice sounds like, from the voices this Mac remembers.
+    private let soundsLike: [Int: VoiceBook.Match]
     @FocusState private var focused: Int?
+    @AppStorage(VoicePrintModel.rememberKey) private var remembers = false
+    @AppStorage(VoicePrintModel.offeredKey) private var offered = false
 
-    init(call: CallNotesLibrary.Call) {
+    /// `soundsLike` stands in for the voices this Mac remembers, for the
+    /// state gallery's pictures.
+    init(call: CallNotesLibrary.Call, soundsLike: [Int: VoiceBook.Match]? = nil) {
         self.call = call
         _drafts = State(initialValue: CallNotesNameDraft.all(of: call.record))
+        self.soundsLike = soundsLike ?? VoiceMemory.shared.matches(in: call.id)
     }
 
     var body: some View {
@@ -64,7 +73,7 @@ struct CallNotesWhosWho: View {
                     Image(systemName: "info.circle")
                         .font(.system(size: 11, weight: .medium))
                         .accessibilityHidden(true)
-                    Text("Two voices that are really one person? Give them the same name and they become one.")
+                    Text("Two voices that are really one person? Give them the same name and their lines show as one person. Give one of them another name to split them again.")
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(Theme.chrome(11.5))
@@ -133,12 +142,18 @@ struct CallNotesWhosWho: View {
             CallPersonAvatar(name: sketch.label, seat: seat, size: 30)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(sketch.label)
+                    Text(CallNotesNaming.label(sketch.label, of: sketch.voice, in: call.record))
                         .font(Theme.chrome(12.5, .bold))
                         .foregroundStyle(CallsLook.colour(for: seat))
                     Text(CallNotesNaming.spoke(sketch.turns))
                         .font(Theme.chrome(11, .medium))
                         .foregroundStyle(Theme.textTertiary)
+                    if call.record.givenName(of: sketch.voice)?.guessed == true {
+                        Label("by voice", systemImage: "waveform")
+                            .font(Theme.chrome(11, .medium))
+                            .foregroundStyle(Theme.textTertiary)
+                            .help("Named because the voice sounds like them. Change it if it is somebody else.")
+                    }
                 }
                 if let quote = sketch.quote {
                     Text(CallNotesNaming.quote(quote, startedAt: call.record.startedAt))
@@ -151,7 +166,8 @@ struct CallNotesWhosWho: View {
             .accessibilityElement(children: .combine)
             VStack(alignment: .leading, spacing: 6) {
                 CallNotesNameField(draft: binding(sketch.voice), focus: $focused, voice: sketch.voice)
-                CallNotesNameChips(draft: binding(sketch.voice), suggestions: sketch.suggestions,
+                CallNotesTakenHint(voice: sketch.voice, drafts: drafts)
+                CallNotesNameChips(draft: binding(sketch.voice), suggestions: offers(sketch),
                                    inPerson: call.record.isInPerson) { you in
                     // One voice is you, at most: saying so here takes it
                     // back from any other.
@@ -167,28 +183,79 @@ struct CallNotesWhosWho: View {
         .overlay(alignment: .top) { CallNotesNaming.hairline }
     }
 
+    /// "Sounds like Ana" (or Ana and Bo, when it could be either), then
+    /// what the voice was heard calling itself and, on a call, the invited.
+    private func offers(_ sketch: MeetingNaming.Sketch) -> [CallNotesNameChips.Offer] {
+        var offers: [CallNotesNameChips.Offer] = []
+        if case .maybe(let people)? = soundsLike[sketch.voice] {
+            for person in people where !person.isYou {
+                offers.append(.init(name: person.name, title: String(localized: "Sounds like \(person.name)"),
+                                    symbol: "waveform"))
+            }
+        }
+        for suggestion in sketch.suggestions where !offers.contains(where: { CallNotesNaming.same($0.name, suggestion.name) }) {
+            offers.append(.init(suggestion))
+        }
+        return offers
+    }
+
     private func binding(_ voice: Int) -> Binding<CallNotesNameDraft> {
         Binding(get: { drafts[voice] ?? CallNotesNameDraft() },
                 set: { drafts[voice] = $0 })
     }
 
-    private var footer: some View {
-        HStack(spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .accessibilityHidden(true)
-                Text("Names stay with this meeting. Airlock never remembers voices.")
-                    .fixedSize(horizontal: false, vertical: true)
+    /// Whether to ask, once, if the next calls should know these voices:
+    /// only where voices are told apart, so the answer can do something.
+    private var offersToRemember: Bool {
+        !remembers && !offered && call.record.voices.count > 1 && !library.offers(call).voicesOnPlus
+            && (library.previewSoundsLike != nil || CallVoiceModel.isOn(for: CloudNotesService.shared.plan()))
+    }
+
+    private var rememberOffer: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "waveform")
+                .font(.system(size: 11, weight: .medium))
+                .accessibilityHidden(true)
+            Text("Know these people next time? Airlock can remember each voice you name, from your next call on. Kept on this Mac only.")
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            CallNotesNamingButton("Not now", small: true) { offered = true }
+            CallNotesNamingButton("Remember voices", small: true) {
+                offered = true
+                remembers = true
+                CallVoiceDownload.prints.startSoon()
             }
-            .font(Theme.chrome(11))
-            .foregroundStyle(Theme.textTertiary)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(Theme.chrome(11.5))
+        .foregroundStyle(Theme.textSecondary)
+    }
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if offersToRemember { rememberOffer }
+            HStack(spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .accessibilityHidden(true)
+                    Text(remembers
+                         ? String(localized: "Each voice you name is remembered on this Mac only. Settings › Voice forgets them.")
+                         : String(localized: "Names stay with this meeting. No voice is remembered."))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(Theme.chrome(11))
+                .foregroundStyle(Theme.textTertiary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                buttons
+            }
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
             CallNotesNamingButton("Cancel") { close() }
                 .keyboardShortcut(.cancelAction)
             CallNotesNamingButton("Save names", primary: true) { save() }
                 .keyboardShortcut(.defaultAction)
-        }
     }
 
     private func close() {
@@ -282,12 +349,13 @@ struct CallVoiceRename: View {
         let sketch = MeetingNaming.sketches(of: record).first { $0.voice == voice }
         let label = record.givenLabel(of: voice) ?? sketch?.label ?? MeetingRecord.personLabel(voice)
         VStack(alignment: .leading, spacing: 0) {
-            Text("Who is \(MeetingRecord.shownLabel(label))?")
+            Text("Who is \(CallNotesNaming.label(label, of: voice, in: record))?")
                 .font(Theme.chrome(12.5, .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .padding(.bottom, 8)
             CallNotesNameField(draft: $draft, focus: $focused, voice: voice)
+            CallNotesTakenHint(voice: voice, drafts: drafts)
             CallNotesNameChips(draft: $draft, suggestions: suggestions(sketch), inPerson: record.isInPerson)
                 .padding(.top, 6)
             HStack(spacing: 6) {
@@ -331,12 +399,17 @@ struct CallVoiceRename: View {
         return offers
     }
 
-    private func saveDraft() {
+    /// Every voice's name, this one's as typed so far.
+    private var drafts: [Int: CallNotesNameDraft] {
         var drafts = CallNotesNameDraft.all(of: record)
         if draft.isYou {
             for other in drafts.keys where drafts[other]?.isYou == true { drafts[other] = CallNotesNameDraft() }
         }
         drafts[voice] = draft
+        return drafts
+    }
+
+    private func saveDraft() {
         save(CallNotesNameDraft.names(drafts, in: record))
     }
 }
@@ -357,6 +430,16 @@ struct CallNotesNameDraft: Equatable {
         })
     }
 
+    /// The first other voice `drafts` give the name `voice` has: saved, the
+    /// two show as one person (the voices stay apart underneath).
+    static func sharer(of voice: Int, in drafts: [Int: CallNotesNameDraft]) -> Int? {
+        guard let mine = drafts[voice], !mine.isYou, !mine.isBlank else { return nil }
+        return drafts.keys.sorted().first { other in
+            guard other != voice, let theirs = drafts[other], !theirs.isYou else { return false }
+            return CallNotesNaming.same(theirs.name, mine.name)
+        }
+    }
+
     /// What `drafts` say, as names to save. A blank one, or one that only
     /// repeats the voice's number ("Person 2"), leaves that voice unnamed;
     /// "you" typed in a meeting in the room is "That's me".
@@ -369,6 +452,30 @@ struct CallNotesNameDraft: Equatable {
             if you { return MeetingVoiceName(voice: voice, name: "", isYou: true) }
             guard !name.isEmpty, !CallNotesNaming.same(name, MeetingRecord.personLabel(voice)) else { return nil }
             return MeetingVoiceName(voice: voice, name: name)
+        }
+    }
+}
+
+/// Under a name box, while the name typed is another voice's already: the
+/// two will show as one person, and how to split them again.
+struct CallNotesTakenHint: View {
+    let voice: Int
+    let drafts: [Int: CallNotesNameDraft]
+
+    var body: some View {
+        if let other = CallNotesNameDraft.sharer(of: voice, in: drafts), let name = drafts[voice]?.name {
+            let person = MeetingRecord.shownLabel(MeetingRecord.personLabel(other))
+            let named = MeetingText.oneLine(name)
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .accessibilityHidden(true)
+                Text("\(person) is already \(named). Their lines will show as one person. You can split them again later.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(Theme.chrome(11))
+            .foregroundStyle(Theme.needs)
+            .padding(.top, 6)
         }
     }
 }
@@ -588,6 +695,17 @@ enum CallNotesNaming {
     /// A voice keeps its number's colour, named or not (`CallPeople.seat`).
     static func seat(of voice: Int) -> CallPeople.Seat {
         .other(max(0, voice - 1))
+    }
+
+    /// `label` as the screen shows it, with the voice's number when another
+    /// voice of `record` has the same name: "Jorge (Person 1)".
+    static func label(_ label: String, of voice: Int, in record: MeetingRecord) -> String {
+        let shown = MeetingRecord.shownLabel(label)
+        let shared = record.voices.contains { other in
+            other != voice && record.givenLabel(of: other).map { same($0, label) } == true
+        }
+        guard shared else { return shown }
+        return "\(shown) (\(MeetingRecord.shownLabel(MeetingRecord.personLabel(voice))))"
     }
 
     /// "spoke once", "spoke 18 times".

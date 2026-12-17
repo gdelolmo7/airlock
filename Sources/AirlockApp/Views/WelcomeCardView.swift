@@ -199,7 +199,7 @@ struct WelcomeCardSlot: View {
                         onOpenNotes: { if let call { meetings.showCall(folder: call.lastPathComponent) } },
                         onGotIt: onGotIt)
             .task(id: card) {
-                // A Free call locked past 30 minutes opens on the new plan
+                // A Free call locked past its limit opens on the new plan
                 // first, so the redo offered is of the whole call.
                 await CallUnlockService.shared.look()
                 guard let found = await meetings.welcomeRedo(plan: plan) else { return }

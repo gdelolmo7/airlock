@@ -11,6 +11,12 @@ import AirlockCore
 @MainActor
 enum GalleryCallNotesPanel {
     static let area = "Call notes"
+    /// Free's limit in minutes: the states around it are drawn relative to it.
+    private static var limit: Int { PlanLimits.freeNotesListenMinutes }
+    /// `minutes` from Free's limit (before it when negative), in seconds.
+    private static func fromLimit(_ minutes: Int) -> TimeInterval {
+        PlanLimits.freeNotesListen + Double(minutes) * 60
+    }
 
     static var states: [GalleryState] {
         [
@@ -119,56 +125,56 @@ enum GalleryCallNotesPanel {
                               record: record(of: call, event: weekly, said: opening), notes: weeklyNotes,
                               allowanceUntil: until)
             },
-            // Free's notes listen for 30 minutes: a purple line in the last
-            // five, then a quiet one once they stopped. The call goes on.
-            GalleryState("K91", area, "Panel: Free, 26 min in, notes stop at 30 min") {
-                let call = faceTime(since: 26 * 60)
+            // Free's notes listen for `limit` minutes: a purple line in the
+            // last five, then a quiet one once they stopped. The call goes on.
+            GalleryState("K91", area, "Panel: Free, \(limit - 4) min in, notes stop at \(limit) min") {
+                let call = faceTime(since: fromLimit(-4))
                 return banner(.recording(call, since: call.startedAt),
                               record: record(of: call, event: withAna, said: launchTalk,
                                              jots: ["Pricing copy by Thursday"]),
                               listening: NotesListening(startedOn: PlanSnapshot(plan: .free, isPaid: false),
-                                                        call: call, at: RunningTime.now() - 26 * 60))
+                                                        call: call, at: RunningTime.now() - fromLimit(-4)))
             },
-            GalleryState("K92", area, "Panel: Free, notes stopped at 30 min, writing") {
-                banner(.writing(faceTime(since: 31 * 60)), stoppedAtLimit: true, event: withAna)
+            GalleryState("K92", area, "Panel: Free, notes stopped at \(limit) min, writing") {
+                banner(.writing(faceTime(since: fromLimit(1))), stoppedAtLimit: true, event: withAna)
             },
-            GalleryState("K93", area, "Panel: Free, notes ready after stopping at 30 min") {
-                let call = meet(since: 41 * 60)
+            GalleryState("K93", area, "Panel: Free, notes ready after stopping at \(limit) min") {
+                let call = meet(since: fromLimit(11))
                 return banner(.ready(folder: "/var/empty/weekly", call: call), stoppedAtLimit: true,
                               record: record(of: call, event: weekly, said: opening), notes: weeklyNotes)
             },
             // On Free, a call whose invite had two or more others: they were
             // all "Them", and Plus would have told them apart. Over the limit
             // the voices join the limit's line rather than add one.
-            GalleryState("K93a", area, "Panel: Free, stopped at 30 min, the voices were all \"Them\" too") {
-                let call = meet(since: 41 * 60)
+            GalleryState("K93a", area, "Panel: Free, stopped at \(limit) min, the voices were all \"Them\" too") {
+                let call = meet(since: fromLimit(11))
                 return banner(.ready(folder: "/var/empty/weekly", call: call), stoppedAtLimit: true,
                               record: record(of: call, event: weekly, said: opening, ended: true),
                               notes: weeklyNotes)
             },
             // With the server's key to seal to, Free goes on listening past
-            // 30 minutes and holds the rest for Plus (`LockedPart`).
-            GalleryState("K99", area, "Panel: Free, 26 min in, the rest will be kept") {
-                let call = faceTime(since: 26 * 60)
+            // its limit and holds the rest for Plus (`LockedPart`).
+            GalleryState("K99", area, "Panel: Free, \(limit - 4) min in, the rest will be kept") {
+                let call = faceTime(since: fromLimit(-4))
                 return banner(.recording(call, since: call.startedAt),
                               record: record(of: call, event: withAna, said: launchTalk,
                                              jots: ["Pricing copy by Thursday"]),
                               listening: NotesListening(startedOn: PlanSnapshot(plan: .free, isPaid: false),
-                                                        call: call, at: RunningTime.now() - 26 * 60),
+                                                        call: call, at: RunningTime.now() - fromLimit(-4)),
                               locks: true)
             },
-            GalleryState("K99a", area, "Panel: Free, 34 min in, still listening") {
-                let call = faceTime(since: 34 * 60)
+            GalleryState("K99a", area, "Panel: Free, \(limit + 4) min in, still listening") {
+                let call = faceTime(since: fromLimit(4))
                 return banner(.recording(call, since: call.startedAt), locked: true,
                               record: record(of: call, event: withAna, said: launchTalk,
                                              jots: ["Pricing copy by Thursday"]),
                               locks: true)
             },
-            GalleryState("K99b", area, "Panel: Free, locked past 30 min, writing") {
-                banner(.writing(faceTime(since: 42 * 60)), locked: true, event: withAna, locks: true)
+            GalleryState("K99b", area, "Panel: Free, locked past \(limit) min, writing") {
+                banner(.writing(faceTime(since: fromLimit(12))), locked: true, event: withAna, locks: true)
             },
             GalleryState("K99c", area, "Panel: Free, notes ready, the last 11 minutes kept") {
-                let call = meet(since: 41 * 60)
+                let call = meet(since: fromLimit(11))
                 return banner(.ready(folder: "/var/empty/weekly", call: call), locked: true,
                               record: lockedRecord(of: call, event: weekly, said: opening, past: 11 * 60),
                               notes: weeklyNotes, locks: true)
@@ -257,7 +263,7 @@ enum GalleryCallNotesPanel {
         return record
     }
 
-    /// A finished call locked at 30 minutes and heard `past` seconds more,
+    /// A finished call locked at Free's limit and heard `past` seconds more,
     /// sealed to a key made up for the drawing.
     static func lockedRecord(of call: OngoingCall, event: MeetingEvent?, said: [MeetingSegment],
                              past: TimeInterval) -> MeetingRecord {

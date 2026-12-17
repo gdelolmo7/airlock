@@ -221,12 +221,20 @@ final class DropPocketTests: XCTestCase {
         let words = DropPocketNote.finished(DropWorkResult(choice: .copyText, made: 0, failures: [], text: "hi"))
         XCTAssertEqual(words.line, "Copied, ready to paste")
         XCTAssertEqual(words.work, .finished)
-        let said = DropPocketNote.finished(DropWorkResult(choice: .writeItOut, made: 0, failures: [], text: "hola"))
-        XCTAssertEqual(said.line, "Copied, ready to paste", "what's said goes to the clipboard, not the shelf")
+        let said = DropPocketNote.finished(DropWorkResult(choice: .writeItOut, made: 1, failures: [], text: "hola"))
+        XCTAssertEqual(said.line, "Copied, and kept on the shelf", "what's said goes to the clipboard and the shelf")
         XCTAssertEqual(DropPocketNote.finished(DropWorkResult(choice: .onePDF, made: 1, failures: [])).line,
                        "Done, it's on the shelf")
         XCTAssertEqual(DropPocketNote.finished(DropWorkResult(choice: .mp4, made: 3, failures: [])).line,
                        "Done, they're on the shelf")
         XCTAssertFalse(DropPocketNote.failed("No words in it").ok)
+    }
+
+    /// Work is stuck only after five minutes without a sign of progress, so
+    /// a slow model download is left alone and a hang still ends while the
+    /// drop is remembered. (The watch itself: `DropWorkWatchTests`.)
+    func testWorkIsStuckAfterFiveQuietMinutes() {
+        XCTAssertEqual(DropWorkWatch.stuckAfter, 5 * 60)
+        XCTAssertEqual(DropWorkResult.stuck, "Nothing moved for 5 minutes, so it stopped.")
     }
 }

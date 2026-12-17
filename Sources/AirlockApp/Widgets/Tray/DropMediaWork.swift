@@ -143,12 +143,16 @@ enum DropMediaWork {
     /// When the words of that take read as another language this Mac knows,
     /// as a Spanish voice message heard in English does, it is heard again
     /// in that one and the two races again (`CallLanguage.hearAgain`).
-    static func writtenOut(_ url: URL) async throws -> String {
+    ///
+    /// `beat` is called at each sign of progress, a step of the setup or a
+    /// line heard, for `DropWork.watched` to tell slow from stuck.
+    static func writtenOut(_ url: URL, beat: @escaping @Sendable () -> Void) async throws -> String {
         guard let (picked, _, listeners) = await MeetingNotesModel.speechSetup(
             settings: .standard, log: { line in log.info("drop box: \(line, privacy: .public)") })
         else { throw DropWork.Failure.noSpeech }
+        beat()
         let primary = picked[0].identifier
-        var takes = try await heard(url, by: picked)
+        var takes = try await heard(url, by: picked, beat: beat)
         guard var best = TranscriptRace.winner(among: takes.map(\.candidate), primary: primary) else {
             throw DropWork.Failure.noSpeech
         }
@@ -157,7 +161,7 @@ enum DropMediaWork {
                                              known: listeners.codes),
            let again = await CallListening.resolved(Locale(identifier: code)),
            !picked.contains(again), await CallListening.prepare(again) {
-            takes += try await heard(url, by: [again])
+            takes += try await heard(url, by: [again], beat: beat)
             // The first hearing keeps the tie: the words' language is a
             // guess, the recogniser's confidence is a measurement.
             best = TranscriptRace.winner(among: takes.map(\.candidate), primary: best.localeIdentifier) ?? best
@@ -177,7 +181,8 @@ enum DropMediaWork {
     }
 
     /// The recording heard by each of `listeners` at once, on one analyzer.
-    private static func heard(_ url: URL, by listeners: [CallLanguageFollow.Listener]) async throws -> [Take] {
+    private static func heard(_ url: URL, by listeners: [CallLanguageFollow.Listener],
+                              beat: @escaping @Sendable () -> Void) async throws -> [Take] {
         let file: AVAudioFile
         do { file = try AVAudioFile(forReading: url) } catch { throw DropWork.Failure.unreadable }
         let modules = listeners.map { CallListening.module(for: $0) }
@@ -189,6 +194,7 @@ enum DropMediaWork {
                 var scored = 0
                 func keep(_ text: AttributedString) {
                     let line = String(text.characters).trimmingCharacters(in: .whitespaces)
+                    beat()
                     guard !line.isEmpty else { return }
                     lines.append(line)
                     let score = CallListening.confidence(of: text)
@@ -207,14 +213,21 @@ enum DropMediaWork {
                             lines: lines)
             }
         }
-        if let end = try await analyzer.analyzeSequence(from: file) {
-            try await analyzer.finalizeAndFinish(through: end)
-        } else {
-            await analyzer.cancelAndFinishNow()
+        // Given up as stuck (`DropWork.watched`): ask the engine to let go,
+        // as dictation and calls do, rather than hold it until Airlock quits.
+        return try await withTaskCancellationHandler {
+            if let end = try await analyzer.analyzeSequence(from: file) {
+                try await analyzer.finalizeAndFinish(through: end)
+            } else {
+                await analyzer.cancelAndFinishNow()
+            }
+            var takes: [Take] = []
+            for task in collecting { takes.append(try await task.value) }
+            return takes
+        } onCancel: {
+            for task in collecting { task.cancel() }
+            Task { await analyzer.cancelAndFinishNow() }
         }
-        var takes: [Take] = []
-        for task in collecting { takes.append(try await task.value) }
-        return takes
     }
 
     // MARK: -

@@ -103,7 +103,9 @@ public struct PlanLimits: Equatable, Sendable {
     /// What Free keeps of the clipboard.
     public static let freeClipboard = 100
     /// How long Free's call notes listen.
-    public static let freeNotesListen: TimeInterval = 30 * 60
+    public static let freeNotesListen: TimeInterval = 60 * 60
+    /// The same, in whole minutes, as the app says it.
+    public static var freeNotesListenMinutes: Int { Int(freeNotesListen / 60) }
 
     public init(writesNotesOnline: Bool, clipboardShows: Int? = nil,
                 oneAgentAtATime: Bool = false, notesListenFor: TimeInterval? = nil,
@@ -149,7 +151,7 @@ public struct PlanLimits: Equatable, Sendable {
             case .oneAgentAtATime:
                 String(localized: "The notch answers one coding agent at a time. Others ask in their own terminal.")
             case .shorterCallNotes:
-                String(localized: "Call notes cover the first \(Int(PlanLimits.freeNotesListen / 60)) minutes of each call.")
+                String(localized: "Call notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes of each call.")
             case .voicesTogether:
                 String(localized: "Everyone on the other side of a call is \u{201C}Them\u{201D}. Telling voices apart comes with Plus.")
             case .dropBoxBasics:
@@ -254,7 +256,7 @@ public enum PlanSetupNote {
 
     /// Free's three limits, in the order the Free card lists them.
     static var free: String {
-        String(localized: "On Free, the clipboard shows your last \(PlanLimits.freeClipboard) copies, the notch answers one coding agent at a time, and call notes cover the first \(Int(PlanLimits.freeNotesListen / 60)) minutes of each call.")
+        String(localized: "On Free, the clipboard shows your last \(PlanLimits.freeClipboard) copies, the notch answers one coding agent at a time, and call notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes of each call.")
     }
 
     /// What Plus adds over them, and its smaller price.

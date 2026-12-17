@@ -54,6 +54,12 @@ public enum WhatsNew {
     /// Written for someone who is not technical: what changes for them on the
     /// Mac, never how.
     public static let catalog: [Notes] = [
+        Notes(version: "1.4.0", title: String(localized: "Dictation, your way"), items: [
+            Item("mic", String(localized: "Dictation works without Accessibility: your words are copied, and ⌘V pastes them.")),
+            Item("globe", String(localized: "Speak your second language and the live words switch to it within a few words.")),
+            Item("person.wave.2", String(localized: "Call notes remember voices you've named. On Free they now cover the first 60 minutes.")),
+            Item("cursorarrow.rays", String(localized: "Open on hover can be turned off, and Bloub purrs and stays green when an agent finishes.")),
+        ]),
         Notes(version: "1.3.6", title: String(localized: "Words from a video"), items: [
             Item("film", String(localized: "Drop a video on the notch: Write it out copies what's said, Notes from it makes call notes.")),
             Item("wrench.and.screwdriver", String(localized: "Fixes for rules, clipboard history, and key links opened while Airlock is closed.")),

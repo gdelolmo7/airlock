@@ -133,18 +133,32 @@ final class DictationHoldNoticeTests: XCTestCase {
         XCTAssertEqual(notice.closesAfter, 4)
     }
 
-    /// Words copied because Airlock may not type yet say why, and the button
-    /// leads to the switch. It is a problem, unlike the other copies: it
-    /// happens on every hold until Accessibility is on.
-    func testWordsCopiedBecauseAirlockCantTypeYetSayWhyAndOfferTheSwitch() {
-        let notice = DictationHoldNotice.copiedCantTypeYet
-        XCTAssertEqual(notice.sentence,
-                       "Airlock isn't allowed to type yet, so your words are on the clipboard.")
-        XCTAssertEqual(notice.tone, .problem)
-        XCTAssertEqual(notice.fix, .letAirlockType)
-        XCTAssertEqual(notice.fix?.button, "Let Airlock type")
-        XCTAssertEqual(notice.closesAfter, 10, "a card with a button stays long enough to decide")
-        XCTAssertFalse(notice.sentence.contains("Accessibility"),
+    /// Without typing, dictation copies, and that is how it works rather than
+    /// a fault: calm, no button, and where the words are.
+    func testWordsCopiedBecauseAirlockDoesntTypeSayWhereTheyAre() {
+        let notice = DictationHoldNotice.copiedToPaste
+        XCTAssertEqual(notice.sentence, "Your words are on the clipboard. ⌘V pastes them.")
+        XCTAssertEqual(notice.tone, .note)
+        XCTAssertNil(notice.fix)
+        XCTAssertEqual(notice.icon, "doc.on.clipboard")
+        XCTAssertEqual(notice.closesAfter, 4)
+    }
+
+    /// Typing is offered once, the first time, and never pushed after: macOS
+    /// guards it with a frightening warning, which the card says before it
+    /// appears.
+    func testTypingIsOfferedOnceAndSaysWhatMacOSWillShow() {
+        XCTAssertEqual(DictationHoldNotice.copiedWithoutTyping(typingOffered: false), .offerTyping)
+        XCTAssertEqual(DictationHoldNotice.copiedWithoutTyping(typingOffered: true), .copiedToPaste)
+
+        let offer = DictationHoldNotice.offerTyping
+        XCTAssertTrue(offer.sentence.contains("⌘V"), "the words are already usable")
+        XCTAssertTrue(offer.sentence.contains("warning"), "macOS's warning is no surprise")
+        XCTAssertEqual(offer.tone, .note)
+        XCTAssertEqual(offer.fix, .typeForMe)
+        XCTAssertEqual(offer.fix?.button, "Type for me")
+        XCTAssertEqual(offer.closesAfter, 10, "a card with a button stays long enough to decide")
+        XCTAssertFalse(offer.sentence.contains("Accessibility"),
                        "the card names what changes, the list that opens names the permission")
     }
 

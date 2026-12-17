@@ -47,9 +47,9 @@ final class PlansPageTests: XCTestCase {
         XCTAssertEqual(free.current.plan, .free)
         XCTAssertEqual(free.current.title, "Free")
         XCTAssertEqual(free.current.summary, "clipboard keeps 100, one coding agent at a time, "
-                       + "notes for the first 30 minutes of a call, the drop box without WebP or background removal.")
+                       + "notes for the first 60 minutes of a call, the drop box without WebP or background removal.")
         XCTAssertEqual(free.current.sentence, "You're on **Free**: clipboard keeps 100, one coding agent "
-                       + "at a time, notes for the first 30 minutes of a call, the drop box without WebP "
+                       + "at a time, notes for the first 60 minutes of a call, the drop box without WebP "
                        + "or background removal.")
         XCTAssertNil(free.current.price)
         XCTAssertFalse(free.current.manages)
@@ -427,7 +427,7 @@ final class PlansPageTests: XCTestCase {
         XCTAssertEqual(WelcomeCard(.plus)!.redoQuestion(for: record, now: start.addingTimeInterval(3_600), calendar: calendar),
                        LockedCallWords.redoQuestion(title: MeetingFiles.title(of: record), when: "today", minutes: minutes))
         XCTAssertEqual(WelcomeCard.redoReason(for: record),
-                       "Free's notes covered the first 30 minutes. The other 12 were kept on this Mac, and are open now.")
+                       "Free's notes covered the first 60 minutes. The other 12 were kept on this Mac, and are open now.")
     }
 
     /// A welcome is for more than before: a bigger plan, or the same plan

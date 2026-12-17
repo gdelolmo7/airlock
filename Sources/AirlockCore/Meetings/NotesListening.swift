@@ -1,7 +1,7 @@
 import Foundation
 
 /// How long notes have listened, for a plan that caps it (Free's
-/// `PlanLimits.notesListenFor`: the first 30 minutes of each call).
+/// `PlanLimits.notesListenFor`, from the start of each call).
 ///
 /// **Counted in the Mac's running time, never the clock** (`RunningTime`).
 /// Setting the clock back during a call would otherwise stretch the notes,
@@ -12,7 +12,7 @@ import Foundation
 /// while the call they were of is still on, or within `carriesOnFor` of the
 /// last stop, add to it rather than starting a new one. So a stop and a
 /// restart, a dropped call that comes back, or "Take notes" in the room
-/// right after, never buy a second 30 minutes. A call in another app is
+/// right after, never buy a second allowance. A call in another app is
 /// another meeting and starts its own count.
 ///
 /// **The cap is the plan the count started on** (`startedOn`), never lowered

@@ -752,9 +752,10 @@ final class MeetingNotesModel {
         guard var record = held ? self.record : store.loadRecord(in: folder) else { return }
         // "That's me" taken off the voice guessed to be you: it is not, so
         // nobody is guessed for the rest of the call.
-        if held, record.names.contains(where: \.guessed), !names.contains(where: \.isYou) { voicesGuessYou = false }
+        if held, record.names.contains(where: \.isGuessedYou), !names.contains(where: \.isYou) { voicesGuessYou = false }
         record.replaceNames(with: names)
         if held { self.record = record }
+        VoiceMemory.shared.named(record.names, in: folder.lastPathComponent)
         do {
             try store.saveNames(of: record, in: folder)
             log("names: \(record.names.count) of \(record.voices.count) voice(s) named")
@@ -1700,12 +1701,11 @@ final class MeetingNotesModel {
     /// person (nothing to tell apart), the model is off or not here, or the
     /// call runs on Free (`PlanLimits.tellsVoicesApart`).
     private func listenForVoices(on track: MeetingTrack) {
-        guard voices == nil, let record,
-              CallVoiceModel.isOn(for: PlanSnapshot.kept(startedOn: record.startedOn,
-                                                         now: CloudNotesService.shared.plan())),
-              record.otherName == nil, !CallVoices.isNamedAsOne(record) else { return }
+        guard voices == nil, let record else { return }
+        let plan = PlanSnapshot.kept(startedOn: record.startedOn, now: CloudNotesService.shared.plan())
+        guard CallVoiceModel.isOn(for: plan), record.otherName == nil, !CallVoices.isNamedAsOne(record) else { return }
         let (stream, offset) = track.voiceInput()
-        let listener = CallVoiceListener(offset: offset)
+        let listener = CallVoiceListener(offset: offset, takesPrints: VoicePrintModel.isOn(for: plan))
         voices = listener
         voicesFrom = offset
         voicesNumbering = CallVoices.Numbering()
@@ -1789,6 +1789,7 @@ final class MeetingNotesModel {
         line += ", \(outcome.folded) folded, \(outcome.split) line(s) cut"
         if outcome.moved > 0 { line += ", \(outcome.moved) moved back" }
         if let you = outcome.guessedYou { line += ", Person \(you) guessed as you" }
+        if let gap = outcome.loudestBy { line += String(format: ", loudest by %.1f dB", gap) }
         if !outcome.talk.isEmpty {
             line += ", talk " + outcome.talk.map { String(format: "%.1f", $0) }.joined(separator: "/") + "s"
         }
@@ -1798,6 +1799,23 @@ final class MeetingNotesModel {
         line += ", thermal \(ProcessInfo.processInfo.thermalState.rawValue)"
         if let stopped = report.stopped { line += "; stopped: \(stopped)" }
         log(line)
+    }
+
+    /// With "Remember voices" on: the call's voices the Mac knows are
+    /// given their names (guessed, so Who's who can correct them), and its
+    /// voices are kept for the next call (`VoiceMemory`). Each person's
+    /// prints are made into one, so a person heard as two voices counts once.
+    private func remember(_ report: CallVoiceListener.Report, in record: inout MeetingRecord, meeting: String) {
+        if let stopped = report.printsStopped { log("voices: no prints (\(stopped))") }
+        guard !report.prints.isEmpty else { return }
+        var heard: [Int: [(print: [Float], seconds: Double)]] = [:]
+        for (voice, print) in report.prints {
+            let person = voicesNumbering.people[voice] ?? (voice == voicesNumbering.lone ? MeetingRecord.otherSide : nil)
+            if let person { heard[person, default: []].append(print) }
+        }
+        let prints = heard.compactMapValues(VoiceBook.merged)
+        let outcome = VoiceMemory.shared.callEnded(prints, in: &record, meeting: meeting)
+        log("voices: \(prints.count) print(s), \(outcome.named.count) named by voice, \(outcome.maybe) to ask about")
     }
 
     private func heard(_ event: MeetingTrack.Event, from speaker: MeetingSpeaker) {
@@ -1992,6 +2010,7 @@ final class MeetingNotesModel {
                 if let held = named(in: folder) { record.replaceNames(with: held) }
                 numberedAs = voicesNumbering.people
                 numberVoices(report, words: them?.words ?? [], in: &record)
+                remember(report, in: &record, meeting: folder.lastPathComponent)
             } else {
                 await voices.cancel()
             }

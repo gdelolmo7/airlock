@@ -107,15 +107,15 @@ public enum CallLanguageFollow {
     /// the first whose words do; otherwise still the one showing.
     ///
     /// By what the words read as, not by confidence, as dictation's preview
-    /// is (`TranscriptRace.liveChoice`). The quick recognisers that write the
-    /// words give their guesses no confidence (measured), only their
-    /// finished sentences, and a Spanish one finished none for twenty
-    /// seconds, so the English attempt stayed on screen all that time. A
-    /// read tells the language spoken rather than which recogniser heard it
-    /// better, and the language spoken is all the screen needs: the take in
-    /// it writes it, and the other writes its own words for those sounds,
-    /// which read as the spoken language too ("Holaal com del Valencia de la
-    /// se quene" reads es, from four words).
+    /// also does until it has scores (`TranscriptRace.previewChoice`). The
+    /// quick recognisers that write the words give their guesses no
+    /// confidence (measured), only their finished sentences, and a Spanish
+    /// one finished none for twenty seconds, so the English attempt stayed on
+    /// screen all that time. A read tells the language spoken rather than
+    /// which recogniser heard it better, and the language spoken is all the
+    /// screen needs: the take in it writes it, and the other writes its own
+    /// words for those sounds, which read as the spoken language too ("Holaal
+    /// com del Valencia de la se quene" reads es, from four words).
     ///
     /// - `takes`: each take's locale identifier, its language code and its
     ///   words as they would show, in race order, the primary first.

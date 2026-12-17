@@ -210,6 +210,13 @@ public enum TopEdgeReveal {
     /// A peek or an open panel is not this: those are holds, and they keep
     /// the island expanded however far below the band the panel reaches.
     public static func hoverKeeps(hovering: Bool, pointer: CGPoint, screen: CGRect) -> Bool {
-        hovering && isRevealed(was: true, pointer: pointer, screen: screen)
+        hovering && isOnIsland(pointer: pointer, screen: screen)
+    }
+
+    /// Whether the pointer is up where the compact island is: the band a
+    /// reveal keeps. The panel's window reaches far below it, and its hover
+    /// can go on answering there while an open panel shrinks back.
+    public static func isOnIsland(pointer: CGPoint, screen: CGRect) -> Bool {
+        isRevealed(was: true, pointer: pointer, screen: screen)
     }
 }

@@ -200,6 +200,7 @@ extension SoundLevel {
 private struct GeneralPane: View {
     @Environment(SettingsModel.self) private var model
     @AppStorage(Ticks.defaultsKey) private var trackpadTicks = true
+    @AppStorage(PeekDwell.settingKey) private var openOnHover = PeekDwell.onByDefault
     @AppStorage(Sounds.levelKey) private var soundLevel: String?
     @State private var moreOptions = false
 
@@ -251,6 +252,9 @@ private struct GeneralPane: View {
                 }
             }
             .settingsAnchor(.sounds)
+            LookToggleRow("Open on hover",
+                          subtitle: String(localized: "Rest the pointer on the notch to open it. Clicking always works."),
+                          isOn: $openOnHover)
             LookToggleRow("Trackpad feedback", subtitle: String(localized: "A light tap under your finger for things you do"),
                           isOn: $trackpadTicks)
 

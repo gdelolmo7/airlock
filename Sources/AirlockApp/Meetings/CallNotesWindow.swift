@@ -181,6 +181,9 @@ final class CallNotesLibrary {
     @ObservationIgnored var takeNotes: TakeNotes?
     /// The call whose voices "Who's who" is naming; nil while it is closed.
     var naming: String?
+    /// Who the gallery's voices sound like, in place of the voices this Mac
+    /// remembers. Nil outside the gallery.
+    private(set) var previewSoundsLike: [Int: VoiceBook.Match]?
     /// The name in the transcript that was clicked to say who it is; nil
     /// while none was.
     var renaming: Renaming?
@@ -422,8 +425,9 @@ final class CallNotesLibrary {
          naming: Bool = false, renamingAt entry: Int? = nil,
          reading: RecordingImporter.Reading? = nil, dropping: Dropping? = nil, copied: Bool = false,
          live: Bool = false, hearing: [CallLive.Hearing] = [], offers: CallNotesOffers? = nil,
-         redone: String? = nil) {
+         redone: String? = nil, soundsLike: [Int: VoiceBook.Match] = [:]) {
         store = MeetingStore(root: URL(fileURLWithPath: "/var/empty"))
+        previewSoundsLike = soundsLike
         if let offers {
             offering = Offering(offers: { _ in offers }, showPlans: {}, showComparison: {},
                                 redo: { _ in .written }, plan: { .free })
@@ -845,7 +849,7 @@ struct CallNotesView: View {
             .onDrop(of: [.fileURL], delegate: CallNotesDrop(library: library, reduceMotion: reduceMotion))
             .overlay {
                 if let id = library.naming, let call = library.calls.first(where: { $0.id == id }) {
-                    CallNotesWhosWho(call: call)
+                    CallNotesWhosWho(call: call, soundsLike: library.previewSoundsLike)
                         .transition(.opacity)
                 }
             }

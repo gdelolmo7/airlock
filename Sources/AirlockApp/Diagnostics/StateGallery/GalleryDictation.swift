@@ -29,8 +29,8 @@ enum GalleryDictation {
                 HeardNothingCard(silent: .init(device: "AirPods Pro", cause: .tooShort),
                                  chooseInput: {}, dismiss: {})
             },
-            .notYet("T10", area, "Can't type (no Accessibility)",
-                    why: "The notch card is T23. The notification and the line in Settings › Voice: " + needsModel),
+            .notYet("T10", area, "Without typing (no Accessibility)",
+                    why: "The notch cards are T23 and T23a. The Type for me row in Settings › Dictation: " + needsModel),
             .notYet("T11", area, "Input Monitoring missing / stale",
                     why: "A notification plus the Permissions rows in Settings. " + needsModel),
             notice("T12", "Microphone allowed after macOS's prompt (the hold before was spent on it)",
@@ -52,7 +52,8 @@ enum GalleryDictation {
                 }
             },
             notice("T22", "A key or click while talking (words copied, not typed)", .copiedAfterKeyOrClick),
-            notice("T23", "Can't type yet (no Accessibility): words copied, button to the switch", .copiedCantTypeYet),
+            notice("T23", "Without typing (no Accessibility): words copied, ⌘V pastes", .copiedToPaste),
+            notice("T23a", "The first copy without typing: the one-time offer to type", .offerTyping),
             notice("T23b", "Typed, but not seen landing anywhere: words copied too", .copiedNotSeenLanding),
         ]
     }

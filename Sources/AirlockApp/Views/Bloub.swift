@@ -24,9 +24,42 @@ struct BloubBody: Shape {
     }
 }
 
+/// One face's two eyes as sixteen numbers, a size and a pose each, so an
+/// animation can ease from one face to the next: the eyes slide and reshape
+/// rather than jump (the owner's pick, 2026-12-17, "morph").
+struct BloubEyeShapes: VectorArithmetic {
+    fileprivate var values: SIMD16<Double>
+
+    init(_ expression: BloubExpression) {
+        func numbers(_ eye: BloubEye) -> SIMD8<Double> {
+            SIMD8(eye.size.width, eye.size.height, eye.pose.a, eye.pose.b,
+                  eye.pose.c, eye.pose.d, eye.pose.tx, eye.pose.ty)
+        }
+        values = SIMD16(lowHalf: numbers(expression.eyes.left), highHalf: numbers(expression.eyes.right))
+    }
+
+    private init(values: SIMD16<Double>) { self.values = values }
+
+    var left: BloubEye { eye(from: 0) }
+    var right: BloubEye { eye(from: 8) }
+
+    private func eye(from i: Int) -> BloubEye {
+        let v = values
+        return BloubEye(size: CGSize(width: v[i], height: v[i + 1]),
+                        pose: CGAffineTransform(a: v[i + 2], b: v[i + 3], c: v[i + 4],
+                                                d: v[i + 5], tx: v[i + 6], ty: v[i + 7]))
+    }
+
+    static var zero: Self { Self(values: .zero) }
+    static func + (a: Self, b: Self) -> Self { Self(values: a.values + b.values) }
+    static func - (a: Self, b: Self) -> Self { Self(values: a.values - b.values) }
+    mutating func scale(by rhs: Double) { values *= rhs }
+    var magnitudeSquared: Double { (values * values).sum() }
+}
+
 /// The eye pair for one expression, with an optional lid scale for the blink.
 struct BloubEyes: Shape {
-    var expression: BloubExpression
+    var shapes: BloubEyeShapes
     /// 1 is open, 0 is shut. Scales about each eye's own centre, before its pose,
     /// so a tilted eye closes along its own axis rather than the screen's.
     var lid: CGFloat = 1
@@ -34,16 +67,24 @@ struct BloubEyes: Shape {
     /// thinking cloud glances round the screen with it. Zero is the artwork.
     var gaze: CGSize = .zero
 
-    var animatableData: CGFloat {
-        get { lid }
-        set { lid = newValue }
+    init(expression: BloubExpression, lid: CGFloat = 1, gaze: CGSize = .zero) {
+        self.shapes = BloubEyeShapes(expression)
+        self.lid = lid
+        self.gaze = gaze
+    }
+
+    /// The blink and the face both animate: a face changed inside an
+    /// animation slides into the next one.
+    var animatableData: AnimatablePair<CGFloat, BloubEyeShapes> {
+        get { AnimatablePair(lid, shapes) }
+        set { lid = newValue.first; shapes = newValue.second }
     }
 
     func path(in rect: CGRect) -> Path {
         let fit = BloubBody.fit(in: rect)
         let lidScale = CGAffineTransform(scaleX: 1, y: max(lid, 0.0001))
         var p = Path()
-        for eye in [expression.eyes.left, expression.eyes.right] {
+        for eye in [shapes.left, shapes.right] {
             let box = CGRect(x: -eye.size.width / 2, y: -eye.size.height / 2,
                              width: eye.size.width, height: eye.size.height)
             // Circular, not continuous: the source corners are true arcs.
@@ -177,7 +218,11 @@ struct BloubView: View {
             } else {
                 BloubBody().fill(tint ?? Theme.bloubBody)
             }
+            // A face changed inside an animation slides into the next one
+            // (`BloubEyes.animatableData`), except under Reduce Motion, where
+            // the eyes change at once and only the colour fades.
             BloubEyes(expression: expression, lid: lid).fill(Theme.bloubEyes)
+                .transaction(value: expression) { if reduceMotion { $0.animation = nil } }
             if expression.sweats {
                 BloubSweat().fill(Theme.bloubSweat)
                 BloubSweat(outline: true).fill(Theme.bloubEyes)

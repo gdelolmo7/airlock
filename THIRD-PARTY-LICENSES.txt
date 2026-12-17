@@ -374,6 +374,27 @@ beside it, as that licence requires.
 ================================================================================
 
 ================================================================================
+WeSpeaker VoxCeleb ResNet34-LM speaker model — not bundled
+https://huggingface.co/pyannote/wespeaker-voxceleb-resnet34-LM (commit 837717dd)
+Core ML conversion: https://huggingface.co/FluidInference/speaker-diarization-coreml
+(file wespeaker_int8.mlmodelc)
+
+The voice-print model behind "Remember voices" (about 8 MB) is not in the app
+or in this repository. It is fetched separately, only once somebody turns
+"Remember voices" on, into
+~/Library/Application Support/Airlock/Models/voiceprints. It is WeSpeaker's
+ResNet34-LM speaker model, as wrapped by pyannote, converted to Core ML by
+Fluid Inference with a fixed input shape, the filterbank front end fused in
+and its weights palettised to 8 bits. These are modified files. Airlock uses
+them unchanged from Fluid Inference's copy.
+
+Licensed under Creative Commons Attribution 4.0 International (CC-BY-4.0),
+https://creativecommons.org/licenses/by/4.0/ . Credit: WeSpeaker, pyannote and
+Fluid Inference. Wherever Airlock hosts a copy for download, the copy carries
+this notice and the licence link beside it.
+================================================================================
+
+================================================================================
 libwebp 1.6.0 (encoder only) — Sources/CWebP/
 https://github.com/webmproject/libwebp (tag v1.6.0, commit 4fa2191)
 

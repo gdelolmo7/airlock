@@ -611,7 +611,7 @@ private struct KeyRow: View {
 
 private struct PermissionsStep: View {
     @Environment(OnboardingModel.self) private var model
-    /// Hold to talk's three switches, walked one at a time, as in the panel.
+    /// Hold to talk's two steps, walked one at a time, as in the panel.
     @State private var switches: DictationSwitches?
     @State private var openedFor: DictationSwitches.Step?
 
@@ -707,7 +707,7 @@ private struct PermissionCard: View {
     let granted: Bool, grantedLabel: String
     /// nil for a heads-up with nothing to press.
     let action: String?
-    /// Beside the title, for a card that walks steps ("2 of 3 · …").
+    /// Beside the title, for a card that walks steps ("1 of 2 · …").
     var tag: String? = nil
     let perform: () -> Void
 

@@ -209,6 +209,16 @@
         }
       }
     },
+    "%@ words" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ palabras"
+          }
+        }
+      }
+    },
     "%@ It's in System Settings, under Apple Intelligence & Siri." : {
       "localizations" : {
         "es" : {
@@ -617,6 +627,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Icono de %@"
+          }
+        }
+      }
+    },
+    "%@ is already %@. Their lines will show as one person. You can split them again later." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ya es %2$@. Sus frases se verán como de una sola persona. Puedes volver a separarlas más tarde."
           }
         }
       }
@@ -3407,16 +3427,6 @@
         }
       }
     },
-    "Airlock can't type yet" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Airlock aún no puede escribir"
-          }
-        }
-      }
-    },
     "Airlock can't use the microphone." : {
       "localizations" : {
         "es" : {
@@ -3549,16 +3559,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Airlock no tiene permiso para ver lo seleccionado en el Finder. Activa Finder para Airlock en Privacidad y seguridad › Automatización."
-          }
-        }
-      }
-    },
-    "Airlock isn't allowed to type yet, so your words are on the clipboard." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Airlock aún no tiene permiso para escribir, así que tus palabras están en el portapapeles."
           }
         }
       }
@@ -6571,6 +6571,76 @@
         }
       }
     },
+    "Copied, and kept on the shelf" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiado, y guardado en el estante"
+          }
+        }
+      }
+    },
+    "Words copied, ⌘V pastes them" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Palabras copiadas, ⌘V las pega"
+          }
+        }
+      }
+    },
+    "That didn't work. The shelf says why" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No ha funcionado. El estante dice por qué"
+          }
+        }
+      }
+    },
+    "Copied · ⌘V" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiado · ⌘V"
+          }
+        }
+      }
+    },
+    "Making…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creando…"
+          }
+        }
+      }
+    },
+    "On the shelf" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En el estante"
+          }
+        }
+      }
+    },
+    "Didn't work" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No ha funcionado"
+          }
+        }
+      }
+    },
     "Copies the notes, to paste anywhere" : {
       "localizations" : {
         "es" : {
@@ -8123,22 +8193,6 @@
         }
       }
     },
-    "First %lld of %lld minutes" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "First %1$lld of %2$lld minutes"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Primeros %lld de %lld minutos"
-          }
-        }
-      }
-    },
     "Fix" : {
       "localizations" : {
         "es" : {
@@ -8439,22 +8493,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Las notas de Free cubrieron los primeros %lld minutos. El minuto restante se guardó en este Mac y ya está abierto."
-          }
-        }
-      }
-    },
-    "Free's notes stopped at %lld minutes: the last %lld aren't in them." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Free's notes stopped at %1$lld minutes: the last %2$lld aren't in them."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las notas de Free se detuvieron a los %lld minutos: los últimos %lld no están incluidos."
           }
         }
       }
@@ -9699,6 +9737,16 @@
         }
       }
     },
+    "Nothing moved for %lld minutes, so it stopped." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No ha avanzado en %lld minutos, así que se ha detenido."
+          }
+        }
+      }
+    },
     "It's no longer where it was." : {
       "localizations" : {
         "es" : {
@@ -10259,16 +10307,6 @@
         }
       }
     },
-    "Last one. Switch Airlock on in the list that opens, so your words are typed where you're writing." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El último. Activa Airlock en la lista que se abre para que tus palabras se escriban donde estés escribiendo."
-          }
-        }
-      }
-    },
     "Last played in %@ · %@" : {
       "localizations" : {
         "en" : {
@@ -10381,16 +10419,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Queda menos de un minuto."
-          }
-        }
-      }
-    },
-    "Let Airlock type" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dejar que Airlock escriba"
           }
         }
       }
@@ -10515,12 +10543,12 @@
         }
       }
     },
-    "Listening, then the words are yours to paste" : {
+    "Listening, then the words go on the shelf, copied to paste" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escuchando; luego podrás pegar las palabras"
+            "value" : "Escuchando; luego las palabras irán al estante, copiadas para pegar"
           }
         }
       }
@@ -13415,6 +13443,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Abrir en Llamadas"
+          }
+        }
+      }
+    },
+    "Send to Calls" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviar a Llamadas"
           }
         }
       }
@@ -16799,16 +16837,6 @@
         }
       }
     },
-    "So it can type. Until then your words go to the clipboard" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Para que pueda escribir. Hasta entonces, tus palabras van al portapapeles"
-          }
-        }
-      }
-    },
     "So it notices the key. Without it, holding it does nothing" : {
       "localizations" : {
         "es" : {
@@ -19805,12 +19833,12 @@
         }
       }
     },
-    "Two voices that are really one person? Give them the same name and they become one." : {
+    "Two voices that are really one person? Give them the same name and their lines show as one person. Give one of them another name to split them again." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "¿Dos voces que en realidad son la misma persona? Ponles el mismo nombre y se unirán."
+            "value" : "¿Dos voces que en realidad son la misma persona? Ponles el mismo nombre y sus frases se verán como de una sola persona. Pon otro nombre a una de ellas para volver a separarlas."
           }
         }
       }
@@ -21171,12 +21199,12 @@
         }
       }
     },
-    "Write out what's said, to paste anywhere" : {
+    "Write out what's said, to paste anywhere and keep on the shelf" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Transcribir lo que se dice, para pegarlo donde quieras"
+            "value" : "Transcribir lo que se dice, para pegarlo donde quieras y guardarlo en el estante"
           }
         }
       }
@@ -22297,16 +22325,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tu turno"
-          }
-        }
-      }
-    },
-    "Your words are on the clipboard — ⌘V pastes them. Click here to let Airlock type them for you." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tus palabras están en el portapapeles: ⌘V las pega. Haz clic aquí para que Airlock las escriba por ti."
           }
         }
       }
@@ -25891,16 +25909,6 @@
         }
       }
     },
-    "Asks for the microphone, Input Monitoring and Accessibility" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pide el micrófono, la Monitorización de los dispositivos de entrada y la Accesibilidad"
-          }
-        }
-      }
-    },
     "Plus for full notes" : {
       "localizations" : {
         "es" : {
@@ -25937,16 +25945,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Para mover y cambiar el tamaño de tus ventanas."
-          }
-        }
-      }
-    },
-    "To hear you, to notice the key you hold, and to type what you said." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Para oírte, notar la tecla que mantienes pulsada y escribir lo que dijiste."
           }
         }
       }
@@ -26737,6 +26735,156 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Arreglos en reglas, historial del portapapeles y enlaces de clave abiertos con Airlock cerrado."
+          }
+        }
+      }
+    },
+    "Open on hover" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir al pasar el cursor"
+          }
+        }
+      }
+    },
+    "Rest the pointer on the notch to open it. Clicking always works." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deja el cursor quieto sobre el notch para abrirlo. Hacer clic siempre funciona."
+          }
+        }
+      }
+    },
+    "Your words are on the clipboard. ⌘V pastes them." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus palabras están en el portapapeles. ⌘V las pega."
+          }
+        }
+      }
+    },
+    "Type for me" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribir por mí"
+          }
+        }
+      }
+    },
+    "Hold %@ and talk. Let go, and your words are on the clipboard: ⌘V pastes them." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantén pulsada %@ y habla. Al soltarla, tus palabras quedan en el portapapeles: ⌘V las pega."
+          }
+        }
+      }
+    },
+    "Off: your words go to the clipboard and ⌘V pastes them. On needs Accessibility, which macOS warns sternly about; Airlock only types what you dictate" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactivado: tus palabras van al portapapeles y ⌘V las pega. Activado necesita Accesibilidad, sobre la que macOS avisa con seriedad; Airlock solo escribe lo que dictas"
+          }
+        }
+      }
+    },
+    "Turn on" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activar"
+          }
+        }
+      }
+    },
+    "Airlock can type them for you instead. macOS will show a stern warning, but Airlock only types what you dictate." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Airlock también puede escribirlas por ti. macOS mostrará un aviso serio, pero Airlock solo escribe lo que dictas."
+          }
+        }
+      }
+    },
+    "To hear you, and to notice the key you hold." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para oírte y notar la tecla que mantienes pulsada."
+          }
+        }
+      }
+    },
+    "Asks for the microphone and Input Monitoring" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pide el micrófono y la Monitorización de los dispositivos de entrada"
+          }
+        }
+      }
+    },
+    "Dictation, your way" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dictado, a tu manera"
+          }
+        }
+      }
+    },
+    "Dictation works without Accessibility: your words are copied, and ⌘V pastes them." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dictado funciona sin Accesibilidad: tus palabras se copian y ⌘V las pega."
+          }
+        }
+      }
+    },
+    "Speak your second language and the live words switch to it within a few words." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Habla en tu segundo idioma y las palabras en directo cambian a él en pocas palabras."
+          }
+        }
+      }
+    },
+    "Call notes remember voices you've named. On Free they now cover the first 60 minutes." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas de llamada recuerdan las voces que has nombrado. En Free cubren los primeros 60 minutos."
+          }
+        }
+      }
+    },
+    "Open on hover can be turned off, and Bloub purrs and stays green when an agent finishes." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir al pasar el cursor se puede desactivar, y Bloub ronronea y sigue verde al terminar un agente."
           }
         }
       }

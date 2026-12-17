@@ -12,22 +12,31 @@ final class DictationSwitchesTests: XCTestCase {
     func testTheStepsComeInTheOrderTheFeatureFailsIn() {
         XCTAssertEqual(switches().current, .microphone)
         XCTAssertEqual(switches(.allowed).current, .inputMonitoring)
-        XCTAssertEqual(switches(.allowed, keyNoticed: true).current, .accessibility)
-        XCTAssertNil(switches(.allowed, keyNoticed: true, canType: true).current)
+        XCTAssertNil(switches(.allowed, keyNoticed: true).current)
+    }
+
+    /// Typing is not a step: macOS guards it with a frightening warning, and
+    /// without it dictation copies, which works. The walk ends at the key,
+    /// and only its last sentence says where the words will go.
+    func testTypingIsNotAStep() {
+        XCTAssertTrue(switches(.allowed, keyNoticed: true, canType: false).isDone)
+        XCTAssertEqual(switches().count, 2)
+        XCTAssertEqual(switches(.allowed, keyNoticed: true, canType: false).instruction(key: "⌃ Control"),
+                       "Hold ⌃ Control and talk. Let go, and your words are on the clipboard: ⌘V pastes them.")
+        XCTAssertEqual(switches(.allowed, keyNoticed: true, canType: true).instruction(key: "⌃ Control"),
+                       "Hold ⌃ Control and talk. Let go, and your words are typed.")
     }
 
     /// A later switch already on never pulls the walk ahead: skipping forward
     /// and coming back reads as the app changing its mind.
     func testALaterSwitchAlreadyOnDoesNotSkipAhead() {
-        XCTAssertEqual(switches(.notAsked, keyNoticed: true, canType: true).current, .microphone)
-        XCTAssertEqual(switches(.allowed, keyNoticed: false, canType: true).current, .inputMonitoring)
+        XCTAssertEqual(switches(.notAsked, keyNoticed: true).current, .microphone)
     }
 
     func testProgressCountsFromOneAndEndsReady() {
-        XCTAssertEqual(switches().progress, "1 of 3")
-        XCTAssertEqual(switches(.allowed).progress, "2 of 3")
-        XCTAssertEqual(switches(.allowed, keyNoticed: true).progress, "3 of 3")
-        let done = switches(.allowed, keyNoticed: true, canType: true)
+        XCTAssertEqual(switches().progress, "1 of 2")
+        XCTAssertEqual(switches(.allowed).progress, "2 of 2")
+        let done = switches(.allowed, keyNoticed: true)
         XCTAssertTrue(done.isDone)
         XCTAssertEqual(done.progress, "Ready")
         XCTAssertEqual(done.position, done.count)
@@ -37,39 +46,34 @@ final class DictationSwitchesTests: XCTestCase {
         XCTAssertFalse(switches().opensList)
         XCTAssertTrue(switches(.refused).opensList)
         XCTAssertTrue(switches(.allowed).opensList)
-        XCTAssertTrue(switches(.allowed, keyNoticed: true).opensList)
-        XCTAssertFalse(switches(.allowed, keyNoticed: true, canType: true).opensList)
+        XCTAssertFalse(switches(.allowed, keyNoticed: true).opensList)
     }
 
     func testTheStepLabelNamesTheListThatOpens() {
-        XCTAssertEqual(switches().stepLabel, "1 of 3 · Microphone")
-        XCTAssertEqual(switches(.allowed).stepLabel, "2 of 3 · Input Monitoring")
-        XCTAssertEqual(switches(.allowed, keyNoticed: true).stepLabel, "3 of 3 · Accessibility")
-        XCTAssertNil(switches(.allowed, keyNoticed: true, canType: true).stepLabel)
+        XCTAssertEqual(switches().stepLabel, "1 of 2 · Microphone")
+        XCTAssertEqual(switches(.allowed).stepLabel, "2 of 2 · Input Monitoring")
+        XCTAssertNil(switches(.allowed, keyNoticed: true).stepLabel)
     }
 
-    /// The microphone is a real question, so its button asks; the two
-    /// switches cannot be allowed from a button, so theirs never says Allow.
+    /// The microphone is a real question, so its button asks; the key's
+    /// switch cannot be allowed from a button, so its button never says Allow.
     func testButtonsSayWhatTheyDo() {
         XCTAssertEqual(switches().button, "Ask macOS")
         XCTAssertEqual(switches(.refused).button, "Open the list")
         XCTAssertEqual(switches(.allowed).button, "Open the list")
-        XCTAssertEqual(switches(.allowed, keyNoticed: true).button, "Open the list")
-        XCTAssertNil(switches(.allowed, keyNoticed: true, canType: true).button)
+        XCTAssertNil(switches(.allowed, keyNoticed: true).button)
         for microphone in [DictationSwitches.Microphone.notAsked, .allowed, .refused, .blocked] {
             for keyNoticed in [false, true] {
-                for canType in [false, true] {
-                    let walk = switches(microphone, keyNoticed: keyNoticed, canType: canType)
-                    XCTAssertNotEqual(walk.button, "Allow", "\(walk)")
-                }
+                let walk = switches(microphone, keyNoticed: keyNoticed)
+                XCTAssertNotEqual(walk.button, "Allow", "\(walk)")
             }
         }
     }
 
     /// macOS never asks about the microphone twice, so a refusal is a switch
-    /// like the other two.
+    /// like the key's.
     func testARefusedMicrophoneIsASwitch() {
-        let walk = switches(.refused, keyNoticed: true, canType: true)
+        let walk = switches(.refused, keyNoticed: true)
         XCTAssertEqual(walk.current, .microphone)
         XCTAssertEqual(walk.instruction(key: "⌃ Control"),
                        "The microphone is off for Airlock. Switch Airlock on in the list that opens.")
@@ -81,10 +85,7 @@ final class DictationSwitchesTests: XCTestCase {
         XCTAssertTrue(switches(.allowed).instruction(key: key).contains("holding ⌃ Control"))
         XCTAssertTrue(switches(.allowed).instruction(key: key).contains("not what you type"),
                       "Input Monitoring sounds like a keylogger; the step says it isn't one")
-        XCTAssertTrue(switches(.allowed, keyNoticed: true).instruction(key: key).hasPrefix("Last one."))
-        XCTAssertEqual(switches(.allowed, keyNoticed: true, canType: true).instruction(key: key),
-                       "Hold ⌃ Control and talk. Let go, and your words are typed.")
-        for walk in [switches(), switches(.refused), switches(.allowed), switches(.allowed, keyNoticed: true)] {
+        for walk in [switches(), switches(.refused), switches(.allowed)] {
             let sentence = walk.instruction(key: key)
             XCTAssertTrue(sentence.hasSuffix("."), sentence)
             for word in ["TCC", "permission", "privileges", "`"] {
@@ -98,7 +99,6 @@ final class DictationSwitchesTests: XCTestCase {
     func testNamesMatchSystemSettings() {
         XCTAssertEqual(DictationSwitches.name(.microphone), "Microphone")
         XCTAssertEqual(DictationSwitches.name(.inputMonitoring), "Input Monitoring")
-        XCTAssertEqual(DictationSwitches.name(.accessibility), "Accessibility")
     }
 
     /// Input Monitoring that reads on but passes nothing gets the by-hand fix,

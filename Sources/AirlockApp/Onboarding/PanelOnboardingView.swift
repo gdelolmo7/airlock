@@ -674,7 +674,7 @@ private struct Keycap: View {
 /// as the consequence of the button rather than as something the app did.
 private struct PermissionsPanelStep: View {
     @Environment(OnboardingModel.self) private var model
-    /// Hold to talk's three switches, walked one at a time. Nil until read.
+    /// Hold to talk's two steps, walked one at a time. Nil until read.
     @State private var switches: DictationSwitches?
     /// The step whose list was opened, so "ticks by itself" shows under that
     /// step only and not under the next one before its button is pressed.
@@ -683,7 +683,7 @@ private struct PermissionsPanelStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             // First, because it is the one with something to do in System
-            // Settings: two of its three are switches no dialog can turn on.
+            // Settings: the key's is a switch no dialog can turn on.
             // The gallery's stand-in first: it draws without running `.task`.
             if model.walksDictationSwitches, let switches = model.previewSwitches ?? switches {
                 holdToTalk(switches)
@@ -748,7 +748,7 @@ private struct PermissionsPanelStep: View {
     }
 
     /// One card that changes as the switches come on: which step, what to do
-    /// in the list that opens, and one button. Ticked once all three are on.
+    /// in the list that opens, and one button. Ticked once both are on.
     private func holdToTalk(_ switches: DictationSwitches) -> some View {
         var detail = switches.instruction(key: model.holdKeyName)
         if let step = switches.current, step == openedFor {

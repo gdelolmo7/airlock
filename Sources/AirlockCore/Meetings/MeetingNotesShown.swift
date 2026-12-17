@@ -141,7 +141,7 @@ public enum MeetingNotesShown {
         }
     }
 
-    /// "These notes cover the first 30 minutes of a 42-minute call."
+    /// "These notes cover the first 60 minutes of a 72-minute call."
     private static func cover(_ text: String) -> String? {
         guard text.hasPrefix(MeetingFiles.coverLead), text.hasSuffix(".") else { return nil }
         let rest = String(text.dropFirst(MeetingFiles.coverLead.count).dropLast())

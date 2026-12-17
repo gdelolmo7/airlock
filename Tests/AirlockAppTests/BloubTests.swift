@@ -286,4 +286,42 @@ final class StatusMarkTests: XCTestCase {
         let solid = try XCTUnwrap(rep.colorAt(x: Int(body.x * scale), y: Int(body.y * scale)))
         XCTAssertGreaterThan(solid.alphaComponent, 0.9, "the mark's body did not draw")
     }
+
+    // MARK: Morph (the owner's pick, 2026-12-17)
+
+    /// The eyes as numbers give back exactly the face they came from, so a
+    /// Bloub that is not changing draws what it always drew.
+    func testEyeNumbersGiveBackTheFace() {
+        for expression in BloubExpression.allCases {
+            let shapes = BloubEyeShapes(expression)
+            XCTAssertEqual(shapes.left, expression.eyes.left, "\(expression)")
+            XCTAssertEqual(shapes.right, expression.eyes.right, "\(expression)")
+        }
+    }
+
+    /// Halfway through a change, every number is halfway: the eyes slide into
+    /// the next face rather than jumping to it at the end.
+    func testHalfwayIsBetweenTheTwoFaces() {
+        let from = BloubEyeShapes(.attentive), to = BloubEyeShapes(.happy)
+        var step = to - from
+        step.scale(by: 0.5)
+        let half = from + step
+        for (a, b, m) in [(from.left, to.left, half.left), (from.right, to.right, half.right)] {
+            XCTAssertEqual(m.size.width, (a.size.width + b.size.width) / 2, accuracy: 1e-9)
+            XCTAssertEqual(m.size.height, (a.size.height + b.size.height) / 2, accuracy: 1e-9)
+            XCTAssertEqual(m.pose.tx, (a.pose.tx + b.pose.tx) / 2, accuracy: 1e-9)
+            XCTAssertEqual(m.pose.ty, (a.pose.ty + b.pose.ty) / 2, accuracy: 1e-9)
+        }
+        XCTAssertNotEqual(half.left, from.left)
+        XCTAssertNotEqual(half.left, to.left)
+    }
+
+    /// What SwiftUI animates is the face as well as the blink.
+    func testAnimatingTheEyesCarriesTheFace() {
+        var eyes = BloubEyes(expression: .attentive)
+        eyes.animatableData = BloubEyes(expression: .happy, lid: 0.5).animatableData
+        XCTAssertEqual(eyes.shapes.left, BloubExpression.happy.eyes.left)
+        XCTAssertEqual(eyes.shapes.right, BloubExpression.happy.eyes.right)
+        XCTAssertEqual(eyes.lid, 0.5)
+    }
 }

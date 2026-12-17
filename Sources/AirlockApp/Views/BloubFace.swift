@@ -77,6 +77,8 @@ struct BloubFace: Equatable {
         var batteryCritical = false
         var meetingSoon = false
         var isOffline = false
+        /// Drop box work that outlasted the box (`DropWorkGlance`).
+        var dropWork: DropWorkGlance?
 
         static let none = Ambient()
     }
@@ -89,6 +91,23 @@ struct BloubFace: Equatable {
         if ambient.isListening {
             return BloubFace(expression: .attentive, tint: .assistant,
                              motion: .working, isDimmed: false)
+        }
+
+        // 1b. Drop box work the user asked for seconds ago, still going after
+        //     the box closed, or just ended: the one Bloub says it, and the
+        //     other side only words (the owner, 2026-12-17: one Bloub, not a
+        //     second one beside it). An agent WAITING keeps the face, since
+        //     this side is the only place a waiting gate shows.
+        if let work = ambient.dropWork, slot != .agentLamp(attention: true, working: true),
+           slot != .agentLamp(attention: true, working: false) {
+            switch work {
+            case .working:
+                return BloubFace(expression: .curious, tint: .working, motion: .working, isDimmed: false)
+            case .done, .copied:
+                return BloubFace(expression: .happy, tint: .done, motion: .still, isDimmed: false)
+            case .failed:
+                return BloubFace(expression: .confused, tint: .error, motion: .still, isDimmed: false)
+            }
         }
 
         // 2. The agent rungs, when the ladder picked one. These are unreachable

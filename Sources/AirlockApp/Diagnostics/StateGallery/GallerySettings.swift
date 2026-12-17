@@ -261,6 +261,12 @@ enum GallerySettings {
                 voice(.meetingNotes, moreOptions: false, height: 800, store: callNotesStore,
                       license: LicenseModel(previewing: .licensed(plusLicence)), voiceDownload: .ready)
             },
+            GalleryState("X41f", area, "Meeting notes: on Plus, remembering three people's voices", ground: .window,
+                         width: paneWidth) {
+                voice(.meetingNotes, moreOptions: false, height: 960, store: rememberingStore,
+                      license: LicenseModel(previewing: .licensed(plusLicence)), voiceDownload: .ready,
+                      rememberedPeople: [.you, VoiceBook.Who(name: "Marc"), VoiceBook.Who(name: "Núria")])
+            },
         ]
     }
 
@@ -328,6 +334,10 @@ enum GallerySettings {
         store.register(defaults: [MeetingNotesModel.enabledKey: true])
         return store
     }()
+
+    /// Call notes on and "Remember voices" on.
+    private static let rememberingStore = GalleryMeetings.settings(
+        "voices-remembered-pane", [MeetingNotesModel.enabledKey: true, VoicePrintModel.rememberKey: true])
 
     /// A yearly Plus, for the rows only a paid plan shows.
     private static let plusLicence: License = {
@@ -430,11 +440,13 @@ enum GallerySettings {
                               callListeners: CallListeners? = nil, knownWords: [String] = [],
                               model: ModelAvailability? = nil, license: LicenseModel? = nil,
                               voiceDownload: CallVoiceDownload.State = .idle,
+                              rememberedPeople: [VoiceBook.Who] = [],
                               preview: AddOnPreview = AddOnPreview()) -> some View {
         let dictation = DictationModel()
         dictation.previewCleanupAvailability = model
         return DictationPane(part: part, moreOptions: moreOptions, callListeners: callListeners,
-                             knownWords: knownWords, voiceDownload: voiceDownload)
+                             knownWords: knownWords, voiceDownload: voiceDownload,
+                             rememberedPeople: rememberedPeople)
             .environment(\.addOnPreview, preview)
             .environment(\.lookPane, part == .dictation ? .voice : .callNotes)
             .environment(dictation)

@@ -136,15 +136,15 @@ final class LockedNotesFlowTests: XCTestCase {
         XCTAssertEqual(flow.limitWord(running: boot + half, plan: .free, locks: true), .stillListening)
 
         typealias Word = MeetingNotesFlow.LimitWord
-        XCTAssertEqual(Word.locksSoon.pillWord, "Notes stop at 30 min")
+        XCTAssertEqual(Word.locksSoon.pillWord, "Notes stop at 60 min")
         XCTAssertEqual(Word.stillListening.pillWord, "Still listening")
         XCTAssertEqual(Word.kept.pillWord, "Notes ready")
         XCTAssertEqual(Word.locksSoon.line,
-                       "Free's notes cover the first 30 minutes. After that Airlock goes on listening "
+                       "Free's notes cover the first 60 minutes. After that Airlock goes on listening "
                         + "and holds the rest 7 days, for Plus.")
         XCTAssertEqual(Word.stillListening.line,
-                       "Your notes cover the first 30 minutes. The rest is kept 7 days, for Plus.")
-        XCTAssertEqual(Word.kept.line, "Notes cover the first 30 minutes. The rest is kept 7 days, for Plus.")
+                       "Your notes cover the first 60 minutes. The rest is kept 7 days, for Plus.")
+        XCTAssertEqual(Word.kept.line, "Notes cover the first 60 minutes. The rest is kept 7 days, for Plus.")
     }
 
     func testTheLockedCallWords() throws {
@@ -153,9 +153,9 @@ final class LockedNotesFlowTests: XCTestCase {
         XCTAssertEqual(LockedCallWords.day(until, timeZone: utc), "Thursday 15 October")
         XCTAssertEqual(LockedCallWords.clock(until, timeZone: utc), "14:10")
         XCTAssertEqual(LockedCallWords.ready(minutes: 12, until: until, timeZone: utc),
-                       "Notes cover the first 30 minutes. The last 12 are kept until Thursday 15 October, for Plus.")
+                       "Notes cover the first 60 minutes. The last 12 are kept until Thursday 15 October, for Plus.")
         XCTAssertEqual(LockedCallWords.ready(minutes: 1, until: until, timeZone: utc),
-                       "Notes cover the first 30 minutes. The last minute is kept until Thursday 15 October, for Plus.")
+                       "Notes cover the first 60 minutes. The last minute is kept until Thursday 15 October, for Plus.")
         XCTAssertEqual(LockedCallWords.kept(minutes: 12, until: until, timeZone: utc),
                        "The last 12 minutes are kept on this Mac until Thursday 15 October. "
                         + "Plus opens them and writes notes of the whole call.")
@@ -172,6 +172,6 @@ final class LockedNotesFlowTests: XCTestCase {
         XCTAssertEqual(LockedCallWords.redoQuestion(title: "Weekly sync", when: "Today 9:00", minutes: 52),
                        "Write the notes of “Weekly sync” (Today 9:00, 52 min) again, for the whole call?")
         XCTAssertEqual(LockedCallWords.redoReason(opened: 22),
-                       "Free's notes covered the first 30 minutes. The other 22 were kept on this Mac, and are open now.")
+                       "Free's notes covered the first 60 minutes. The other 22 were kept on this Mac, and are open now.")
     }
 }

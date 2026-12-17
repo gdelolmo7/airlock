@@ -26,6 +26,14 @@ import Synchronization
 final class CallVoiceDownload {
     static let shared = CallVoiceDownload()
 
+    /// The small voice-print model, for "Remember voices" (`VoicePrintModel`),
+    /// fetched the same way once that switch is on.
+    static let prints = CallVoiceDownload(
+        folder: VoicePrintModel.folder, files: VoicePrintModel.files.map(File.init),
+        source: URL(string: "https://useairlock.app/downloads/voiceprints/wespeaker-int8/")!,
+        isWanted: { wantedNow() && VoicePrintModel.isSwitchedOn() },
+        label: "voice prints", verified: VoicePrintModel.markVerified)
+
     enum State: Equatable {
         /// Not needed, or not started yet.
         case idle
@@ -80,6 +88,8 @@ final class CallVoiceDownload {
     /// Wired by the app delegate.
     @ObservationIgnored var isBusy: @MainActor () -> Bool
     @ObservationIgnored private let log: @MainActor (String) -> Void
+    /// What the log calls this download.
+    @ObservationIgnored private let label: String
     @ObservationIgnored private let verified: @MainActor () async -> Void
     @ObservationIgnored private var running: Task<Void, Never>?
     @ObservationIgnored private var waiting: Task<Void, Never>?
@@ -95,6 +105,7 @@ final class CallVoiceDownload {
          isWanted: @escaping @MainActor () -> Bool = CallVoiceDownload.wantedNow,
          isBusy: @escaping @MainActor () -> Bool = { false },
          log: @escaping @MainActor (String) -> Void = MeetingDiagnostics.log,
+         label: String = "voices",
          verified: @escaping @MainActor () async -> Void = CallVoiceModel.markVerified) {
         self.folder = folder
         self.files = files
@@ -104,6 +115,7 @@ final class CallVoiceDownload {
         self.isWanted = isWanted
         self.isBusy = isBusy
         self.log = log
+        self.label = label
         self.verified = verified
         if Self.isInstalled(files, in: folder) { state = .ready }
     }
@@ -165,7 +177,7 @@ final class CallVoiceDownload {
         let staging = folder.deletingLastPathComponent()
             .appendingPathComponent(folder.lastPathComponent + "-download", isDirectory: true)
         let total = Double(files.reduce(0) { $0 + $1.size })
-        log("voices: downloading the model, \(Int(total / 1_000_000)) MB")
+        log("\(label): downloading the model, \(Int(total / 1_000_000)) MB")
         let started = Date()
         var finished = 0
         do {
@@ -196,10 +208,10 @@ final class CallVoiceDownload {
             try Self.install(staging, as: folder)
             await verified()
             state = .ready
-            log(String(format: "voices: model downloaded and checked in %.0f s", Date().timeIntervalSince(started)))
+            log(String(format: "%@: model downloaded and checked in %.0f s", label, Date().timeIntervalSince(started)))
         } catch {
             state = .failed
-            log("voices: download failed (\(Self.describe(error))), trying again in an hour")
+            log("\(label): download failed (\(Self.describe(error))), trying again in an hour")
             wait(Self.retryAfter)
         }
     }

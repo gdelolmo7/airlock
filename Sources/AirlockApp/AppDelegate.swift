@@ -359,6 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dictation.media = media
         dictation.isCallRecording = { [weak model] in model?.meetings.takingNotes != nil }
         self.dictation = dictation
+        trayWidget.sendToCalls = { [weak model] url in model?.meetings.recordings.add(url) }
 
         // A dictation with nowhere to land: on the clipboard, and kept in its
         // history like every copy Airlock makes for the person.
@@ -380,7 +381,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         cloudNotes.access = { [weak license] in license?.notesAccess }
         cloudNotes.hasServer = { [weak license] in license?.hasServer ?? false }
         cloudNotes.start()
-        // A Free call locked past its 30 minutes opens on Plus or Pro, and
+        // A Free call locked past its limit opens on Plus or Pro, and
         // goes at the end of its week (`CallUnlockService`).
         let unlock = CallUnlockService.shared
         unlock.plan = { [weak license] in license?.entitlement.snapshot ?? .free }
@@ -392,6 +393,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // (`CallVoiceDownload`, started from `watchPlanLimits`), never while a
         // call is being written down.
         CallVoiceDownload.shared.isBusy = { [weak model] in model?.meetings.takingNotes != nil }
+        CallVoiceDownload.prints.isBusy = { [weak model] in model?.meetings.takingNotes != nil }
 
         // Reads every integration's hook status once, here, rather than from a
         // SwiftUI body — see `AgentsWidgetModel.hookStatuses`.
@@ -1127,7 +1129,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             WindowLayoutModel.shared.planDidChange()
             Task { await CallUnlockService.shared.look() }
         }
-        if limits.tellsVoicesApart, !Self.isDemoMode { CallVoiceDownload.shared.startSoon() }
+        if limits.tellsVoicesApart, !Self.isDemoMode {
+            CallVoiceDownload.shared.startSoon()
+            CallVoiceDownload.prints.startSoon()
+        }
     }
 
     /// The plan at the last look, so usage counts hear a change and not the

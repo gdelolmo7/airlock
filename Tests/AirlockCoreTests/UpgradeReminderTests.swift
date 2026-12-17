@@ -210,7 +210,7 @@ final class UpgradeReminderTests: XCTestCase {
         }
         XCTAssertEqual(month.title(timeZone: calendar.timeZone), "Your October on Free")
         XCTAssertEqual(month.lines.map(\.count), [1, 63, 1])
-        XCTAssertEqual(month.lines.map(\.label), ["call had notes stop at 30 minutes",
+        XCTAssertEqual(month.lines.map(\.label), ["call had notes stop at 60 minutes",
                                                   "older copies let go from the clipboard",
                                                   "agent question went to the terminal"])
         reminders.shown(.monthlyRecap(month), now: day(11, 1, 9))

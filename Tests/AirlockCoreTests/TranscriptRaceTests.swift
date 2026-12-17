@@ -184,6 +184,58 @@ final class TranscriptRaceTests: XCTestCase {
         XCTAssertEqual(TranscriptRace.liveChoice(among: [candidate("en_US", "run", 0.42)],
                                                  showing: "en_US"), "en_US")
     }
+
+    // MARK: - Before the first score
+
+    /// Live guesses carry no confidence (measured), so for the first stretch
+    /// of a hold both takes read zero. Spanish must still take over within a
+    /// few words, not at the first pause: the owner's holds showed the English
+    /// take for 14 to 25 seconds. Words from a run on this Mac, Spanish audio.
+    func testSpanishTakesTheScreenFromItsFirstWords() {
+        XCTAssertEqual(TranscriptRace.previewChoice(among: [
+            candidate("en_US", "ola de mañana la", 0),
+            candidate("es_ES", "Hola, te escribo para confirmar", 0),
+        ], showing: "en_US"), "es_ES")
+    }
+
+    /// The same run, English audio: the Spanish take writes English words, so
+    /// the English take keeps the screen.
+    func testEnglishKeepsTheScreenBeforeAnyScore() {
+        XCTAssertEqual(TranscriptRace.previewChoice(among: [
+            candidate("en_US", "Hi, I'm writing to confirm tomorrow's meeting", 0),
+            candidate("es_ES", "Hi, I'm wting a form tomorrow's meeting", 0),
+        ], showing: "en_US"), "en_US")
+    }
+
+    /// Spanish on screen, and the speaker carries on in English: it goes back.
+    func testSwitchingBackToEnglishBeforeAnyScore() {
+        XCTAssertEqual(TranscriptRace.previewChoice(among: [
+            candidate("en_US", "let me know and we'll find another day", 0),
+            candidate("es_ES", "let me know and we'll find another day", 0),
+        ], showing: "es_ES"), "en_US")
+    }
+
+    /// One word is too few to read: nothing moves on it.
+    func testOneWordMovesNothing() {
+        XCTAssertEqual(TranscriptRace.previewChoice(among: [
+            candidate("en_US", "ola", 0),
+            candidate("es_ES", "Hola", 0),
+        ], showing: "en_US"), "en_US")
+    }
+
+    /// Once every take has a score, confidence decides as before, even when
+    /// the words read otherwise: an English take fed Spanish can write
+    /// English-looking words ("Yes, sir") that read as English.
+    func testScoresDecideOnceEveryTakeHasOne() {
+        XCTAssertEqual(TranscriptRace.previewChoice(among: [
+            candidate("en_US", "Yes, sir, let me see the table", 0.33),
+            candidate("es_ES", "Sí, señor, déjame ver la tabla", 0.81),
+        ], showing: "en_US"), "es_ES")
+        XCTAssertEqual(TranscriptRace.previewChoice(among: [
+            candidate("en_US", "I need you to check the configuration file", 0.961),
+            candidate("es_ES", "Necesito que revises el archivo de configuración", 0.867),
+        ], showing: "en_US"), "en_US")
+    }
 }
 
 /// A call's race called early, on a lead too wide to be noise.

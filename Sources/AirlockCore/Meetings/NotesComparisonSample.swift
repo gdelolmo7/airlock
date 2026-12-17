@@ -8,16 +8,13 @@ import Foundation
 /// The notes were written once, by the model each plan uses, and are kept as
 /// the pages those models wrote (`NotesComparisonPages`), so the window shows
 /// what each plan really writes and asks nothing of the network or of the
-/// Mac's model. Free's notes heard only the first 30 minutes, as Free's do.
+/// Mac's model. The call is shorter than Free's limit, so Free's notes heard
+/// all of it too (`NotesByPlanTests` keeps it so).
 /// `NotesComparisonSampleMaker` (a test, opt-in, and the online two cost a
 /// few cents) writes them again after a model changes.
 public enum NotesComparisonSample {
     /// How long the call was, in minutes.
     public static let minutes = 42
-    /// How much of it Free's notes heard.
-    public static let freeListened = PlanLimits.freeNotesListen
-    /// The minutes Free's notes leave out.
-    public static var freeLeavesOut: Int { minutes - Int(freeListened / 60) }
 
     /// The pages are kept with their date in this zone, so the header they
     /// are read without is the same on every Mac.
@@ -38,16 +35,22 @@ public enum NotesComparisonSample {
     }
 
     /// The call as Free hears it: Marta and Joan are one "Them", since
-    /// telling voices apart is Plus's, and notes stopped at 30 minutes and
-    /// the call went on without them.
+    /// telling voices apart is Plus's.
     public static var freeRecord: MeetingRecord {
-        var heard = call(record.segments.filter { $0.start < freeListened }.map { line in
+        call(record.segments.map { line in
             var line = line
             line.person = nil
             return line
         }, names: [])
-        heard.stoppedAtLimit = freeListened
-        return heard
+    }
+
+    /// Free's call drawn as one that ran 12 minutes past Free's limit, for
+    /// pictures and tests of notes the limit stopped.
+    public static var stoppedFreeRecord: MeetingRecord {
+        var record = freeRecord
+        record.stoppedAtLimit = PlanLimits.freeNotesListen
+        record.endedAt = record.startedAt + PlanLimits.freeNotesListen + 12 * 60
+        return record
     }
 
     private static func call(_ segments: [MeetingSegment],
@@ -223,7 +226,6 @@ public enum NotesComparisonSample {
         marta("27:36", "Nothing from me."),
         joan("27:40", "Nothing else."),
         you("28:55", "Then let's take a short break and come back for the last two things."),
-        // The notes stop listening at 30 minutes on Free.
         you("30:20", "Okay, two more things before we finish. First, the offsite."),
         joan("30:30", "The team offsite is booked for the second week of December, in Girona."),
         marta("30:45", "That's about eleven thousand with the hotel and the train."),

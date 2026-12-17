@@ -11,6 +11,8 @@ import AirlockCore
 @MainActor
 enum GalleryMeetings {
     static let area = "Call notes"
+    /// Free's limit in minutes: the states around it are drawn relative to it.
+    private static var limit: Int { PlanLimits.freeNotesListenMinutes }
 
     static var states: [GalleryState] {
         [
@@ -91,6 +93,21 @@ enum GalleryMeetings {
                 window(CallNotesLibrary(previewing: calls, tab: .notes, naming: true,
                                         offers: CallNotesOffers(voicesOnPlus: true)))
             },
+            GalleryState("K44b", area, "Window: \"Who's who\" asks once whether to remember voices",
+                         ground: .window, width: size.width) {
+                window(CallNotesLibrary(previewing: [room()] + calls, tab: .notes, naming: true),
+                       store: notAskedStore)
+            },
+            // Remembering: Marc's voice was known surely, so he is named "by
+            // voice"; Person 3 sounds a bit like Núria, so it is a question.
+            GalleryState("K44c", area, "Window: \"Who's who\" remembering, Marc by voice and \"Sounds like Núria\"",
+                         ground: .window, width: size.width) {
+                window(CallNotesLibrary(previewing: [room(named: [MeetingVoiceName(voice: 2, name: "Marc", guessed: true)])]
+                                            + calls,
+                                        tab: .notes, naming: true,
+                                        soundsLike: [3: .maybe([VoiceBook.Who(name: "Núria")])]),
+                       store: rememberingStore)
+            },
             GalleryState("K45", area, "Window: the notes once everyone is named", ground: .window, width: size.width) {
                 window(CallNotesLibrary(previewing: [room(named: everyone)] + calls, tab: .notes))
             },
@@ -162,12 +179,12 @@ enum GalleryMeetings {
 
             // Plans: who wrote the notes, said at their foot, and what each
             // plan offers beside them. Free sees every offer, tagged.
-            GalleryState("K80", area, "Window: Free, the first 30 minutes, written on the Mac",
+            GalleryState("K80", area, "Window: Free, the first \(limit) minutes, written on the Mac",
                          ground: .window, width: size.width) {
                 wholePage(budget(on: .free, .mac(at: budgetEnd, why: .plan, plan: PlanSnapshot(plan: .free, isPaid: false)),
                               stopped: true))
             },
-            GalleryState("K80a", area, "Window: Free, heard past 30 minutes, the last 12 kept for Plus",
+            GalleryState("K80a", area, "Window: Free, heard past \(limit) minutes, the last 12 kept for Plus",
                          ground: .window, width: size.width) {
                 wholePage(budget(on: .free, .mac(at: budgetEnd, why: .plan, plan: PlanSnapshot(plan: .free, isPaid: false)),
                               stopped: true, locked: .kept))
@@ -277,11 +294,11 @@ enum GalleryMeetings {
             GalleryIsland.compact("K38", "Compact: taking notes of a meeting in the room",
                                   CompactIslandInput(now: now, call: .inPerson(at: now.addingTimeInterval(-1_240))),
                                   area: area, notesMark: { .recording }),
-            // Free's notes listen for 30 minutes. The words take the timer's
-            // place for 30 s, so the closed notch never grows for them.
-            onCall("K89", "Compact: Free, 25 min in, \"notes stop at 30 min\"", minutes: 25,
+            // Free's notes listen for `limit` minutes. The words take the
+            // timer's place for 30 s, so the closed notch never grows for them.
+            onCall("K89", "Compact: Free, \(limit - 5) min in, \"notes stop at \(limit) min\"", minutes: Double(limit - 5),
                    limit: { CallNotesLimit(word: .stopsSoon, since: Date()) }) { .recording },
-            onCall("K90", "Compact: Free, 30 min in, \"notes stopped\"", minutes: 30,
+            onCall("K90", "Compact: Free, \(limit) min in, \"notes stopped\"", minutes: Double(limit),
                    limit: { CallNotesLimit(word: .stopped, since: Date()) }) { .none },
         ]
     }
@@ -305,8 +322,31 @@ enum GalleryMeetings {
         CallNotesLibrary(previewing: calls, tab: .notes)
     }
 
-    private static func window(_ library: CallNotesLibrary) -> some View {
+    /// `store` stands in for this Mac's settings: by default "Remember
+    /// voices" is off and was offered already, so no picture asks.
+    private static func window(_ library: CallNotesLibrary, store: UserDefaults = askedStore) -> some View {
         CallNotesView().environment(library).frame(width: size.width, height: size.height)
+            .defaultAppStorage(store)
+    }
+
+    private static let askedStore = settings("voices-asked", [VoicePrintModel.offeredKey: true])
+    /// Nothing asked yet: "Who's who" offers to remember voices.
+    private static let notAskedStore = settings("voices-not-asked", [:])
+    /// "Remember voices" on.
+    private static let rememberingStore = settings("voices-remembered",
+                                                   [VoicePrintModel.offeredKey: true, VoicePrintModel.rememberKey: true])
+
+    /// A settings suite holding exactly `values`, written rather than
+    /// registered: registered values are shared by every suite in the
+    /// process, so one picture's would show in all of them. It leaves a
+    /// small `com.airlock.state-gallery.*` file in Preferences, rewritten
+    /// each run and read by nothing else.
+    static func settings(_ name: String, _ values: [String: Bool]) -> UserDefaults {
+        let suite = "com.airlock.state-gallery.\(name)"
+        guard let store = UserDefaults(suiteName: suite) else { return .standard }
+        store.removePersistentDomain(forName: suite)
+        values.forEach { store.set($1, forKey: $0) }
+        return store
     }
 
     /// The window tall enough for a whole page of notes, down to what is
@@ -571,7 +611,8 @@ enum GalleryMeetings {
     }
 
     /// Yesterday's 42-minute budget review, the example call, with notes
-    /// `writer` wrote on `plan`: from the first 30 minutes when `stopped`,
+    /// `writer` wrote on `plan`; when `stopped`, as a Free call that ran 12
+    /// minutes past Free's limit (`NotesComparisonSample.stoppedFreeRecord`);
     /// none when not `written`, and the offers the window would make.
     private static func budget(on plan: AirlockPlan, _ writer: MeetingNotesWriter, stopped: Bool = false,
                                written: Bool = true, noModel: ModelAvailability? = nil, redone: String? = nil,
@@ -579,7 +620,7 @@ enum GalleryMeetings {
                                locked: Locked? = nil, tab: CallNotesLibrary.Tab = .notes,
                                onlyFrom: TimeInterval? = nil)
         -> CallNotesLibrary {
-        var record = stopped ? NotesComparisonSample.freeRecord : NotesComparisonSample.record
+        var record = stopped ? NotesComparisonSample.stoppedFreeRecord : NotesComparisonSample.record
         // A picture of the transcript's end: the lines before are left out.
         if let onlyFrom {
             var end = MeetingRecord(bundleID: record.bundleID, appName: record.appName, site: record.site,
@@ -589,8 +630,8 @@ enum GalleryMeetings {
             end.stoppedAtLimit = record.stoppedAtLimit
             record = end
         }
+        record.endedAt = record.endedAt.map { budgetStart + $0.timeIntervalSince(record.startedAt) }
         record.startedAt = budgetStart
-        record.endedAt = budgetEnd
         record.event?.start = budgetStart
         if let locked {
             // Sealed to a throwaway key: drawn, never opened.
@@ -603,7 +644,7 @@ enum GalleryMeetings {
             record.locked = part
         }
         record.notesWriter = writer
-        let page = MeetingFiles.notesPage(for: record, notes: written ? budgetNotes(whole: !stopped) : nil,
+        let page = MeetingFiles.notesPage(for: record, notes: written ? budgetNotes : nil,
                                           writer: writer, noModel: noModel)
         let call = CallNotesLibrary.Call(folder: URL(fileURLWithPath: "/var/empty/budget"), record: record, page: page)
         let offers = CallNotesOffers.of(record, page: page, plan: PlanSnapshot(plan: plan, isPaid: plan != .free),
@@ -614,26 +655,21 @@ enum GalleryMeetings {
     /// A Free call's part past its limit, still kept or a week on.
     private enum Locked { case kept, removed }
 
-    /// Notes of the budget review: its first 30 minutes, or all of it.
-    private static func budgetNotes(whole: Bool) -> MeetingNotes {
-        var todos: [MeetingNotes.Item] = [
-            .init(text: "Ask the agency about the September invoice", owner: "Joan", at: 145),
-            .init(text: "Send the revised numbers", owner: "Marta", at: 383),
-        ]
-        var decisions: [MeetingNotes.Item] = [
-            .init(text: "Travel is halved for the quarter to cover marketing.", at: 276),
-        ]
-        var questions: [MeetingNotes.Item] = []
-        if whole {
-            todos += [.init(text: "Move the offsite to January and call the hotel", owner: "You", at: 1_891),
-                      .init(text: "Get legal to approve the agency terms before 1 November", owner: "Joan", at: 2_112)]
-            decisions += [.init(text: "The December offsite moves to January.", at: 1_891)]
-            questions += [.init(text: "Does the travel cut include the client visit in Lisbon?", at: 2_280)]
-        }
-        let summary = whole
-            ? "Marketing is €18k over, mostly from the autumn campaign; halving travel covers it. Joan checks a possibly double-billed agency invoice and Marta sends revised numbers by Friday. The offsite moves from December to January, and the agency's new terms need legal before 1 November."
-            : "Marketing is €18k over, mostly from the autumn campaign; halving travel covers it. Joan checks a possibly double-billed agency invoice and Marta sends revised numbers by Friday."
-        return MeetingNotes(summary: summary, todos: todos, decisions: decisions, questions: questions)
+    /// Notes of the budget review.
+    private static var budgetNotes: MeetingNotes {
+        MeetingNotes(
+            summary: "Marketing is €18k over, mostly from the autumn campaign; halving travel covers it. Joan checks a possibly double-billed agency invoice and Marta sends revised numbers by Friday. The offsite moves from December to January, and the agency's new terms need legal before 1 November.",
+            todos: [
+                .init(text: "Ask the agency about the September invoice", owner: "Joan", at: 145),
+                .init(text: "Send the revised numbers", owner: "Marta", at: 383),
+                .init(text: "Move the offsite to January and call the hotel", owner: "You", at: 1_891),
+                .init(text: "Get legal to approve the agency terms before 1 November", owner: "Joan", at: 2_112),
+            ],
+            decisions: [
+                .init(text: "Travel is halved for the quarter to cover marketing.", at: 276),
+                .init(text: "The December offsite moves to January.", at: 1_891),
+            ],
+            questions: [.init(text: "Does the travel cut include the client visit in Lisbon?", at: 2_280)])
     }
 
     // MARK: - A recording added afterwards

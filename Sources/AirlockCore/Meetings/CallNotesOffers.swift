@@ -150,7 +150,7 @@ public struct CallNotesOffers: Equatable, Sendable {
 /// written on the Mac, why there are none yet. Read back from the page's
 /// own wording (`MeetingFiles`), so the file stays the record.
 public enum CallNotesNotice: Equatable, Sendable {
-    /// "These notes cover the first 30 minutes."
+    /// "These notes cover the first 60 minutes."
     case cover(String)
     /// The month's online notes ran out, so the Mac wrote these.
     case allowanceUsed(String)

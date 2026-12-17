@@ -309,7 +309,7 @@ public struct PlansPage: Equatable, Sendable {
 
     /// What Free keeps, from the table that enforces it.
     static var freeSummary: String {
-        let minutes = Int(PlanLimits.freeNotesListen / 60)
+        let minutes = PlanLimits.freeNotesListenMinutes
         return String(localized: "clipboard keeps \(PlanLimits.freeClipboard), one coding agent at a time, notes for the first \(minutes) minutes of a call, the drop box without WebP or background removal.")
     }
 

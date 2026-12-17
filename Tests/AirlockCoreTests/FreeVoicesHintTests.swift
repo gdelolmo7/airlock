@@ -88,7 +88,7 @@ final class FreeVoicesHintTests: XCTestCase {
         let stopped = MeetingNotesFlow.LimitWord.stopped
         XCTAssertEqual(stopped.line(voicesToo: false), stopped.line)
         XCTAssertEqual(stopped.line(voicesToo: true),
-                       "The first 30 minutes are saved. Plus takes notes of the whole call and tells each voice apart.")
+                       "The first 60 minutes are saved. Plus takes notes of the whole call and tells each voice apart.")
         XCTAssertEqual(MeetingNotesFlow.LimitWord.stopsSoon.line(voicesToo: true),
                        MeetingNotesFlow.LimitWord.stopsSoon.line, "only once the call is over")
         XCTAssertEqual(FreeVoicesHint.afterCall,

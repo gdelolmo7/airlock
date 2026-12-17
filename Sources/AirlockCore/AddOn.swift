@@ -91,7 +91,7 @@ public enum AddOn: String, CaseIterable, Sendable, Identifiable {
         // the Agents page shows and can undo.
         case .codingAgents: return String(localized: "Asks for nothing; connects to Claude Code")
         case .windowLayouts: return String(localized: "Asks for Accessibility")
-        case .dictation: return String(localized: "Asks for the microphone, Input Monitoring and Accessibility")
+        case .dictation: return String(localized: "Asks for the microphone and Input Monitoring")
         }
     }
 
@@ -279,13 +279,16 @@ extension AddOn {
     ///
     /// What each add-on can ask for later, for an optional part of itself
     /// (the clipboard's paste-for-you, the shelf's Finder selection, the
-    /// terminal jump), is left out: those ask when that part is first used.
+    /// terminal jump, dictation's typing for you) is left out: those ask when
+    /// that part is first used. Dictation's typing needs Accessibility, whose
+    /// macOS warning reads like a security alarm, so without it dictation
+    /// copies and the notch offers typing once.
     public var needs: [MacAccess] {
         switch self {
         case .shelf, .clipboard, .codingAgents: return []
         case .meetingNotes: return [.microphone, .systemAudio]
         case .windowLayouts: return [.accessibility]
-        case .dictation: return [.microphone, .inputMonitoring, .accessibility]
+        case .dictation: return [.microphone, .inputMonitoring]
         }
     }
 
@@ -298,7 +301,7 @@ extension AddOn {
         case .windowLayouts:
             return String(localized: "To move and resize your windows.")
         case .dictation:
-            return String(localized: "To hear you, to notice the key you hold, and to type what you said.")
+            return String(localized: "To hear you, and to notice the key you hold.")
         }
     }
 }

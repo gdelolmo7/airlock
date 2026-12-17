@@ -240,11 +240,8 @@ private struct NotesComparisonTile: View {
         }
     }
 
-    private var heard: String {
-        plan == .free
-            ? String(localized: "First \(Int(NotesComparisonSample.freeListened / 60)) of \(NotesComparisonSample.minutes) minutes")
-            : String(localized: "The whole call")
-    }
+    /// Every plan heard the whole example: it is shorter than Free's limit.
+    private var heard: String { String(localized: "The whole call") }
 
     /// Who said what: `PlanLimits.tellsVoicesApart`, said as the transcript
     /// shows it.
@@ -255,31 +252,13 @@ private struct NotesComparisonTile: View {
     }
 }
 
-/// The picked plan's notes, as the notes window draws them, with Free's
-/// missing minutes said first.
+/// The picked plan's notes, as the notes window draws them.
 private struct NotesComparisonPage: View {
     let plan: AirlockPlan
 
     var body: some View {
         let people = CallPeople.people(of: NotesComparisonSample.record)
         VStack(alignment: .leading, spacing: 12) {
-            if plan == .free {
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Image(systemName: "clock")
-                        .font(.system(size: 11, weight: .semibold))
-                        .accessibilityHidden(true)
-                    Text("Free's notes stopped at \(Int(NotesComparisonSample.freeListened / 60)) minutes: the last \(NotesComparisonSample.freeLeavesOut) aren't in them.")
-                        .font(Theme.chrome(12.5))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .foregroundStyle(Theme.needs)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.needs.opacity(0.07)))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Theme.needs.opacity(0.32), lineWidth: 1))
-            }
             ForEach(Array(MeetingPage.cards(NotesComparisonSample.sections(plan)).enumerated()), id: \.offset) { _, card in
                 switch card {
                 case .section(let section):

@@ -45,7 +45,8 @@ public enum CompactSlot: Equatable, Sendable {
     /// The amber dot beside the lamp. Attention only.
     case attentionDot
     /// A session just finished. Transient, and it outranks the lamp so the tick
-    /// is actually seen.
+    /// is actually seen. A waiting agent outranks it: the green lasts long
+    /// enough to hide one, and orange is where a waiting request shows.
     case completionTick
     case artwork
     case wave
@@ -99,8 +100,9 @@ public enum CompactSlot: Equatable, Sendable {
     /// the island, not before.
     case dropHere
     /// Drop box work that outlasted the box: a long film made smaller, or a
-    /// long recording written out. The box's cloud, small, working until the
-    /// work ends, then happy for a moment. A driver, and only ever compact:
+    /// long recording written out. Words here ("Making…", "Copied · ⌘V");
+    /// the Bloub on the other side wears the work's face, working until it
+    /// ends, then happy or not for a moment. A driver, and only ever compact:
     /// news that something finished is a pulse, never an expansion.
     case dropWork(DropWorkGlance)
 }
@@ -109,8 +111,31 @@ public enum CompactSlot: Equatable, Sendable {
 public enum DropWorkGlance: Equatable, Sendable {
     /// Still making the new file.
     case working
-    /// Made, on the shelf. Shown for `CompactIsland.dropWorkDoneDuration`.
+    /// Made, on the shelf.
     case done
+    /// Words copied: written out of a recording, or read off a page. Said in
+    /// words, since nothing else shows the clipboard.
+    case copied
+    /// It didn't work, or stopped (`DropWorkWatch`). Said in words; the
+    /// shelf keeps why, with what to try instead.
+    case failed
+
+    /// How work that outlasted the box ended. A failure anywhere in the drop
+    /// is said, since the shelf then has a message waiting.
+    public init(ending result: DropWorkResult) {
+        if !result.failures.isEmpty { self = .failed }
+        else if result.text != nil { self = .copied }
+        else { self = .done }
+    }
+
+    /// How long an ending stays: the happy face as long as an agent's
+    /// finish, words to read as long as "Notes ready".
+    public var duration: TimeInterval {
+        switch self {
+        case .working, .done: CompactIsland.agentDoneDuration
+        case .copied, .failed: CompactIsland.notesReadyDuration
+        }
+    }
 }
 
 /// What the compact island says about call notes after the call. During the
@@ -246,6 +271,8 @@ public extension CompactSlot {
             switch glance {
             case .working: return String(localized: "Making a new file for the shelf")
             case .done: return String(localized: "New file on the shelf")
+            case .copied: return String(localized: "Words copied, ⌘V pastes them")
+            case .failed: return String(localized: "That didn't work. The shelf says why")
             }
 
         case .call(let call):
@@ -514,12 +541,14 @@ public enum CompactIsland {
     /// anyone who missed it.
     public static let notesReadyDuration: TimeInterval = 8
 
-    /// How long the island's cloud stays happy once late drop box work is
-    /// done. As long as the completion tick: a pulse, not a message.
-    public static let dropWorkDoneDuration: TimeInterval = 3
+    /// How long the Bloub stays green and happy after an agent finishes a
+    /// turn. Eight seconds, the owner's pick (2026-12-17): at three it was
+    /// back to blue before anyone looked up. A file the drop box made stays
+    /// green as long.
+    public static let agentDoneDuration: TimeInterval = 8
 
     public static func leading(_ i: CompactIslandInput) -> CompactSlot {
-        if i.showsAgents, i.completionTick { return .completionTick }
+        if i.showsAgents, i.completionTick, i.attentionCount == 0 { return .completionTick }
         if i.showsAgents, i.attentionCount > 0 || i.sessionCount > 0 {
             return .agentLamp(attention: i.attentionCount > 0, working: i.anyRunning)
         }

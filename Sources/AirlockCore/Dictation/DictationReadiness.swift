@@ -44,8 +44,8 @@ public struct DictationReadiness: Equatable, Sendable {
     /// Whether the transcript can be typed into the focused app. **Accessibility.**
     ///
     /// Deliberately NOT a blocker. Without Accessibility we can still listen and
-    /// still transcribe — so we do, and show the user their words with a button
-    /// to grant it. Refusing to record would throw away something we are
+    /// still transcribe — so we do, put the words on the clipboard, and offer
+    /// typing once (`DictationHoldNotice.offerTyping`). Refusing to record would throw away something we are
     /// perfectly able to produce, and "nothing happened" is the one outcome
     /// nobody can debug.
     public let canType: Bool
