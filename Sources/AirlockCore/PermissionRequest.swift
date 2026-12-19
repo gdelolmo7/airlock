@@ -55,6 +55,12 @@ public struct PermissionRequest: Codable, Sendable, Hashable, Identifiable {
     private var laterQuestions: [QuestionPrompt]?
     public var createdAt: Date
 
+    /// The call itself, the same for the card PreToolUse opened and for
+    /// Claude asking again about it, whatever their ids.
+    public var callKey: String {
+        [toolName, summary, command ?? "", target ?? "", diff ?? ""].joined(separator: "\u{1}")
+    }
+
     /// Every question in the ask, in the order the agent wrote them.
     /// `AskUserQuestion` carries one to four, and is answered once for all.
     public var questions: [QuestionPrompt] {

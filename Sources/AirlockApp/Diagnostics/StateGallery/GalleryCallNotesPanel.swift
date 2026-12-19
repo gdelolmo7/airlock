@@ -23,8 +23,8 @@ enum GalleryCallNotesPanel {
             GalleryState("K13", area, "Panel: notes offered for the call, written on this Mac") {
                 banner(.offering(meet()), event: weekly)
             },
-            GalleryState("K13a", area, "Panel: notes offered, Plus or Pro, written online") {
-                banner(.offering(meet()), event: weekly, notesPlace: .online(macFallback: true))
+            GalleryState("K13a", area, "Panel: notes offered, Pro, written online") {
+                banner(.offering(meet()), event: weekly, notesPlace: .online)
             },
             GalleryState("K13b", area, "Panel: notes offered, Apple Intelligence switched off") {
                 banner(.offering(meet()), event: weekly, notesPlace: .needsAppleIntelligence)
@@ -84,6 +84,32 @@ enum GalleryCallNotesPanel {
                                               notBefore: Date().addingTimeInterval(CloudNotesRedo.retryWaits[0]))
                 return banner(.ready(folder: "/var/empty/weekly", call: call), record: record)
             },
+            // Free: the transcript and a title, no notes.
+            GalleryState("K96b", area, "Panel: Free, transcript saved, notes are on Pro") {
+                let call = meet(since: 1_860)
+                var record = record(of: call, event: nil, said: opening + launchTalk)
+                record.topic = "Marketing budget and offsite dates"
+                record.notesWriter = .mac(at: Date(), why: .plan, plan: .free)
+                return banner(.ready(folder: "/var/empty/weekly", call: call), record: record)
+            },
+            // Pro with "Write notes online" switched off: their own
+            // setting, so the line says that and offers no plan.
+            GalleryState("K96c", area, "Panel: transcript saved, Write notes online switched off") {
+                let call = meet(since: 1_860)
+                var record = record(of: call, event: nil, said: opening + launchTalk)
+                record.topic = "Marketing budget and offsite dates"
+                record.notesWriter = .mac(at: Date(), why: .setting, plan: PlanSnapshot(plan: .pro, isPaid: true))
+                return banner(.ready(folder: "/var/empty/weekly", call: call), record: record)
+            },
+            // Pro: the online notes service couldn't write them, and
+            // nothing waits. Never a bare tick.
+            GalleryState("K96d", area, "Panel: Pro, transcript saved, the notes couldn't be written online") {
+                let call = meet(since: 1_860)
+                var record = record(of: call, event: nil, said: opening + launchTalk)
+                record.topic = "Marketing budget and offsite dates"
+                record.notesWriter = .mac(at: Date(), why: .serviceDown, plan: PlanSnapshot(plan: .pro, isPaid: true))
+                return banner(.ready(folder: "/var/empty/weekly", call: call), record: record)
+            },
             GalleryState("K22", area, "Panel: notes ready, too little said") {
                 let call = faceTime(since: 70)
                 return banner(.ready(folder: "/var/empty/short", call: call),
@@ -107,6 +133,9 @@ enum GalleryCallNotesPanel {
                 let call = room(since: 1_240)
                 return banner(.recording(call, since: call.startedAt),
                               record: record(of: call, event: nil, said: roomTalk))
+            },
+            GalleryState("K36a", area, "Panel: a call under 5 minutes ended, not kept, with Keep this call") {
+                banner(.idle, shortCall: .init(call: room(since: 240), endedAt: Date()))
             },
             GalleryState("K36", area, "Panel: room notes stopped when the Mac went to sleep, writing") {
                 banner(.writing(room(since: 1_500)), endedBySleep: true)
@@ -143,17 +172,8 @@ enum GalleryCallNotesPanel {
                 return banner(.ready(folder: "/var/empty/weekly", call: call), stoppedAtLimit: true,
                               record: record(of: call, event: weekly, said: opening), notes: weeklyNotes)
             },
-            // On Free, a call whose invite had two or more others: they were
-            // all "Them", and Plus would have told them apart. Over the limit
-            // the voices join the limit's line rather than add one.
-            GalleryState("K93a", area, "Panel: Free, stopped at \(limit) min, the voices were all \"Them\" too") {
-                let call = meet(since: fromLimit(11))
-                return banner(.ready(folder: "/var/empty/weekly", call: call), stoppedAtLimit: true,
-                              record: record(of: call, event: weekly, said: opening, ended: true),
-                              notes: weeklyNotes)
-            },
             // With the server's key to seal to, Free goes on listening past
-            // its limit and holds the rest for Plus (`LockedPart`).
+            // its limit and holds the rest for Pro (`LockedPart`).
             GalleryState("K99", area, "Panel: Free, \(limit - 4) min in, the rest will be kept") {
                 let call = faceTime(since: fromLimit(-4))
                 return banner(.recording(call, since: call.startedAt),
@@ -179,11 +199,37 @@ enum GalleryCallNotesPanel {
                               record: lockedRecord(of: call, event: weekly, said: opening, past: 11 * 60),
                               notes: weeklyNotes, locks: true)
             },
-            GalleryState("K96a", area, "Panel: Free, notes ready, everyone else was \"Them\"") {
-                let call = meet(since: 24 * 60)
+            // A call that goes on without notes says why for as long as it
+            // is on (`MeetingNotesFlow.notesOff`).
+            // The transcript isn't reaching the disk: said while it lasts,
+            // with how much isn't kept yet.
+            GalleryState("K107a", area, "Panel: taking notes, the transcript can't be saved") {
+                let call = meet(since: 1_860)
+                return banner(.recording(call, since: call.startedAt),
+                              record: record(of: call, event: weekly, said: opening + launchTalk),
+                              saving: CallNotesSaving(failingSince: Date().addingTimeInterval(-40), savedLines: 2))
+            },
+            GalleryState("K100", area, "Panel: Free, this call follows one that used its \(limit) min, no notes") {
+                banner(.idle, notesOff: .init(call: faceTime(since: 240), reason: .usedUp, since: Date()))
+            },
+            GalleryState("K100a", area, "Panel: Free, notes stopped at \(limit) min, the call goes on") {
+                banner(.idle, notesOff: .init(call: faceTime(since: fromLimit(14)), reason: .limit, since: Date()))
+            },
+            GalleryState("K101", area, "Panel: notes ready, stopped because nobody spoke, Start again") {
+                let call = meet(since: 2_700)
                 return banner(.ready(folder: "/var/empty/weekly", call: call),
-                              record: record(of: call, event: weekly, said: opening, ended: true),
-                              notes: weeklyNotes)
+                              record: record(of: call, event: weekly, said: opening), notes: weeklyNotes,
+                              notesOff: .init(call: call, reason: .silence, since: Date()))
+            },
+            GalleryState("K101a", area, "Panel: writing, the call app let go of the microphone, Start again") {
+                let call = meet(since: 2_700)
+                return banner(.writing(call), event: weekly,
+                              notesOff: .init(call: call, reason: .appLetGo, since: Date()))
+            },
+            GalleryState("K102", area, "Panel: Free, the rest couldn't be kept at \(limit) min, writing") {
+                let call = faceTime(since: fromLimit(1))
+                return banner(.writing(call), stoppedAtLimit: true, event: withAna,
+                              notesOff: .init(call: call, reason: .sealFailed, since: Date()))
             },
         ]
     }
@@ -197,11 +243,16 @@ enum GalleryCallNotesPanel {
                                event: MeetingEvent? = nil,
                                allowanceUntil: Date? = nil, listening: NotesListening? = nil,
                                notesPlace: NotesPlace = .mac, locks: Bool = false,
-                               startCheck: CallStartCheck? = nil) -> some View {
+                               startCheck: CallStartCheck? = nil,
+                               shortCall: MeetingNotesFlow.ShortCall? = nil,
+                               notesOff: MeetingNotesFlow.NotesOff? = nil,
+                               saving: CallNotesSaving = CallNotesSaving()) -> some View {
         let flow = MeetingNotesFlow(previewing: phase, pausedSince: pausedSince, endedBySleep: endedBySleep,
-                                    listening: listening, stoppedAtLimit: stoppedAtLimit, locked: locked)
+                                    listening: listening, stoppedAtLimit: stoppedAtLimit, locked: locked,
+                                    shortCall: shortCall, notesOff: notesOff)
         let model = MeetingNotesModel(previewing: flow, record: record, notes: notes, event: event,
-                                      allowanceUntil: allowanceUntil, locks: locks, startCheck: startCheck)
+                                      allowanceUntil: allowanceUntil, locks: locks, startCheck: startCheck,
+                                      saving: saving)
         model.previewNotesPlace = notesPlace
         return MeetingNotesBanner(meetings: model)
     }

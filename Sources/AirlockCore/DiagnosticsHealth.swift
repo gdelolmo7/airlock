@@ -61,6 +61,16 @@ public struct DiagnosticsHealth: Equatable, Sendable {
     public static func from(_ report: DiagnosticsReport) -> DiagnosticsHealth {
         var rows: [Row] = []
 
+        // First, and a fault: with Airlock's own end of the link down, the
+        // "connected" rows under it are true of the agents' settings and
+        // false of what the person sees. No row at all when it works.
+        if report.agentLinkDown {
+            rows.append(Row(title: String(localized: "Link to your coding agents"),
+                            detail: String(localized: "not working — quit Airlock and open it again"),
+                            severity: .fault,
+                            remedy: .agentsSettings))
+        }
+
         for hook in report.hooks {
             let severity: Severity
             switch hook.state {

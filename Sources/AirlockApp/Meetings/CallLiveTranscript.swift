@@ -24,6 +24,12 @@ final class CallNotesLive {
     /// In the room, the first minutes of telling voices apart, while who
     /// said what can still change: the window says so.
     private(set) var learningVoices = false
+    /// Why the notes of the call shown stopped while the call goes on
+    /// (`MeetingNotesFlow.notesOff`); nil when they simply ended with it.
+    private(set) var notesOff: MeetingNotesFlow.NotesOff?
+    /// What isn't reaching the notes right now, in a sentence
+    /// (`CallPillNotice.line`): a side that isn't heard. Nil when all is well.
+    private(set) var trouble: String?
 
     /// The longest a line waits to be handed on.
     static let interval: Duration = .milliseconds(400)
@@ -41,9 +47,12 @@ final class CallNotesLive {
 
     /// For the state gallery: this call, as it stands, in `folder`.
     init(previewing record: MeetingRecord?, folder: URL? = nil, outcome: CallLive.Outcome? = nil,
-         hearing: [CallLive.Hearing] = [], learningVoices: Bool = false) {
+         hearing: [CallLive.Hearing] = [], learningVoices: Bool = false,
+         notesOff: MeetingNotesFlow.NotesOff? = nil, trouble: CallPillNotice? = nil) {
         self.record = record
+        self.trouble = trouble?.line
         self.learningVoices = learningVoices
+        self.notesOff = notesOff
         handed = record
         self.folder = folder ?? record.map { _ in URL(fileURLWithPath: "/var/empty/live") }
         self.outcome = outcome
@@ -144,6 +153,21 @@ final class CallNotesLive {
         hand(record)
     }
 
+    /// The notes of the call shown stopped while it goes on, and why; nil
+    /// once that is no longer so. Not that a call's notes were never
+    /// started: that is about the next call, not the one shown.
+    func stopped(_ off: MeetingNotesFlow.NotesOff?) {
+        let shown = off?.reason == .usedUp ? nil : off
+        if shown != notesOff { notesOff = shown }
+    }
+
+    /// What the pill says is going wrong, said here in a sentence while it
+    /// is; nil, or a notice this window says another way, takes it down.
+    func trouble(_ notice: CallPillNotice?) {
+        let line = notice?.line
+        if line != trouble { trouble = line }
+    }
+
     /// The notes stopped before they were saved.
     func failed(_ reason: String) {
         guard record != nil, outcome == nil else { return }
@@ -163,6 +187,8 @@ struct LiveTranscriptActions {
     /// The call in the notes window, on this tab.
     let open: @MainActor (CallNotesLibrary.Tab) -> Void
     let close: @MainActor () -> Void
+    /// "Start again" on notes that stopped while the call goes on.
+    var startAgain: @MainActor () -> Void = {}
     /// Whether a voice can be named now. While the voices are still being
     /// told apart, the other side heard as one can be named only until any
     /// of its lines has a number: named, it is one person.
@@ -387,14 +413,22 @@ struct LiveTranscriptView: View {
             if let record = live.record {
                 let stage = CallLive.stage(of: record, paused: actions.isPaused(), outcome: live.outcome)
                 let named = naming.flatMap { record.voices.contains($0) && actions.canName($0) ? $0 : nil }
-                LiveTranscriptHeader(record: record, stage: stage, escapes: named == nil, actions: actions)
-                LiveTranscriptLines(record: record, stage: stage, ground: CallsLook.sidebar,
+                let off = stage.isLive ? nil : live.notesOff
+                LiveTranscriptHeader(record: record, stage: stage, notesStopped: off != nil,
+                                     escapes: named == nil, actions: actions)
+                LiveTranscriptLines(record: record, stage: stage, notesStopped: off != nil,
+                                    ground: CallsLook.sidebar,
                                     hearing: stage.isLive ? CallLive.speaking(live.hearing, paused: stage == .paused,
                                                                                 in: record)
                                                           : [],
                                     scrolledAwayFor: scrolledAwayFor, tail: waiting ? Self.firstLines : nil,
                                     canName: actions.canName, name: { naming = $0 })
                     .frame(maxHeight: .infinity)
+                if stage.isLive, stage != .paused, let trouble = live.trouble {
+                    LiveTranscriptTrouble(line: trouble)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 6)
+                }
                 if stage.isLive, live.learningVoices, named == nil {
                     LiveTranscriptLearning()
                         .padding(.horizontal, 12)
@@ -413,7 +447,8 @@ struct LiveTranscriptView: View {
                 if stage.isLive {
                     LiveTranscriptFoot(paused: stage == .paused, actions: actions)
                 } else {
-                    LiveTranscriptOutcome(stage: stage, hasWords: !record.segments.isEmpty, actions: actions)
+                    LiveTranscriptOutcome(stage: stage, hasWords: !record.segments.isEmpty, notesOff: off,
+                                          actions: actions)
                         .padding([.horizontal, .bottom], 12)
                 }
             } else {
@@ -461,6 +496,30 @@ private struct LiveTranscriptLearning: View {
     }
 }
 
+/// Something isn't reaching the notes while the call is on: said above the
+/// buttons for as long as it is true, in amber like the pill's mark.
+private struct LiveTranscriptTrouble: View {
+    let line: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(Theme.chrome(11))
+                .foregroundStyle(Theme.needs)
+                .accessibilityHidden(true)
+            Text(line)
+                .font(Theme.chrome(12, .medium))
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(LiveLook.card))
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// "Getting the transcript…" while the window waits for the call.
 struct LiveTranscriptGetting: View {
     var body: some View {
@@ -497,6 +556,8 @@ private struct LiveTranscriptNaming: View {
 private struct LiveTranscriptHeader: View {
     let record: MeetingRecord
     let stage: CallLive.Stage
+    /// The notes stopped and the call goes on: said so, never "Ended".
+    var notesStopped = false
     /// Whether Escape closes the window: not while a name is being typed,
     /// where it puts the name away.
     var escapes = true
@@ -524,7 +585,7 @@ private struct LiveTranscriptHeader: View {
                         Text(CallLive.soFar(record, now: context.date))
                     }
                 } else {
-                    Text("Ended")
+                    Text(CallLive.overWord(record, notesStopped: notesStopped))
                 }
             }
             .font(Theme.chrome(12))
@@ -605,6 +666,7 @@ private struct LiveTranscriptIconButton: View {
 private struct LiveTranscriptLines: View {
     let record: MeetingRecord
     let stage: CallLive.Stage
+    var notesStopped = false
     let ground: Color
     /// Being said now (`CallLive.speaking`).
     let hearing: [CallLive.Hearing]
@@ -641,7 +703,12 @@ private struct LiveTranscriptLines: View {
                     LiveTranscriptHearingRow(hearing: heard, record: record, people: people,
                                              headed: headed.hearing[index])
                 }
-                if let ended = CallLive.endedLine(record) {
+                // Where Free's limit fell: the lines stop coming there, and
+                // this says why.
+                if let limit = CallLive.limitLine(record) {
+                    LiveTranscriptDivider(symbol: record.locked != nil ? "lock.fill" : "pencil.slash", text: limit)
+                }
+                if let ended = CallLive.endedLine(record, notesStopped: notesStopped) {
                     LiveTranscriptDivider(symbol: nil, text: ended)
                 }
             }
@@ -870,6 +937,8 @@ private struct LiveTranscriptOutcome: View {
     let stage: CallLive.Stage
     /// Something was written down before the notes stopped: the way to it.
     let hasWords: Bool
+    /// Why the notes stopped while the call goes on, if they did.
+    var notesOff: MeetingNotesFlow.NotesOff?
     let actions: LiveTranscriptActions
 
     var body: some View {
@@ -889,6 +958,17 @@ private struct LiveTranscriptOutcome: View {
                     .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // The call goes on without notes: why, and the way back in.
+            if let notesOff {
+                Text(notesOff.line)
+                    .font(Theme.chrome(12.5))
+                    .foregroundStyle(LiveLook.cardText)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if notesOff.reason.canStartAgain, !notesOff.call.isInPerson || stage != .writing {
+                    LiveCardButton("Start again", prominent: true) { actions.startAgain() }
+                }
+            }
             buttons
         }
         .padding(14)
@@ -901,7 +981,7 @@ private struct LiveTranscriptOutcome: View {
     @ViewBuilder
     private var icon: some View {
         switch stage {
-        case .ready:
+        case .ready, .saved:
             Image(systemName: "checkmark")
                 .font(.system(size: 12, weight: .bold))
                 .foregroundStyle(Theme.done)
@@ -930,7 +1010,7 @@ private struct LiveTranscriptOutcome: View {
         case .ready: String(localized: "Your notes are ready")
         case .writing: String(localized: "Writing your notes…")
         case .tooLittleSaid: CallNotesPanel.tooLittleSaid
-        case .later: String(localized: "Call saved")
+        case .later, .saved: CallNotesPanel.callSaved
         case .tooShort: String(localized: "Too short to keep")
         case .failed: String(localized: "The notes stopped")
         case .listening, .paused: ""
@@ -941,7 +1021,7 @@ private struct LiveTranscriptOutcome: View {
         switch stage {
         case .ready(let todos): CallLive.readyDetail(todos: todos)
         case .writing: String(localized: "They'll be ready in a moment.")
-        case .tooLittleSaid: String(localized: "The transcript is kept in Calls.")
+        case .tooLittleSaid, .saved: String(localized: "The transcript is kept in Calls.")
         case .later: String(localized: "Its notes will be written online later.")
         case .tooShort: String(localized: "A call this short isn't saved, unless it comes back.")
         case .failed(let reason): reason
@@ -952,7 +1032,7 @@ private struct LiveTranscriptOutcome: View {
     @ViewBuilder
     private var buttons: some View {
         switch stage {
-        case .ready, .later:
+        case .ready, .later, .saved:
             HStack(spacing: 8) {
                 LiveCardButton("Open notes", prominent: true) { actions.open(.notes) }
                 LiveCardButton("Close") { actions.close() }

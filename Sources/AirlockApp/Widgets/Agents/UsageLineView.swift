@@ -7,8 +7,7 @@ import AirlockCore
 /// They used to sit beside the camera, over every tab, where they were the
 /// widest thing in the gutter and pushed the tabs and the battery towards the
 /// housing. Here they are on screen only with the agents, and have the panel's
-/// width instead of the gutter's. When the line is drawn at all is
-/// `UsageReadout.showsLine`.
+/// width instead of the gutter's.
 ///
 /// Numbers here are only refreshed by a TERMINAL Claude session rendering its
 /// status line; the desktop app runs headless and never does. So the display
@@ -37,7 +36,7 @@ struct UsageLineView: View {
                     line(usage, now: now, age: nil)
                         .help(UsageReadout.currentHelp)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(spoken(usage, now: now, age: nil))
+                        .accessibilityLabel(Self.spoken(usage, now: now, age: nil))
                 }
             case .old(let age):
                 // Only clickable while old. As an unconditional button, reading
@@ -53,14 +52,15 @@ struct UsageLineView: View {
                     .clickable()
                     .help(UsageReadout.oldHelp(age))
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(spoken(usage, now: now, age: age))
+                    .accessibilityLabel(Self.spoken(usage, now: now, age: age))
                 }
             }
         }
     }
 
-    /// A rolled window is spoken as unknown, as it is drawn.
-    private func spoken(_ usage: UsageSnapshot, now: Date, age: String?) -> String {
+    /// A rolled window is spoken as unknown, as it is drawn. Shared with the
+    /// bars (`UsageBarsView`).
+    static func spoken(_ usage: UsageSnapshot, now: Date, age: String?) -> String {
         func percent(_ window: RateLimitWindow?) -> Int? {
             guard let window, !window.hasRolled(at: now) else { return nil }
             return Int(window.usedPercentage.rounded())
@@ -101,12 +101,13 @@ struct UsageLineView: View {
                 .foregroundStyle(Theme.textTertiary)
             Text(rolled ? "—" : "\(Int(window.usedPercentage.rounded()))%")
                 .font(Theme.chrome(11, .bold))
-                .foregroundStyle(rolled || stale ? Theme.textTertiary : colour(window.usedPercentage))
+                .foregroundStyle(rolled || stale ? Theme.textTertiary : Self.colour(window.usedPercentage))
                 .monospacedDigit()
         }
     }
 
-    private func colour(_ percent: Double) -> Color {
+    /// Shared with the bars (`UsageBarsView`), so one number is one colour.
+    static func colour(_ percent: Double) -> Color {
         switch percent {
         case ..<70: return Theme.textPrimary
         case ..<90: return Theme.needs

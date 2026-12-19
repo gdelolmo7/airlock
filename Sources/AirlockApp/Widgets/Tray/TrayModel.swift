@@ -63,7 +63,19 @@ final class TrayModel {
     /// Every write replaces the fix with nothing; a caller whose problem has a
     /// switch in System Settings names it straight after.
     private(set) var lastError: String? {
-        didSet { lastErrorFix = nil }
+        didSet {
+            lastErrorFix = nil
+            if lastError != nil { errorStamp += 1 }
+        }
+    }
+    /// Goes up every time a problem is written, so a caller can tell a reason
+    /// this call left from one an earlier call did (`problem(since:)`).
+    @ObservationIgnored private(set) var errorStamp = 0
+
+    /// The problem written since `stamp` was read, or nil when the call in
+    /// between left none. Never an earlier one's.
+    func problem(since stamp: Int) -> String? {
+        errorStamp != stamp ? lastError : nil
     }
     /// The Settings pane that fixes `lastError`, when one does.
     private(set) var lastErrorFix: TrayFix?
@@ -108,9 +120,12 @@ final class TrayModel {
     @ObservationIgnored var onNavigateAway: (() -> Void)?
     /// Hands a recording to Calls, for `TrayFix.sendToCalls`.
     @ObservationIgnored var sendToCalls: ((URL) -> Void)?
+    /// What the drop box would offer files already on the shelf. Set by the
+    /// notch, which knows what this Mac can do and Calls.
+    @ObservationIgnored var shelfOffer: ((_ urls: [URL]) -> DropOffer)?
     /// Dragging an item out means moving the pointer off the panel, which is
     /// exactly the gesture that collapses it. The controller pins it open.
-    @ObservationIgnored var onDragOut: (() -> Void)?
+    @ObservationIgnored var onDragOut: (([URL]) -> Void)?
     @ObservationIgnored private let layout: WorkspaceLayout
     @ObservationIgnored private var watch: DispatchSourceFileSystemObject?
     /// Measured folder sizes, keyed by path AND modification date so a folder
@@ -270,16 +285,38 @@ final class TrayModel {
     /// the only place that can read the source's operation mask.
     @discardableResult
     func accept(pasteboard: NSPasteboard, gesture: TrayIngestGesture) -> Bool {
-        switch TrayDropKind.classify(typeIdentifiers: pasteboard.types?.map(\.rawValue) ?? []) {
+        if case .refused = drop(pasteboard: pasteboard, gesture: gesture) { return false }
+        return true
+    }
+
+    /// What became of a drop on the shelf, as far as is known when it lands.
+    enum ShelfDrop: Equatable {
+        /// On the shelf now (a picture with no file behind it, written out).
+        case kept
+        /// Files being copied or moved; `onDone` hears how it went.
+        case keeping
+        /// Not taken, and why: this drop's own reason, never an earlier one's.
+        case refused(String)
+    }
+
+    /// The same drop, for a caller that says what happened: the drop box.
+    /// `onDone` runs once the files are on the shelf, or have failed to get
+    /// there; never for `.kept` or `.refused`, which are already the answer.
+    func drop(pasteboard: NSPasteboard, gesture: TrayIngestGesture,
+              onDone: (@MainActor (TrayIngestResult) -> Void)? = nil) -> ShelfDrop {
+        let kind = TrayDropKind.classify(typeIdentifiers: pasteboard.types?.map(\.rawValue) ?? [])
+        switch kind {
         case .files:
             let urls = pasteboard.readObjects(
                 forClasses: [NSURL.self],
                 options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-            return accept(urls: urls, gesture: gesture)
+            return take(urls: urls, gesture: gesture, onDone: onDone)
         case .imageData:
-            return acceptImage(from: pasteboard)
+            let stamp = errorStamp
+            return acceptImage(from: pasteboard) ? .kept
+                : .refused(problem(since: stamp) ?? Self.unreadableImage)
         case .webLink, .text, .unknown:
-            return false
+            return .refused(ShelfRefusal.notAFile(kind) ?? Self.unreadableDrop)
         }
     }
 
@@ -535,18 +572,29 @@ final class TrayModel {
     /// while it runs, and `lastError` if it fails.
     @discardableResult
     func accept(urls: [URL], gesture: TrayIngestGesture = .handoff) -> Bool {
-        guard !urls.isEmpty else { return false }
+        take(urls: urls, gesture: gesture, onDone: nil) == .keeping
+    }
+
+    /// `accept(urls:)`, with the reason when it takes nothing and word of how
+    /// the copy went when it does. Two of the refusals are not written to
+    /// `lastError`, as they never were: a tile dragged out of the shelf and
+    /// let go over it again is not a problem for the Shelf tab to report.
+    private func take(urls: [URL], gesture: TrayIngestGesture,
+                      onDone: (@MainActor (TrayIngestResult) -> Void)?) -> ShelfDrop {
+        guard !urls.isEmpty else { return .refused(Self.unreadableDrop) }
         do {
             try layout.ensureExists()
         } catch {
-            lastError = Self.problem(String(localized: "That couldn't go on the Shelf."), error)
-            return false
+            let problem = Self.problem(String(localized: "That couldn't go on the Shelf."), error)
+            lastError = problem
+            return .refused(problem)
         }
 
         let plan = TrayIngestPlan.plan(sources: urls, tray: layout.tray,
                                        existing: Set(items.map(\.name)).union(ingesting),
                                        gesture: gesture)
-        guard !plan.isEmpty else { return false }
+        // Only what the shelf already owns is left out of a plan.
+        guard !plan.isEmpty else { return .refused(ShelfRefusal.alreadyThere(count: urls.count)) }
 
         ingesting.append(contentsOf: plan.names)
         Task { [weak self] in
@@ -557,8 +605,9 @@ final class TrayModel {
             // until it finished.
             let result = await BlockingWork.run { Self.ingest(plan) }
             self?.finish(plan, result)
+            onDone?(result)
         }
-        return true
+        return .keeping
     }
 
     /// Runs on whatever thread `BlockingWork` hands it, so it touches nothing
@@ -710,7 +759,25 @@ final class TrayModel {
     @discardableResult
     func perform(pasteboard: NSPasteboard, choice: DropChoice,
                  onDone: (@MainActor @Sendable (DropWorkResult) -> Void)? = nil) -> Bool {
-        let inputs = PictureConverter.inputs(on: pasteboard)
+        perform(PictureConverter.inputs(on: pasteboard), choice: choice, onDone: onDone)
+    }
+
+    /// The drop box's `choice` made from files already on the shelf: what
+    /// it makes lands here, and they stay. Notes go to Calls.
+    @discardableResult
+    func make(_ choice: DropChoice, from urls: [URL]) -> Bool {
+        if choice == .notesFromIt {
+            guard let url = urls.first, let sendToCalls else { return false }
+            sendToCalls(url)
+            return true
+        }
+        return perform(urls.map(PictureInput.file), choice: choice)
+    }
+
+    /// The same for files already on the shelf, or anything else in hand.
+    @discardableResult
+    func perform(_ inputs: [PictureInput], choice: DropChoice,
+                 onDone: (@MainActor @Sendable (DropWorkResult) -> Void)? = nil) -> Bool {
         guard !inputs.isEmpty else {
             lastError = Self.unreadableDrop
             return false
@@ -1016,8 +1083,8 @@ final class TrayModel {
         return ids.compactMap { byID[$0] }
     }
 
-    func beganDragOut() {
-        onDragOut?()
+    func beganDragOut(_ urls: [URL]) {
+        onDragOut?(urls)
     }
 
     /// The end of a drag that started on a tile, and the ONLY route by which a
@@ -1237,3 +1304,4 @@ final class TrayModel {
         onNavigateAway?()
     }
 }
+

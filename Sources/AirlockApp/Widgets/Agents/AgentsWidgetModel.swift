@@ -131,6 +131,9 @@ final class AgentsWidgetModel {
     /// the app delegate, which owns both. Nil here means nothing to check.
     @ObservationIgnored var usage: UsageConnectionModel?
     @ObservationIgnored var wantsUsage: @MainActor () -> Bool = { false }
+    /// Whether a Claude account is answering directly, so the status line is
+    /// not what the figures depend on. Set by the notch controller.
+    @ObservationIgnored var accountsAnswer: @MainActor () -> Bool = { false }
 
     /// Whether the Agents tab says the usage figures have stopped. Launch puts
     /// Airlock's link back, so this is another tool taking it while the app
@@ -207,7 +210,7 @@ final class AgentsWidgetModel {
         }
         do {
             let staged = try HookBinaryStager.stage(from: source)
-            for integration in registry.all where integration.installer.status() == .notInstalled {
+            for integration in registry.all where integration.installer.connectionStatus() == .notInstalled {
                 try integration.installer.install(hookBinaryPath: staged.path)
                 UsageCounts.shared.record(.agentConnection(integration.kind, connected: true, inSetup: false))
             }
@@ -277,7 +280,8 @@ final class AgentsWidgetModel {
         connection = Self.readConnection(registry: registry)
         guard let usage else { return }
         usage.refresh()
-        usageStopped = UsageReadout.showsStopped(wanted: wantsUsage(), connection: usage.state)
+        usageStopped = UsageReadout.showsStopped(wanted: wantsUsage(), connection: usage.state,
+                                                 accountsAnswer: accountsAnswer())
     }
 
     /// The stopped card's button: Airlock's own entry back, with the other
@@ -289,7 +293,7 @@ final class AgentsWidgetModel {
 
     private static func readConnection(registry: AgentRegistry) -> AgentsConnection {
         AgentsConnection(registry.all.map {
-            AgentsConnection.Link(name: $0.kind.displayName, status: $0.installer.status(),
+            AgentsConnection.Link(name: $0.kind.displayName, status: $0.installer.connectionStatus(),
                                   settingsPath: $0.installer.configPath)
         })
     }
@@ -301,7 +305,7 @@ final class AgentsWidgetModel {
     /// the wrong thing to tell somebody whose problem is the opposite.
     private static func unwiredAgents(registry: AgentRegistry) -> [String] {
         registry.all.compactMap { integration in
-            guard integration.installer.status() == .notInstalled,
+            guard integration.installer.connectionStatus() == .notInstalled,
                   FileManager.default.fileExists(atPath: integration.installer.configPath)
             else { return nil }
             return integration.kind.displayName
@@ -316,7 +320,7 @@ final class AgentsWidgetModel {
     /// Touches the filesystem (each installer reads its agent's config), so it
     /// runs at launch and on an explicit refresh — never from a SwiftUI read.
     private static func hookStatuses(registry: AgentRegistry) -> [HookInstallStatus] {
-        registry.all.map { $0.installer.status() }
+        registry.all.map { $0.installer.connectionStatus() }
     }
 
     /// One line for the settings pane, naming the reason rather than leaving the

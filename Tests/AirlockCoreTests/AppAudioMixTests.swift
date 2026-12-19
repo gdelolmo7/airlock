@@ -168,9 +168,10 @@ final class AppAudioMixTests: XCTestCase {
     }
 
     func testNoGuessingWhenNothingMatches() {
-        // Safari's media lives in `com.apple.WebKit.WebContent`, which shares no
-        // prefix with `com.apple.Safari`. Returning nil loses the row; returning
-        // a guess would put Safari's slider on somebody else's audio.
+        // Safari's media lives in WebKit's helpers, which share no prefix
+        // with `com.apple.Safari`. The name must not find it: a guess would
+        // put Safari's slider on somebody else's audio. What macOS holds
+        // responsible finds it instead (`pickOwner`).
         XCTAssertNil(AppMix.owningBundleID(forHelper: "com.apple.WebKit.WebContent",
                                            among: ["com.apple.Safari", "com.google.Chrome"]))
     }
@@ -198,8 +199,10 @@ final class AppAudioMixTests: XCTestCase {
         let regular: Bool
     }
 
-    private func pick(own: Proc?, ancestors: [Proc] = [], named: [Proc] = []) -> Proc? {
-        AppMix.pickOwner(own: own, ancestors: ancestors, named: named, isRegular: \.regular)
+    private func pick(own: Proc?, ancestors: [Proc] = [], named: [Proc] = [],
+                      responsible: Proc? = nil) -> Proc? {
+        AppMix.pickOwner(own: own, ancestors: ancestors, named: named,
+                         responsible: { responsible }, isRegular: \.regular)
     }
 
     private let discord = Proc(id: "com.hnc.Discord", regular: true)
@@ -236,6 +239,68 @@ final class AppAudioMixTests: XCTestCase {
 
     func testNothingToPickIsNil() {
         XCTAssertNil(pick(own: nil))
+    }
+
+    // MARK: - The app macOS holds responsible (Safari)
+
+    private let safari = Proc(id: "com.apple.Safari", regular: true)
+    private let webKitGPU = Proc(id: "com.apple.WebKit.GPU", regular: false)
+
+    func testSafarisWebKitHelperBelongsToSafari() {
+        // The live case, measured: the helper playing a Safari tab is listed
+        // as a background app of its own, under launchd, named after nothing
+        // that runs. Only macOS knows it was started for Safari.
+        XCTAssertEqual(safari, pick(own: webKitGPU, named: [webKitGPU], responsible: safari))
+    }
+
+    func testAHelperThatIsNoAppAtAllBelongsToTheResponsibleApp() {
+        XCTAssertEqual(safari, pick(own: nil, responsible: safari))
+    }
+
+    func testWithoutAnAnswerFromMacOSTheHelperStaysNobodys() {
+        // The lookup missing, or macOS not saying: the old answer, which the
+        // callers turn away for not being a regular app. Never a guess.
+        XCTAssertEqual(webKitGPU, pick(own: webKitGPU, named: [webKitGPU], responsible: nil))
+        XCTAssertNil(pick(own: nil, responsible: nil))
+    }
+
+    func testAResponsibleProcessThatIsNotARegularAppIsNoOwner() {
+        // A simulator's or a background agent's helper stays as it was.
+        let agent = Proc(id: "com.example.agent", regular: false)
+        XCTAssertEqual(webKitGPU, pick(own: webKitGPU, responsible: agent))
+        XCTAssertNil(pick(own: nil, responsible: agent))
+    }
+
+    func testTheResponsibleAppIsAskedLastAndOnlyWhenNeeded() {
+        // Whatever resolved before resolves the same way, and macOS is not
+        // even asked.
+        let terminal = Proc(id: "com.googlecode.iterm2", regular: true)
+        var asked = 0
+        let ask: () -> Proc? = { asked += 1; return terminal }
+        XCTAssertEqual(discord, AppMix.pickOwner(own: discord, ancestors: [], named: [],
+                                                 responsible: ask, isRegular: \.regular))
+        XCTAssertEqual(discord, AppMix.pickOwner(own: renderer, ancestors: [discord], named: [],
+                                                 responsible: ask, isRegular: \.regular))
+        XCTAssertEqual(discord, AppMix.pickOwner(own: renderer, ancestors: [], named: [renderer, discord],
+                                                 responsible: ask, isRegular: \.regular))
+        XCTAssertEqual(0, asked)
+    }
+
+    func testMacOSIsNotAskedAboutTheSystemsOwnSoundProcesses() {
+        // A speech daemon started on an app's behalf must not become that
+        // app's sound, or that app's call.
+        XCTAssertFalse(AppMix.mayAskResponsible(forHelper: "com.apple.corespeechd"))
+        XCTAssertFalse(AppMix.mayAskResponsible(forHelper: "com.apple.CoreSpeech"))
+        XCTAssertFalse(AppMix.mayAskResponsible(forHelper: "com.apple.assistantd"))
+        XCTAssertFalse(AppMix.mayAskResponsible(forHelper: "com.apple.audio.SandboxHelper"))
+        XCTAssertFalse(AppMix.mayAskResponsible(forHelper: "com.apple.TelephonyUtilities"))
+    }
+
+    func testMacOSIsAskedAboutWebKitsHelpersAndUnnamedProcesses() {
+        XCTAssertTrue(AppMix.mayAskResponsible(forHelper: "com.apple.WebKit.GPU"))
+        XCTAssertTrue(AppMix.mayAskResponsible(forHelper: "com.apple.WebKit.WebContent"))
+        XCTAssertTrue(AppMix.mayAskResponsible(forHelper: nil))
+        XCTAssertTrue(AppMix.mayAskResponsible(forHelper: ""))
     }
 
     func testThePlayingAppIsNeverTheOneTheCapHides() {

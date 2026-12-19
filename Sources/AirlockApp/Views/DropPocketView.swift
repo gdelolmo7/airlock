@@ -28,11 +28,12 @@ struct NotchExpandedContent: View {
     }
 }
 
-/// The drop box: the places a drop near the top can go, side by side. The
-/// shelf, wide, and AirDrop; under them, for a kind of file the box knows,
-/// the formats it can become and, past a thin line, what can be done to it
-/// (`DropOffer`). Dashed while the file is near, the place under it lit
-/// once it is on the box, and once it is dropped, what the drop did.
+/// The drop box: the places a drop near the top can go, laid out like the
+/// Shelf tab (the owner's pick, 2026-12-17). The shelf across the top, with
+/// what is already on it; under it, for a kind of file the box knows, the
+/// formats it can become; and last AirDrop and what can be done to the file
+/// (`DropOffer`). The place under the file is lit, and the words beside the
+/// cloud say what letting go there does. Once it is dropped, what the drop did.
 ///
 /// No drop handler of its own. `NotchDropCatcher` rests over the box while it
 /// is up and takes the drop, and the controller routes it by where it landed,
@@ -40,23 +41,18 @@ struct NotchExpandedContent: View {
 struct DropPocketView: View {
     let phase: DropPocket.Phase
     @Environment(NotchUIState.self) private var uiState
+    @Environment(TrayModel.self) private var tray
     @Environment(NotchAppearanceModel.self) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(LicenseModel.self) private var license: LicenseModel?
 
     private var offer: DropOffer { uiState.pocketOffer }
+    private static let radius: CGFloat = 14
     private var layout: DropPocketLayout { DropPocketLayout(offer: offer) }
-    /// False on a plan that leaves out the chips tagged with one: they are
-    /// drawn with the tag, and a drop on one is kept on the shelf.
-    private var extras: Bool { uiState.pocketExtras }
     /// The place under the file. The shelf until the first move says
     /// otherwise: it is where a drop anywhere else on the box goes.
     private var lit: DropPocketTarget? {
         phase == .over ? (uiState.overPocketTarget ?? .shelf) : nil
-    }
-    private var litChip: DropChoice? {
-        if case .choice(let choice) = lit { return choice }
-        return nil
     }
     private var note: DropPocketNote? { phase == .landed ? uiState.pocketNote : nil }
 
@@ -98,28 +94,11 @@ struct DropPocketView: View {
     /// routed by those same rectangles, so a place drawn anywhere else would
     /// light up in one spot and take the drop in another.
     @ViewBuilder private var places: some View {
-        tile(.shelf, symbol: "tray.and.arrow.down.fill", label: String(localized: "Keep on the shelf"), wide: true)
+        shelf
             .frame(width: layout.shelf.width, height: layout.shelf.height)
             .offset(x: layout.shelf.minX, y: layout.shelf.minY)
-        tile(.airDrop, symbol: TrayRailDestination.airDrop.symbol,
-             label: TrayRailDestination.airDrop.label, wide: false)
-            .frame(width: layout.airDrop.width, height: layout.airDrop.height)
-            .offset(x: layout.airDrop.minX, y: layout.airDrop.minY)
-        if let caption = layout.caption {
-            // What a drop on the chip under the file makes, said before the
-            // drop rather than discovered after it.
-            Text(litChip.map(captionLine) ?? String(localized: "Or drop on one of these"))
-                .font(Theme.fixed(13, .medium))
-                .foregroundStyle(litChip == nil ? Theme.textTertiary : Theme.textPrimary)
-                .lineLimit(1)
-                .frame(width: caption.width, height: caption.height, alignment: .leading)
-                .offset(x: caption.minX, y: caption.minY)
-        }
         if let row = layout.formatRow, let inside = layout.formatChips {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Theme.rowFill)
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Theme.rowStroke, lineWidth: 1))
+            DropCard(lit: false, radius: Self.radius)
                 .frame(width: row.width, height: row.height)
                 .offset(x: row.minX, y: row.minY)
             PictureChipColumns(spacing: DropPocketLayout.stripSpacing) {
@@ -130,27 +109,64 @@ struct DropPocketView: View {
             .frame(width: inside.width, height: inside.height)
             .offset(x: inside.minX, y: inside.minY)
         }
-        if let line = layout.separator {
-            Rectangle()
-                .fill(Theme.rowStroke)
-                .frame(width: line.width, height: line.height)
-                .offset(x: line.minX, y: line.minY)
+        PictureChipColumns(spacing: DropPocketLayout.gap) {
+            ForEach(offer.boxes, id: \.self) { place($0) }
         }
-        if let row = layout.actionRow {
-            PictureChipColumns(spacing: DropPocketLayout.actionSpacing) {
-                ForEach(offer.actions, id: \.self) { choice in
-                    actionBox(choice)
-                }
+        .frame(width: layout.boxRow.width, height: layout.boxRow.height)
+        .offset(x: layout.boxRow.minX, y: layout.boxRow.minY)
+    }
+
+    /// The shelf: the cloud, what a drop does, and the last few files kept.
+    /// Fixed type, not the panel's scaled type, here and in the rows: the box
+    /// is a fixed size, and the larger text setting would push the words out.
+    private var shelf: some View {
+        HStack(spacing: 14) {
+            BloubView(expression: .attentive, motion: .breathing, tint: BloubTint.working.color)
+                .frame(width: 38, height: 38)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(promise)
+                    .font(Theme.fixed(15, .semibold))
+                    .foregroundStyle(lit == nil ? Theme.textSecondary : Theme.textPrimary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                Text(detail)
+                    .font(Theme.fixed(11.5, .medium))
+                    .foregroundStyle(Theme.textTertiary)
+                    .lineLimit(1)
             }
-            .frame(width: row.width, height: row.height)
-            .offset(x: row.minX, y: row.minY)
+            Spacer(minLength: 0)
+            PocketShelfPictures(items: tray.items)
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(DropCard(lit: lit == .shelf, radius: Self.radius))
+    }
+
+    /// What letting go right here does, said before the drop rather than
+    /// discovered after it.
+    private var promise: String {
+        (lit ?? .shelf).caption(count: offer.count)
+    }
+
+    /// The shelf takes the file; everywhere else leaves it alone.
+    private var detail: String {
+        switch lit {
+        case .choice, .airDrop:
+            return offer.count > 1 ? String(localized: "The originals stay where they are")
+                : String(localized: "The original stays where it is")
+        case .shelf, nil:
+            switch tray.items.count {
+            case 0: return String(localized: "Your shelf is empty")
+            case 1: return String(localized: "1 item on your shelf")
+            case let count: return String(localized: "\(count) items on your shelf")
+            }
         }
     }
 
     /// One format in the joined strip: no ground of its own, lit under the
     /// file.
     private func segment(_ choice: DropChoice) -> some View {
-        let on = litChip == choice
+        let on = lit == .choice(choice)
         return Text(choice.label(count: offer.count))
             .font(Theme.fixed(14, .semibold))
             .lineLimit(1)
@@ -163,38 +179,36 @@ struct DropPocketView: View {
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .strokeBorder(on ? Theme.running : .clear, lineWidth: 1.5))
             )
-            .overlay(alignment: .top) {
-                if locked(choice), let plan = choice.needs {
-                    PlanChipTag(plan: plan).offset(y: -9)
-                }
-            }
     }
 
-    /// One action: a box, its icon over its words.
-    private func actionBox(_ choice: DropChoice) -> some View {
-        let on = litChip == choice
-        return VStack(spacing: 5) {
-            Image(systemName: Self.symbol(choice))
-                .font(Theme.fixed(18, .semibold))
+    /// One box of the last row: its icon over its words, or beside them when
+    /// AirDrop has the row to itself.
+    private func place(_ target: DropPocketTarget) -> some View {
+        let on = lit == target
+        let alone = layout.airDropIsAlone
+        let arranged = alone ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 4))
+        let (symbol, label) = look(of: target)
+        return arranged {
+            Image(systemName: symbol)
+                .font(Theme.fixed(alone ? 14 : 17, .semibold))
                 .foregroundStyle(on ? Theme.running : Theme.textSecondary)
-            Text(choice.label(count: offer.count))
-                .font(Theme.fixed(12, .semibold))
-                .lineLimit(1)
+            Text(label)
+                .font(Theme.fixed(alone ? 13 : 11.5, .semibold))
+                .multilineTextAlignment(.center)
+                .lineLimit(alone ? 1 : 2)
                 .minimumScaleFactor(0.75)
                 .foregroundStyle(on ? Theme.textPrimary : Theme.textSecondary)
         }
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(on ? Theme.running.opacity(0.16) : Theme.rowFill)
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(on ? Theme.running : Theme.rowStroke, lineWidth: on ? 1.5 : 1))
-        )
-        .overlay(alignment: .top) {
-            if locked(choice), let plan = choice.needs {
-                PlanChipTag(plan: plan).offset(y: -7)
-            }
+        .background(DropCard(lit: on, radius: Self.radius))
+    }
+
+    private func look(of target: DropPocketTarget) -> (symbol: String, label: String) {
+        switch target {
+        case .shelf: ("tray", String(localized: "Shelf"))
+        case .airDrop: (TrayRailDestination.airDrop.symbol, TrayRailDestination.airDrop.label)
+        case .choice(let choice): (Self.symbol(choice), choice.label(count: offer.count))
         }
     }
 
@@ -213,40 +227,10 @@ struct DropPocketView: View {
         }
     }
 
-    private func locked(_ choice: DropChoice) -> Bool {
-        choice.needs != nil && !extras
-    }
-
-    private func captionLine(_ choice: DropChoice) -> String {
-        locked(choice) ? (choice.lockedCaption ?? choice.caption(count: offer.count))
-            : choice.caption(count: offer.count)
-    }
-
-    /// Fixed type, not the panel's scaled type: the box is a fixed size, and
-    /// the larger text setting would push the words out of it.
-    private func tile(_ target: DropPocketTarget, symbol: String, label: String, wide: Bool) -> some View {
-        let on = lit == target
-        let icon = Image(systemName: symbol)
-            .font(Theme.fixed(wide ? 28 : 26, .semibold))
-            .foregroundStyle(on ? Theme.running : Theme.textSecondary)
-        let words = Text(label)
-            .font(Theme.fixed(wide ? 17 : 15, .semibold))
-            .foregroundStyle(on ? Theme.textPrimary : Theme.textSecondary)
-            .lineLimit(1)
-        return ZStack {
-            outline(lit: on, tint: Theme.running)
-            if wide {
-                HStack(spacing: 12) { icon; words }
-            } else {
-                VStack(spacing: 6) { icon; words }
-            }
-        }
-    }
-
     private func landed(_ note: DropPocketNote) -> some View {
         let tint = PocketWork.tint(for: note)
         return ZStack {
-            outline(lit: true, tint: tint)
+            DropCard(lit: true, tint: tint, radius: Self.radius)
             HStack(spacing: 12) {
                 if note.work == .none {
                     Image(systemName: note.ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
@@ -257,41 +241,13 @@ struct DropPocketView: View {
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(2)
                         .minimumScaleFactor(0.8)
-                        .frame(maxWidth: note.seePlan == nil ? nil : .infinity, alignment: .leading)
                 } else {
                     PocketWork(note: note)
-                }
-                if let plan = note.seePlan {
-                    Button {
-                        license?.showPlans(from: "drop_box")
-                    } label: {
-                        Text("See \(plan.label)")
-                            .font(Theme.fixed(14, .semibold))
-                            .foregroundStyle(PlanTag.plusText)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(Capsule().fill(PlanTag.plusText.opacity(0.16)))
-                            .overlay(Capsule().strokeBorder(PlanTag.plusText.opacity(0.5), lineWidth: 1))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .fixedSize()
                 }
             }
             .padding(.horizontal, 16)
         }
         .animation(Motion.swap.animation(reduceMotion: reduceMotion), value: note.work)
-    }
-
-    /// Dashed while the file is only near, solid and filled under it.
-    private func outline(lit: Bool, tint: Color) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(lit ? tint.opacity(0.14) : .clear)
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(lit ? tint : Theme.textSecondary,
-                              style: StrokeStyle(lineWidth: 1.5, dash: lit ? [] : [6, 5]))
-        }
     }
 
     /// One whole sentence for each mix of rows, so a translation can order
@@ -312,6 +268,46 @@ struct DropPocketView: View {
         case (false, false):
             return String(localized: "Drop box: keep it on the shelf, AirDrop it, get a copy as \(asFormats), or choose \(asActions)")
         }
+    }
+}
+
+/// The first few files on the shelf, small, and how many more there are. They
+/// are there to be recognised, not used: nothing in the box takes a click.
+private struct PocketShelfPictures: View {
+    let items: [TrayItem]
+    static let most = 3
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(items.prefix(Self.most)) { PocketShelfPicture(item: $0) }
+            if items.count > Self.most {
+                Text(verbatim: "+\(items.count - Self.most)")
+                    .font(Theme.fixed(11.5, .semibold))
+                    .foregroundStyle(Theme.textTertiary)
+                    .fixedSize()
+            }
+        }
+    }
+}
+
+private struct PocketShelfPicture: View {
+    let item: TrayItem
+    @State private var picture: TrayPicture?
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .fill(Color.white.opacity(0.07))
+            .frame(width: 44, height: 36)
+            .overlay {
+                if let picture {
+                    Image(nsImage: picture.image)
+                        .resizable()
+                        .aspectRatio(contentMode: picture.isIcon ? .fit : .fill)
+                        .padding(picture.isIcon ? 6 : 0)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .task(id: item.id) { picture = await TrayPicture.load(item) }
     }
 }
 

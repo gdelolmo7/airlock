@@ -22,6 +22,18 @@ final class UpgradeReminderModelTests: XCTestCase {
         super.tearDown()
     }
 
+    /// A call's notes stopped at Free's limit a month before `now`, so the
+    /// month's recap is due at `now`: the one card an event still raises.
+    private func stoppedLastMonth(_ reminders: UpgradeReminderModel, before now: Date) {
+        reminders.notesStopped(now: Calendar.current.date(byAdding: .month, value: -1, to: now)!)
+    }
+
+    private var recap: UpgradeReminder {
+        let start = Calendar.current.dateInterval(
+            of: .month, for: Calendar.current.date(byAdding: .month, value: -1, to: t0)!)!.start
+        return .monthlyRecap(FreeMonth(month: start, callsStopped: 1))
+    }
+
     private func model(onFree: Bool = true) -> UpgradeReminderModel {
         let model = UpgradeReminderModel(defaults: defaults)
         model.onFree = { onFree }
@@ -30,18 +42,18 @@ final class UpgradeReminderModelTests: XCTestCase {
 
     func testACardWhenThePanelOpensGoneWhenItClosesAndOneADay() {
         let reminders = model()
-        reminders.copiesLetGo(1, now: t0)
+        stoppedLastMonth(reminders, before: t0)
         XCTAssertNil(reminders.card, "nothing until the panel opens")
 
         reminders.islandOpened(now: t0.addingTimeInterval(60))
-        XCTAssertEqual(reminders.card, .clipboardFull)
+        XCTAssertEqual(reminders.card, recap)
         reminders.cardAppeared(now: t0.addingTimeInterval(60))
         reminders.islandClosed()
         XCTAssertNil(reminders.card)
         reminders.islandOpened(now: t0.addingTimeInterval(90))
         reminders.notNow(now: t0.addingTimeInterval(100))
 
-        reminders.agentAskedInTerminal(asking: "website", answering: "storefront", now: t0.addingTimeInterval(120))
+        reminders.uses = { [.callNotes] }
         reminders.islandOpened(now: t0.addingTimeInterval(180))
         XCTAssertNil(reminders.card, "one a day, across every kind")
     }
@@ -52,19 +64,19 @@ final class UpgradeReminderModelTests: XCTestCase {
     /// across a relaunch and on later days, until "Not now".
     func testTheCardStaysUntilNotNow() {
         let reminders = model()
-        reminders.copiesLetGo(1, now: t0)
+        stoppedLastMonth(reminders, before: t0)
         reminders.islandOpened(now: t0.addingTimeInterval(60))
         reminders.cardAppeared(now: t0.addingTimeInterval(60))
         reminders.islandClosed()
 
         reminders.islandOpened(now: t0.addingTimeInterval(120))
-        XCTAssertEqual(reminders.card, .clipboardFull, "back at the next open")
+        XCTAssertEqual(reminders.card, recap, "back at the next open")
         reminders.cardAppeared(now: t0.addingTimeInterval(120))
         reminders.islandClosed()
 
         let relaunched = model()
         relaunched.islandOpened(now: t0.addingTimeInterval(3 * 86_400))
-        XCTAssertEqual(relaunched.card, .clipboardFull, "and after a relaunch, days later")
+        XCTAssertEqual(relaunched.card, recap, "and after a relaunch, days later")
         relaunched.cardAppeared(now: t0.addingTimeInterval(3 * 86_400))
         relaunched.notNow(now: t0.addingTimeInterval(3 * 86_400 + 10))
         relaunched.islandClosed()
@@ -75,10 +87,10 @@ final class UpgradeReminderModelTests: XCTestCase {
 
     func testSeePlusAnswersIt() {
         let reminders = model()
-        reminders.copiesLetGo(1, now: t0)
+        stoppedLastMonth(reminders, before: t0)
         reminders.islandOpened(now: t0.addingTimeInterval(60))
         reminders.cardAppeared(now: t0.addingTimeInterval(60))
-        reminders.seePlus()
+        reminders.seePro()
         reminders.islandClosed()
 
         reminders.islandOpened(now: t0.addingTimeInterval(120))
@@ -95,7 +107,7 @@ final class UpgradeReminderModelTests: XCTestCase {
         var callOn = false, taken = false
         reminders.callOn = { callOn }
         reminders.panelTaken = { taken }
-        reminders.copiesLetGo(1, now: t0)
+        stoppedLastMonth(reminders, before: t0)
         reminders.islandOpened(now: t0.addingTimeInterval(60))
         reminders.cardAppeared(now: t0.addingTimeInterval(60))
         reminders.islandClosed()
@@ -110,7 +122,7 @@ final class UpgradeReminderModelTests: XCTestCase {
         reminders.islandClosed()
         taken = false
         reminders.islandOpened(now: t0.addingTimeInterval(240))
-        XCTAssertEqual(reminders.card, .clipboardFull)
+        XCTAssertEqual(reminders.card, recap)
     }
 
     /// The usage counts hear of a card once, not at every open it is back at.
@@ -118,13 +130,13 @@ final class UpgradeReminderModelTests: XCTestCase {
         let reminders = model()
         var shown: [UpgradeReminder.Kind] = []
         reminders.onShown = { shown.append($0) }
-        reminders.copiesLetGo(1, now: t0)
+        stoppedLastMonth(reminders, before: t0)
         for minute in 1...3 {
             reminders.islandOpened(now: t0.addingTimeInterval(Double(minute) * 60))
             reminders.cardAppeared(now: t0.addingTimeInterval(Double(minute) * 60))
             reminders.islandClosed()
         }
-        XCTAssertEqual(shown, [.clipboard])
+        XCTAssertEqual(shown, [.recap])
     }
 
     /// Moving to Plus or Pro drops it, so it is not waiting on a later
@@ -133,7 +145,7 @@ final class UpgradeReminderModelTests: XCTestCase {
         var onFree = true
         let reminders = UpgradeReminderModel(defaults: defaults)
         reminders.onFree = { onFree }
-        reminders.copiesLetGo(1, now: t0)
+        stoppedLastMonth(reminders, before: t0)
         reminders.islandOpened(now: t0.addingTimeInterval(60))
         reminders.cardAppeared(now: t0.addingTimeInterval(60))
         reminders.islandClosed()
@@ -148,17 +160,17 @@ final class UpgradeReminderModelTests: XCTestCase {
     }
 
     func testWhatHappenedIsKeptForTheNextLaunch() {
-        model().copiesLetGo(3, now: t0)
+        stoppedLastMonth(model(), before: t0)
         let relaunched = model()
         relaunched.islandOpened(now: t0.addingTimeInterval(60))
-        XCTAssertEqual(relaunched.card, .clipboardFull)
+        XCTAssertEqual(relaunched.card, recap)
     }
 
     func testAnotherCardUpIsTheDaysOne() {
         let reminders = model()
         var otherUp = true
         reminders.otherCardUp = { otherUp }
-        reminders.copiesLetGo(1, now: t0)
+        stoppedLastMonth(reminders, before: t0)
 
         reminders.islandOpened(now: t0.addingTimeInterval(60))
         XCTAssertNil(reminders.card)
@@ -169,15 +181,14 @@ final class UpgradeReminderModelTests: XCTestCase {
 
     func testNotNowQuietsThatKindAcrossLaunches() {
         let reminders = model()
-        reminders.agentAskedInTerminal(asking: "website", answering: "storefront", now: t0)
+        stoppedLastMonth(reminders, before: t0)
         reminders.islandOpened(now: t0.addingTimeInterval(60))
-        XCTAssertEqual(reminders.card?.kind, .agents)
+        XCTAssertEqual(reminders.card?.kind, .recap)
         reminders.notNow(now: t0.addingTimeInterval(90))
         XCTAssertNil(reminders.card)
 
         let week = t0.addingTimeInterval(8 * 86_400)
         let relaunched = model()
-        relaunched.agentAskedInTerminal(asking: "website", answering: "storefront", now: week)
         relaunched.islandOpened(now: week.addingTimeInterval(60))
         XCTAssertNil(relaunched.card, "quiet for \(UpgradeReminders.notNowDays) days")
     }
@@ -187,7 +198,7 @@ final class UpgradeReminderModelTests: XCTestCase {
         var callOn = true, asking = false
         reminders.callOn = { callOn }
         reminders.agentAsking = { asking }
-        reminders.copiesLetGo(1, now: t0)
+        stoppedLastMonth(reminders, before: t0)
 
         reminders.islandOpened(now: t0.addingTimeInterval(60))
         XCTAssertNil(reminders.card)
@@ -196,12 +207,12 @@ final class UpgradeReminderModelTests: XCTestCase {
         XCTAssertNil(reminders.card)
         asking = false
         reminders.islandOpened(now: t0.addingTimeInterval(180))
-        XCTAssertEqual(reminders.card, .clipboardFull, "a skipped open is not the day's one")
+        XCTAssertEqual(reminders.card, recap, "a skipped open is not the day's one")
     }
 
     func testNothingOnAPaidPlan() {
         let reminders = model(onFree: false)
-        reminders.copiesLetGo(5, now: t0)
+        stoppedLastMonth(reminders, before: t0)
         reminders.islandOpened(now: t0.addingTimeInterval(60))
         XCTAssertNil(reminders.card)
     }
@@ -209,10 +220,10 @@ final class UpgradeReminderModelTests: XCTestCase {
     func testSeePlusOpensPlansAndTakesTheCardAway() {
         let reminders = model()
         var opened = 0
-        reminders.onSeePlus = { opened += 1 }
-        reminders.copiesLetGo(1, now: t0)
+        reminders.onSeePro = { opened += 1 }
+        stoppedLastMonth(reminders, before: t0)
         reminders.islandOpened(now: t0.addingTimeInterval(60))
-        reminders.seePlus()
+        reminders.seePro()
         XCTAssertNil(reminders.card)
         XCTAssertEqual(opened, 1)
     }
@@ -221,18 +232,18 @@ final class UpgradeReminderModelTests: XCTestCase {
         let moments = Moments()
         let reminders = model()
         reminders.listenToTheIsland(moments)
-        reminders.copiesLetGo(1)
+        stoppedLastMonth(reminders, before: Date())
 
         moments.announce(.islandOpened, now: Date())
-        XCTAssertEqual(reminders.card, .clipboardFull)
+        XCTAssertEqual(reminders.card?.kind, .recap)
         moments.announce(.islandClosed, now: Date())
         XCTAssertNil(reminders.card)
     }
 
     func testThePreviewKeepsNothingAndIgnoresThePanel() {
-        let reminders = UpgradeReminderModel(previewing: .clipboardFull)
+        let reminders = UpgradeReminderModel(previewing: recap)
         reminders.islandClosed()
-        XCTAssertEqual(reminders.card, .clipboardFull)
+        XCTAssertEqual(reminders.card, recap)
     }
 
     // MARK: - Only what is seen counts
@@ -243,14 +254,14 @@ final class UpgradeReminderModelTests: XCTestCase {
         let reminders = model()
         var taken = true
         reminders.panelTaken = { taken }
-        reminders.copiesLetGo(1, now: t0)
+        stoppedLastMonth(reminders, before: t0)
 
         reminders.islandOpened(now: t0.addingTimeInterval(60))
         XCTAssertNil(reminders.card)
         reminders.islandClosed()
         taken = false
         reminders.islandOpened(now: t0.addingTimeInterval(120))
-        XCTAssertEqual(reminders.card, .clipboardFull, "the filled open was not the day's one")
+        XCTAssertEqual(reminders.card, recap, "the filled open was not the day's one")
     }
 
     /// Dictation or a spoken answer opens the panel with the widgets hidden:
@@ -259,13 +270,13 @@ final class UpgradeReminderModelTests: XCTestCase {
         let reminders = model()
         var shown: [UpgradeReminder.Kind] = []
         reminders.onShown = { shown.append($0) }
-        reminders.copiesLetGo(1, now: t0)
+        stoppedLastMonth(reminders, before: t0)
 
         reminders.islandOpened(now: t0.addingTimeInterval(60))
         reminders.islandClosed()
         XCTAssertEqual(shown, [])
         reminders.islandOpened(now: t0.addingTimeInterval(120))
-        XCTAssertEqual(reminders.card, .clipboardFull)
+        XCTAssertEqual(reminders.card, recap)
     }
 
     /// The card's view can appear more than once in one open (a tab switch
@@ -274,16 +285,16 @@ final class UpgradeReminderModelTests: XCTestCase {
         let reminders = model()
         var shown: [UpgradeReminder.Kind] = []
         reminders.onShown = { shown.append($0) }
-        reminders.copiesLetGo(1, now: t0)
+        stoppedLastMonth(reminders, before: t0)
 
         reminders.islandOpened(now: t0.addingTimeInterval(60))
         reminders.cardAppeared(now: t0.addingTimeInterval(60))
         reminders.cardAppeared(now: t0.addingTimeInterval(70))
-        XCTAssertEqual(shown, [.clipboard])
+        XCTAssertEqual(shown, [.recap])
     }
 
     func testThePreviewsCardCountsNothing() {
-        let reminders = UpgradeReminderModel(previewing: .clipboardFull)
+        let reminders = UpgradeReminderModel(previewing: recap)
         var counted = 0
         reminders.onShown = { _ in counted += 1 }
         reminders.cardAppeared()
@@ -317,30 +328,29 @@ final class UpgradeReminderModelTests: XCTestCase {
         reminders.islandClosed()
 
         let relaunched = model()
-        relaunched.uses = { [.callNotes, .agents] }
+        relaunched.uses = { [.callNotes] }
         relaunched.islandOpened(now: t0.addingTimeInterval(6 * 86_400))
         XCTAssertNil(relaunched.card, "not yet a week")
         relaunched.islandOpened(now: t0.addingTimeInterval(7 * 86_400 + 3_600))
-        XCTAssertEqual(relaunched.card, .firstWeek(uses: [.callNotes, .agents]))
+        XCTAssertEqual(relaunched.card, .firstWeek(uses: [.callNotes]))
     }
 
     /// Opening on Plus or Pro starts no week: the card is for Free.
     func testOpeningOnAPaidPlanStartsNoWeek() {
         let paid = model(onFree: false)
-        paid.uses = { [.agents] }
+        paid.uses = { [.callNotes] }
         paid.islandOpened(now: t0)
 
         let free = model()
-        free.uses = { [.agents] }
+        free.uses = { [.callNotes] }
         free.islandOpened(now: t0.addingTimeInterval(7 * 86_400))
         XCTAssertNil(free.card, "the week starts at this first open on Free")
     }
 
     /// Nothing went wrong in a week without a limit: no sweat on the cloud.
     func testOnlyALimitWorriesTheCloud() {
-        XCTAssertEqual(UpgradeReminderCard.face(for: .firstWeek(uses: [.clipboard])), .neutral)
-        XCTAssertEqual(UpgradeReminderCard.face(for: .clipboardFull), .stressed)
-        XCTAssertEqual(UpgradeReminderCard.face(for: .agentInTerminal(asking: "website", answering: nil)), .stressed)
+        XCTAssertEqual(UpgradeReminderCard.face(for: .firstWeek(uses: [.callNotes])), .neutral)
+        XCTAssertEqual(UpgradeReminderCard.face(for: recap), .stressed)
     }
 
     // MARK: - Usage counts
@@ -351,20 +361,20 @@ final class UpgradeReminderModelTests: XCTestCase {
         var notNow: [UpgradeReminder.Kind] = []
         reminders.onShown = { shown.append($0) }
         reminders.onNotNow = { notNow.append($0) }
-        reminders.copiesLetGo(1, now: t0)
+        stoppedLastMonth(reminders, before: t0)
 
         reminders.islandOpened(now: t0.addingTimeInterval(60))
         reminders.cardAppeared(now: t0.addingTimeInterval(60))
         reminders.notNow(now: t0.addingTimeInterval(90))
-        XCTAssertEqual(shown, [.clipboard])
-        XCTAssertEqual(notNow, [.clipboard])
+        XCTAssertEqual(shown, [.recap])
+        XCTAssertEqual(notNow, [.recap])
 
         reminders.islandOpened(now: t0.addingTimeInterval(120))
-        XCTAssertEqual(shown, [.clipboard], "nothing shown, nothing counted")
+        XCTAssertEqual(shown, [.recap], "nothing shown, nothing counted")
     }
 
     func testThePreviewCountsNothing() {
-        let reminders = UpgradeReminderModel(previewing: .clipboardFull)
+        let reminders = UpgradeReminderModel(previewing: recap)
         var counted = 0
         reminders.onNotNow = { _ in counted += 1 }
         reminders.notNow()

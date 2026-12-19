@@ -25,21 +25,11 @@ struct ClipboardPane: View {
         AddOnPage(.clipboard, subtitle: String(localized: "Everything you copy, kept on this Mac."),
                   learnMore: SettingsPane.clipboard.learnMore, moreOptions: $moreOptions) {
 
-            // What shows on this plan. The choice itself is kept as it was
-            // made, and comes back on a plan that shows it; a plan's limit
-            // is asked of the plan, never written into the setting. A count
-            // the plan doesn't show is there to pick, tagged, and picking it
-            // opens Plans rather than changing anything: nothing is greyed out.
             LookRow("Keep") {
-                LookMenu("\(clipboard.shownCapacity) items") {
-                    Picker("Keep", selection: Binding(get: { clipboard.shownCapacity },
-                                                      set: { pick($0) })) {
+                LookMenu("\(clipboard.capacity) items") {
+                    Picker("Keep", selection: Bindable(clipboard).capacity) {
                         ForEach([50, 100, 200, 500, 1000], id: \.self) { count in
-                            if let limit = clipboard.planShows, count > limit {
-                                Text("\(count) items · Plus").tag(count)
-                            } else {
-                                Text("\(count) items").tag(count)
-                            }
+                            Text("\(count) items").tag(count)
                         }
                     }
                     .pickerStyle(.inline)
@@ -48,6 +38,9 @@ struct ClipboardPane: View {
             }
             .settingsAnchor(.clipboardHistory)
             .disabled(!clipboard.isEnabled)
+            // The other limit on what is kept, which the count above does not
+            // show: pictures have a room of their own.
+            LookNote(ClipboardNotice.picturesRule)
 
             // The buttons sit on the row with the number they act on. A count
             // in one row and two Clear buttons in the next asks you to hold
@@ -174,16 +167,6 @@ struct ClipboardPane: View {
     private func revealStorage() {
         let path = (clipboard.storageDirectory as NSString).expandingTildeInPath
         NSWorkspace.shared.open(URL(fileURLWithPath: path, isDirectory: true))
-    }
-
-    /// A count this plan shows is the setting; a bigger one is a question
-    /// about Plus, answered on the Plans page.
-    private func pick(_ count: Int) {
-        if let limit = clipboard.planShows, count > limit {
-            settings?.reveal(.plans)
-        } else {
-            clipboard.capacity = count
-        }
     }
 
     private var storedSummary: String {

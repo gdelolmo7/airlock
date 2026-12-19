@@ -24,11 +24,14 @@ import Foundation
 ///   on a guess while people are still talking: a headset switch makes the
 ///   call app drop the microphone for a moment, and losing the rest of the
 ///   meeting to that is the worst mistake notes can make.
-/// - **A call shorter than `shortestKept` leaves nothing behind** when it
-///   ends on its own: no notes, no transcript, no "Writing notes…". A voice
-///   message in a chat app holds the microphone and plays sound just as a
-///   call does, and the detector cannot tell them apart. Notes stopped by
-///   hand are written however short: somebody asked for them.
+/// - **A call shorter than `shortestKept` is not kept** when it ends on its
+///   own: no notes, no transcript, no "Writing notes…". A voice message in
+///   a chat app holds the microphone and plays sound just as a call does,
+///   and the detector cannot tell them apart. **It is never dropped
+///   silently**: `shortCall` says so in the notch for as long as what was
+///   saved is still there, with "Keep it" (a tester's call with her father
+///   went without a word, and read as a fault). Notes stopped by hand are
+///   written however short: somebody asked for them.
 /// - **A meeting in the room is taken by hand** ("Take notes", with no call
 ///   on): the Mac's own microphone, until "Stop", the Mac sleeping, or
 ///   `silenceLimit` of nothing heard. No call comes and goes under it, so
@@ -45,7 +48,13 @@ import Foundation
 ///   untouched, and what was heard is written. Stopping and starting again
 ///   carries on the same count (`NotesListening`), so no restart, dropped
 ///   call or "Take notes" in the room buys more; a call whose notes are used
-///   up is not offered notes at all.
+///   up is not offered notes at all, **and says so** (`notesOff`): the pill
+///   and the panel carry the reason for as long as that call is on.
+/// - **Notes that end while the call goes on say why**, and stay said for
+///   the rest of the call (`notesOff`): the plan's limit, nobody speaking
+///   for `silenceLimit`, or the call app having let go of the microphone
+///   for `talkingLimit`. The last two can be started again in one press
+///   (`Event.takeNotesAgain`).
 ///
 /// **No clock in here, and none that pauses.** Every time arrives as a date
 /// from the model, and the waits are compared on its ticks. A date keeps
@@ -99,7 +108,17 @@ public struct MeetingNotesFlow: Equatable, Sendable {
         case saved(folder: String)
         case failed(String)
         /// The ready or failed line was closed, or has been up long enough.
+        /// Also takes down the word about a short call (`shortCall`).
         case dismiss
+        /// "Keep it" on the word about a short call.
+        case keepShortCall
+        /// "Start again" on notes that stopped while the call goes on
+        /// (`notesOff`).
+        case takeNotesAgain(at: Date)
+        /// The rest of the call could not be sealed after `Effect.lockNotes`:
+        /// nothing past the limit can be kept, so the notes stop there, and
+        /// nothing goes on saying the rest is kept.
+        case lockFailed(at: Date)
         /// An app quit. Only the call's own app counts.
         case appQuit(bundleID: String, at: Date)
         /// The Mac is about to sleep.
@@ -146,6 +165,9 @@ public struct MeetingNotesFlow: Equatable, Sendable {
         /// passed, not at once, so a call that comes straight back carries on
         /// into it like any other.
         case dropNotes
+        /// "Keep it" on a call that was just dropped for being short: keep
+        /// what was saved after all, and write it up like any other call.
+        case keepNotes
         /// Remember "Always".
         case rememberAlways
         /// Stop writing down what is heard, and start again. The listening
@@ -201,6 +223,14 @@ public struct MeetingNotesFlow: Equatable, Sendable {
 
     public private(set) var phase: Phase = .idle {
         didSet {
+            // The word about a short call is for when nothing else is going
+            // on: a new ask, new notes or a keep all take its place.
+            if phase != .idle { shortCall = nil }
+            // Notes on offer or being taken again: nothing is off any more.
+            switch phase {
+            case .recording, .offering, .startingSoon: notesOff = nil
+            default: break
+            }
             switch phase {
             case .recording:
                 endedBySleep = false
@@ -221,6 +251,71 @@ public struct MeetingNotesFlow: Equatable, Sendable {
             firstStarted = nil
         }
     }
+    /// A call that just ended on its own before `shortestKept` and was not
+    /// kept. Set only while idle, and for as long as what was saved can
+    /// still be kept (`sameMeetingWindow`): the model takes it down with
+    /// `.dismiss` then, since no time passes in here without a tick.
+    public private(set) var shortCall: ShortCall?
+
+    public struct ShortCall: Equatable, Sendable {
+        public var call: OngoingCall
+        public var endedAt: Date
+
+        public init(call: OngoingCall, endedAt: Date) {
+            self.call = call
+            self.endedAt = endedAt
+        }
+
+        /// Until when "Keep it" can still keep it.
+        public var keepableUntil: Date { endedAt.addingTimeInterval(MeetingNotesFlow.sameMeetingWindow) }
+    }
+
+    /// Notes aren't being taken of a call that is still on, and why: said on
+    /// the call pill and in the panel until that call ends, or notes start
+    /// or are offered again. Never nil-ed by the notes being written or
+    /// closed, since the call goes on without them.
+    public private(set) var notesOff: NotesOff?
+
+    public struct NotesOff: Equatable, Sendable {
+        public enum Reason: Equatable, Sendable {
+            /// The call follows on from one that used the plan's listening
+            /// time (`NotesListening.carriesOnFor`): nothing was started.
+            case usedUp
+            /// The plan's limit stopped the notes, with nothing to seal the
+            /// rest with.
+            case limit
+            /// The plan's limit was reached and sealing the rest failed
+            /// (`Event.lockFailed`): the notes stopped, the rest not kept.
+            case sealFailed
+            /// Nobody said anything for `silenceLimit`.
+            case silence
+            /// The call app let go of the microphone and the other side went
+            /// on for `talkingLimit`.
+            case appLetGo
+
+            /// Whether "Start again" can start them: not when the plan's
+            /// listening time is what ran out.
+            public var canStartAgain: Bool { self == .silence || self == .appLetGo }
+        }
+
+        public var call: OngoingCall
+        public var reason: Reason
+        /// When it began to be true, for the pill's word.
+        public var since: Date
+
+        public init(call: OngoingCall, reason: Reason, since: Date) {
+            self.call = call
+            self.reason = reason
+            self.since = since
+        }
+
+        /// Whether the call detector still has the call, so that its end
+        /// takes this down. Notes by hand have no call, and a call app that
+        /// let go of the microphone is over as far as the detector knows:
+        /// those are closed by hand instead (`Event.dismiss`).
+        public var lastsUntilTheCallEnds: Bool { !call.isByHand && reason != .appLetGo }
+    }
+
     /// The notes being written, or ready, were stopped by the Mac going to
     /// sleep rather than by anyone: the lid closed on a meeting in the
     /// room, say. The ready line says so, or the notes would seem to have
@@ -286,9 +381,15 @@ public struct MeetingNotesFlow: Equatable, Sendable {
     /// it until an event arrives. `pausedSince` counts only while recording,
     /// the one phase that can be paused.
     public init(previewing phase: Phase, pausedSince: Date? = nil, endedBySleep: Bool = false,
-                listening: NotesListening? = nil, stoppedAtLimit: Bool = false, locked: Bool = false) {
+                listening: NotesListening? = nil, stoppedAtLimit: Bool = false, locked: Bool = false,
+                shortCall: ShortCall? = nil, notesOff: NotesOff? = nil) {
         keepsFrom = Self.shortestKept
         self.phase = phase
+        if phase == .idle { self.shortCall = shortCall }
+        switch phase {
+        case .idle, .writing, .ready, .failed: self.notesOff = notesOff
+        default: break
+        }
         if case let .recording(_, since) = phase {
             self.pausedSince = pausedSince
             firstStarted = since
@@ -380,6 +481,9 @@ public struct MeetingNotesFlow: Equatable, Sendable {
         switch event {
         case let .callStarted(call, at):
             guard enabled else { return [] }
+            // Another app's call: whatever was said about the last one's
+            // notes is no longer about the call that is on.
+            if let off = notesOff, off.call.bundleID != call.bundleID { notesOff = nil }
             var finished: [Effect] = []
             if case let .recording(current, _) = phase {
                 // A call joined from the room is heard by the same
@@ -410,12 +514,14 @@ public struct MeetingNotesFlow: Equatable, Sendable {
                 firstStarted = last.firstStarted ?? at
                 return finished + [.startNotes(call, continuing: true)]
             }
-            // Its notes are used up: no offer, and nothing starts.
+            // Its notes are used up: no offer, and nothing starts. Said for
+            // as long as the call is on, never left to be wondered at.
             if isSpent(for: call, reading) {
                 switch phase {
                 case .offering, .startingSoon: phase = .idle
                 default: break
                 }
+                sayUsedUp(call, at: at)
                 return finished
             }
             if let last = lastNotes, last.bundleID == call.bundleID,
@@ -441,6 +547,9 @@ public struct MeetingNotesFlow: Equatable, Sendable {
             // The count's call is over. Notes on it wait for the looks to
             // confirm the end first (`finishAutomatically`).
             if let reading, !isRecordingACall { listening?.callIsOver(at: reading.running) }
+            // The call is over: nothing is left to say about its notes
+            // being off.
+            if notesOff?.lastsUntilTheCallEnds == true { notesOff = nil }
             switch phase {
             case .offering, .startingSoon:
                 phase = .idle
@@ -466,6 +575,7 @@ public struct MeetingNotesFlow: Equatable, Sendable {
             case let .offering(call), let .startingSoon(call, _):
                 guard mayListen(to: call, reading) else {
                     phase = .idle
+                    sayUsedUp(call, at: at)
                     return always
                 }
                 phase = .recording(call, since: at)
@@ -536,11 +646,39 @@ public struct MeetingNotesFlow: Equatable, Sendable {
         case .dismiss:
             switch phase {
             case .ready, .failed: phase = .idle
+            case .idle: shortCall = nil
             default: break
             }
+            // With no call for the detector to end, closing it is what
+            // takes the reason down.
+            if notesOff?.lastsUntilTheCallEnds == false { notesOff = nil }
             return []
 
+        case let .takeNotesAgain(at):
+            return takeNotesAgain(at: at, enabled: enabled, autoStart: autoStart, reading, locks: locks)
+
+        case let .lockFailed(at):
+            guard case let .recording(call, _) = phase, locked else { return [] }
+            // As at the limit with nothing to seal with, and said as what
+            // it is: the person was told the rest would be kept.
+            ending = nil
+            lastNotes = nil
+            phase = .writing(call)
+            locked = false
+            stoppedAtLimit = true
+            notesOff = NotesOff(call: call, reason: .sealFailed, since: at)
+            return [.finishNotes]
+
+        case .keepShortCall:
+            guard case .idle = phase, let short = shortCall else { return [] }
+            // Kept by hand, like a stop by hand: if the call comes back it
+            // is asked about again, not carried on into notes being written.
+            lastNotes = nil
+            phase = .writing(short.call)
+            return [.keepNotes]
+
         case let .appQuit(bundleID, at):
+            if notesOff?.call.bundleID == bundleID { notesOff = nil }
             if case let .startingSoon(call, _) = phase, call.bundleID == bundleID {
                 phase = .idle
                 return []
@@ -602,7 +740,13 @@ public struct MeetingNotesFlow: Equatable, Sendable {
             } ?? false
             let talkingMayHold = now.timeIntervalSince(letGo) < Self.talkingLimit
             if now >= stopAt, !(theyAreTalking && talkingMayHold) {
-                return finishAutomatically(call, endedAt: letGo, reading)
+                let effects = finishAutomatically(call, endedAt: letGo, reading)
+                // The other side is still talking: the call goes on, and
+                // the notes ending is news, with its reason.
+                if theyAreTalking, case .writing = phase {
+                    notesOff = NotesOff(call: call, reason: .appLetGo, since: now)
+                }
+                return effects
             }
         }
 
@@ -621,6 +765,7 @@ public struct MeetingNotesFlow: Equatable, Sendable {
             lastNotes = nil
             phase = .writing(call)
             stoppedAtLimit = true
+            notesOff = NotesOff(call: call, reason: .limit, since: now)
             return [.finishNotes]
         }
 
@@ -628,9 +773,57 @@ public struct MeetingNotesFlow: Equatable, Sendable {
         guard pausedSince == nil else { return [] }
         let lastHeard = max(since, resumedAt ?? since, tick.lastSpeech ?? since)
         if now.timeIntervalSince(lastHeard) >= Self.silenceLimit {
-            return finishAutomatically(call, endedAt: now, reading)
+            let effects = finishAutomatically(call, endedAt: now, reading)
+            // The call app may well still hold the microphone: said, so the
+            // rest of the call is not taken to be in the notes.
+            if case .writing = phase { notesOff = NotesOff(call: call, reason: .silence, since: now) }
+            return effects
         }
         return []
+    }
+
+    /// Notes on `call` would carry on a count that is used up: said, from
+    /// the first time it was true of this call.
+    private mutating func sayUsedUp(_ call: OngoingCall, at: Date) {
+        if let off = notesOff, !off.reason.canStartAgain, off.call.bundleID == call.bundleID {
+            // Asked for again: the pill says its word again. Notes the
+            // limit stopped on this very call keep saying that.
+            notesOff?.since = at
+            return
+        }
+        notesOff = NotesOff(call: call, reason: .usedUp, since: at)
+    }
+
+    /// "Start again" on notes that stopped while the call goes on: the same
+    /// notes carried on when they stopped within `sameMeetingWindow`, new
+    /// ones otherwise, in one press either way. Where the call app let go
+    /// of the microphone the detector has no call to follow, so the notes
+    /// are taken by hand of that app, until "Stop" (`Event.takeNotesOfApp`).
+    private mutating func takeNotesAgain(at: Date, enabled: Bool, autoStart: Bool, _ reading: Reading?,
+                                         locks: Bool) -> [Effect] {
+        guard enabled, let off = notesOff, off.reason.canStartAgain else { return [] }
+        switch phase {
+        case .idle, .writing, .ready, .failed: break
+        default: return []
+        }
+        if off.call.isInPerson { return takeNotesByHand(of: .inPerson(at: at), at: at, enabled: enabled, reading) }
+        var call = off.call
+        if off.reason == .appLetGo { call.byHand = true }
+        // "Soon" counts from when the notes stopped, which is when the
+        // person was told, not from when the call app let go.
+        if var last = lastNotes, last.bundleID == call.bundleID {
+            last.endedAt = max(last.endedAt, off.since)
+            lastNotes = last
+        }
+        // The call starting is what carries notes on, locked ones included,
+        // or finds them used up; with no notes to carry on it asks, and
+        // the press is the answer.
+        var effects = step(.callStarted(call, at: at), enabled: enabled, autoStart: false, reading: reading,
+                           locks: locks)
+        if case .offering = phase {
+            effects += step(.accept(at: at), enabled: enabled, autoStart: false, reading: reading, locks: locks)
+        }
+        return effects
     }
 
     /// "Take notes" with no call on: in the room, or of an app playing sound.
@@ -639,7 +832,16 @@ public struct MeetingNotesFlow: Equatable, Sendable {
         guard enabled else { return [] }
         switch phase {
         case .idle, .ready, .failed:
-            guard mayListen(to: call, reading) else { return [] }
+            guard mayListen(to: call, reading) else {
+                // Pressed, and nothing can start: it says why. A call still
+                // on keeps its own word, said again.
+                if let off = notesOff, !off.reason.canStartAgain {
+                    sayUsedUp(off.call, at: at)
+                } else {
+                    notesOff = NotesOff(call: call, reason: .usedUp, since: at)
+                }
+                return []
+            }
             // A new meeting: whatever call came before is not carried on.
             lastNotes = nil
             ending = nil
@@ -670,6 +872,7 @@ public struct MeetingNotesFlow: Equatable, Sendable {
         ending = nil
         if let first = firstStarted, endedAt.timeIntervalSince(first) < keepsFrom {
             phase = .idle
+            shortCall = ShortCall(call: call, endedAt: endedAt)
             return [.dropNotes]
         }
         phase = .writing(call)
@@ -700,6 +903,14 @@ public struct MeetingNotesFlow: Equatable, Sendable {
         case busy
     }
 
+    /// Whether the notch is showing how the notes in `folder` came out. Not
+    /// when a new call was already on as they were saved: its ask outranks
+    /// old news, so the Mac says it instead (`CallNotesPanel.outcomeNotice`).
+    public func showsOutcome(of folder: String) -> Bool {
+        if case let .ready(name, _) = phase { return name == folder }
+        return false
+    }
+
     /// The call pill's mark at `now`. `muted` is the call app's own mute
     /// button, which the model watches; a pause outranks it, because a pause
     /// is the notes' own state and the one to undo first.
@@ -715,7 +926,8 @@ public struct MeetingNotesFlow: Equatable, Sendable {
             if pausedSince != nil { return .paused }
             return muted ? .muted : .recording
         case .idle, .writing, .ready, .failed:
-            return .none
+            // The call goes on without notes: a lasting mark says so.
+            return notesOff?.lastsUntilTheCallEnds == true ? .off : .none
         }
     }
 
@@ -760,7 +972,9 @@ public struct MeetingNotesFlow: Equatable, Sendable {
         /// In the call pill, in place of the call's timer.
         public var pillWord: String {
             switch self {
-            case .stopsSoon, .locksSoon: String(localized: "Notes stop at \(PlanLimits.freeNotesListenMinutes) min")
+            case .stopsSoon: String(localized: "Notes stop at \(PlanLimits.freeNotesListenMinutes) min")
+            // Nothing stops: the rest is heard and kept, so it never says so.
+            case .locksSoon: String(localized: "\(PlanLimits.freeNotesListenMinutes) min of notes, rest kept")
             case .stopped: String(localized: "Notes stopped")
             case .stillListening: String(localized: "Still listening")
             case .kept: String(localized: "Notes ready")
@@ -773,21 +987,14 @@ public struct MeetingNotesFlow: Equatable, Sendable {
             case .stopsSoon:
                 String(localized: "Notes stop at \(PlanLimits.freeNotesListenMinutes) minutes on Free. The call itself goes on.")
             case .stopped:
-                String(localized: "The first \(PlanLimits.freeNotesListenMinutes) minutes are saved. Plus takes notes of the whole call.")
+                String(localized: "The first \(PlanLimits.freeNotesListenMinutes) minutes are saved. Pro takes notes of the whole call.")
             case .locksSoon:
-                String(localized: "Free's notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes. After that Airlock goes on listening and holds the rest \(LockedCallWords.keptDays) days, for Plus.")
+                String(localized: "Free's notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes. After that Airlock goes on listening and holds the rest \(LockedCallWords.keptDays) days, for Pro.")
             case .stillListening:
-                String(localized: "Your notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes. The rest is kept \(LockedCallWords.keptDays) days, for Plus.")
+                String(localized: "Your notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes. The rest is kept \(LockedCallWords.keptDays) days, for Pro.")
             case .kept:
-                String(localized: "Notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes. The rest is kept \(LockedCallWords.keptDays) days, for Plus.")
+                String(localized: "Notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes. The rest is kept \(LockedCallWords.keptDays) days, for Pro.")
             }
-        }
-
-        /// `line`, once the call is over, on a call whose other side Plus
-        /// would also have told apart (`FreeVoicesHint`): one line for both.
-        public func line(voicesToo: Bool) -> String {
-            guard voicesToo, self == .stopped else { return line }
-            return String(localized: "The first \(PlanLimits.freeNotesListenMinutes) minutes are saved. Plus takes notes of the whole call and tells each voice apart.")
         }
     }
 
@@ -804,5 +1011,13 @@ public struct MeetingNotesFlow: Equatable, Sendable {
         /// on the call.
         case muted
         case paused
+        /// Notes aren't being taken of the call that is on (`notesOff`).
+        case off
+        /// Past the plan's limit, the rest heard and sealed
+        /// (`CallPillNotice.mark`).
+        case sealed
+        /// Something is not reaching the notes, or not being saved
+        /// (`CallPillNotice.mark`).
+        case problem
     }
 }

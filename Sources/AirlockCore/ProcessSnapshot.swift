@@ -76,6 +76,21 @@ public struct ProcessSnapshot: Sendable {
     public static func capture(timeout: TimeInterval = 5,
                                executable: String = "/bin/ps",
                                arguments: [String] = ["-axo", "pid=,ppid=,tty=,command="]) -> ProcessSnapshot? {
+        guard let data = BoundedProcess.output(executable: executable, arguments: arguments, timeout: timeout)
+        else { return nil }
+        // `String(decoding:)`, not the failable `String(data:encoding:)`: a
+        // single non-UTF-8 byte anywhere in anybody's argv used to discard the
+        // ENTIRE snapshot — every session's liveness, tty and agent PID — for a
+        // command this app does not even care about. Lossy decoding costs at
+        // worst a garbled character in a process name we only ever match against.
+        return parse(String(decoding: data, as: UTF8.self))
+    }
+}
+
+/// A helper program's output, or nil: it could not start, it failed, its
+/// output could not be read, or it outlived `timeout`.
+public enum BoundedProcess {
+    public static func output(executable: String, arguments: [String], timeout: TimeInterval) -> Data? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
@@ -111,12 +126,7 @@ public struct ProcessSnapshot: Sendable {
         process.waitUntilExit()
         deadline.cancel()
 
-        guard process.terminationStatus == 0, let data else { return nil }
-        // `String(decoding:)`, not the failable `String(data:encoding:)`: a
-        // single non-UTF-8 byte anywhere in anybody's argv used to discard the
-        // ENTIRE snapshot — every session's liveness, tty and agent PID — for a
-        // command this app does not even care about. Lossy decoding costs at
-        // worst a garbled character in a process name we only ever match against.
-        return parse(String(decoding: data, as: UTF8.self))
+        guard process.terminationStatus == 0 else { return nil }
+        return data
     }
 }

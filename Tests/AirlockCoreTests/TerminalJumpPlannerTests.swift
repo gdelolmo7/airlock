@@ -33,6 +33,18 @@ final class TerminalJumpPlannerTests: XCTestCase {
         XCTAssertEqual(plan, .tmux(pane: "%7"))
     }
 
+    /// Activating an app by the bare word opened the Mac's Terminal with an
+    /// empty window, for a session that was never in it.
+    func testAnUnnamedHostNeverActivatesAnAppByThatWord() {
+        let plan = TerminalJumpPlanner.plan(for: session(terminal: TerminalInfo(app: HostApp.unknown)))
+        XCTAssertEqual(plan, .none)
+    }
+
+    func testAHostAppIsActivatedByName() {
+        let plan = TerminalJumpPlanner.plan(for: session(terminal: TerminalInfo(app: "Orca")))
+        XCTAssertEqual(plan, .activate(app: "Orca"))
+    }
+
     func testUnknownTerminalActivates() {
         let plan = TerminalJumpPlanner.plan(for: session(
             terminal: TerminalInfo(app: "ghostty")))

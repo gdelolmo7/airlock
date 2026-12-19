@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import AirlockCore
 
-/// Settings › Plans on every plan a Mac can be on (Free, Plus, Pro, a trial
+/// Settings › Plans on every plan a Mac can be on (Free, Pro, Lifetime, a trial
 /// from before plans, a key issued by hand, a payment that didn't go
 /// through), the prices it quotes, and the card that says thank you.
 final class PlansPageTests: XCTestCase {
@@ -14,7 +14,7 @@ final class PlansPageTests: XCTestCase {
 
     /// A key the shop sold (it carries the shop's key as `ref`) or, with
     /// `sold: false`, one issued by hand.
-    private func license(_ plan: License.Plan = .plus, _ period: License.Period = .monthly,
+    private func license(_ plan: License.Plan = .pro, _ period: License.Period = .monthly,
                          renewsAt: String = "2026-11-15", sold: Bool = true) -> License {
         let renews = date(renewsAt)
         return License(id: "lic_test", email: "a@b.com", product: "airlock", period: period,
@@ -29,9 +29,9 @@ final class PlansPageTests: XCTestCase {
                   now: now, locale: gb, timeZone: utc)
     }
 
-    /// Every button on the page: the big card's, then the line's.
+    /// Every button on the page that buys something: the big card's.
     private func buttons(_ page: PlansPage) -> [PlansPage.Button] {
-        [page.hero.offer?.button, page.line?.button].compactMap { $0 }
+        [page.hero.offer?.button].compactMap { $0 }
     }
 
     private func hasCheckout(_ page: PlansPage) -> Bool {
@@ -40,99 +40,82 @@ final class PlansPageTests: XCTestCase {
 
     // MARK: - Free
 
-    /// One offer: what Free is in a sentence, Plus as the big card with its
-    /// price, Pro as the line under it.
+    /// One offer: what Free is in a sentence, and Pro, the one plan sold, as
+    /// the big card with its price.
     func testFree() {
         let free = page(.free)
         XCTAssertEqual(free.current.plan, .free)
         XCTAssertEqual(free.current.title, "Free")
-        XCTAssertEqual(free.current.summary, "clipboard keeps 100, one coding agent at a time, "
-                       + "notes for the first 60 minutes of a call, the drop box without WebP or background removal.")
-        XCTAssertEqual(free.current.sentence, "You're on **Free**: clipboard keeps 100, one coding agent "
-                       + "at a time, notes for the first 60 minutes of a call, the drop box without WebP "
-                       + "or background removal.")
+        XCTAssertEqual(free.current.summary, "every part of Airlock, with call notes for the first 60 minutes "
+                       + "of a call: the transcript and a title.")
+        XCTAssertEqual(free.current.sentence, "You're on **Free**: every part of Airlock, with call notes for "
+                       + "the first 60 minutes of a call: the transcript and a title.")
         XCTAssertNil(free.current.price)
         XCTAssertFalse(free.current.manages)
         XCTAssertFalse(free.current.needsAttention)
 
-        XCTAssertEqual(free.hero.plan, .plus)
+        XCTAssertEqual(free.hero.plan, .pro)
         XCTAssertFalse(free.hero.isYours)
         XCTAssertEqual(free.hero.title, "The whole call, written down")
         XCTAssertEqual(free.hero.lead, "Everything in Free, and:")
-        XCTAssertEqual(free.line?.plan, .pro)
-        XCTAssertEqual(free.line?.sentence.hasPrefix("Everything in Plus"), true)
+        XCTAssertEqual(free.hero.features, PlanCatalog.features(.pro))
         XCTAssertEqual(free.plansHeading, "Plans")
-        XCTAssertEqual(buttons(free), [.get(.plus), .get(.pro)])
+        XCTAssertEqual(buttons(free), [.get(.pro)])
         XCTAssertFalse(free.canCheckNow, "no key, nothing to ask about")
     }
 
     /// A subscription that ended is on Free with its key still on the Mac:
     /// a check is worth offering, because resubscribing on that key is picked
-    /// up by one. Its buttons are checkouts: there is no live subscription
-    /// to change.
+    /// up by one. Its button is a checkout: there is no live subscription
+    /// to bill twice.
     func testASubscriptionThatEndedIsFreeAndCanStillBeChecked() {
-        let ended = page(.free, stored: license(.plus))
+        let ended = page(.free, stored: license(.pro))
         XCTAssertEqual(ended.current.title, "Free")
         XCTAssertTrue(ended.canCheckNow)
-        XCTAssertEqual(buttons(ended), [.get(.plus), .get(.pro)])
-        XCTAssertFalse(page(.free, stored: license(.plus), server: false).canCheckNow,
+        XCTAssertEqual(buttons(ended), [.get(.pro)])
+        XCTAssertFalse(page(.free, stored: license(.pro), server: false).canCheckNow,
                        "a copy with no licence server has nobody to ask")
     }
 
-    // MARK: - Plus and Pro
+    // MARK: - Pro
 
-    /// Their own plan is the big card, its foot the price and renewal day,
-    /// and Pro is the line under it.
-    func testPlusBoughtFromTheShop() {
-        let plus = page(.licensed(license(.plus, .monthly)))
-        XCTAssertEqual(plus.current.plan, .plus)
-        XCTAssertEqual(plus.current.title, "Plus")
-        XCTAssertEqual(plus.current.price, "€3.99 a month")
-        XCTAssertEqual(plus.current.summary, "renews on 15 November")
-        XCTAssertEqual(plus.current.note, "A set number of online notes each month",
-                       "Plus says it has a monthly number, so Pro's \"twice as many\" has something to double")
-        XCTAssertTrue(plus.current.manages)
-        XCTAssertFalse(plus.current.needsAttention)
-
-        XCTAssertTrue(plus.hero.isYours)
-        XCTAssertEqual(plus.hero.title, "You're on Plus")
-        XCTAssertEqual(plus.hero.features, PlanCatalog.features(.plus))
-        XCTAssertTrue(plus.hero.alsoYours.isEmpty)
-        XCTAssertNil(plus.hero.offer, "nothing to buy on the card of the plan they pay for")
-        XCTAssertEqual(plus.plansHeading, "Want even better notes?")
-        XCTAssertEqual(plus.line?.sentence.hasPrefix("Everything you have now"), true)
-        XCTAssertTrue(plus.canCheckNow)
-    }
-
-    /// Pro has nothing above it: no line, no prices, no switch. Its card
-    /// lists what came with Plus under its own two.
-    func testPro() {
+    /// Their own plan is the big card, its foot the price and renewal day.
+    /// Nothing is above it: no offer, no prices, no switch.
+    func testProBoughtFromTheShop() {
         let pro = page(.licensed(license(.pro, .monthly)))
-        XCTAssertEqual(pro.hero.title, "You're on Pro")
-        XCTAssertEqual(pro.hero.lead, "Everything in Plus, and:")
-        XCTAssertEqual(pro.hero.features.map(\.title), ["The best notes", "Twice the online notes"])
-        XCTAssertEqual(pro.hero.alsoYours, PlanCatalog.features(.plus).map(\.line))
+        XCTAssertEqual(pro.current.plan, .pro)
+        XCTAssertEqual(pro.current.title, "Pro")
         XCTAssertEqual(pro.current.price, "€7.99 a month")
-        XCTAssertEqual(pro.current.note, "Change plan or card, or cancel, in your browser")
-        XCTAssertNil(pro.line)
+        XCTAssertEqual(pro.current.summary, "renews on 15 November")
+        XCTAssertEqual(pro.current.note, "Change your card, or cancel, in your browser")
+        XCTAssertTrue(pro.current.manages)
+        XCTAssertFalse(pro.current.needsAttention)
+
+        XCTAssertTrue(pro.hero.isYours)
+        XCTAssertEqual(pro.hero.title, "You're on Pro")
+        XCTAssertEqual(pro.hero.lead, "Everything in Free, and:")
+        XCTAssertEqual(pro.hero.features, PlanCatalog.features(.pro))
+        XCTAssertNil(pro.hero.offer, "nothing to buy on the card of the plan they pay for")
         XCTAssertNil(pro.plansHeading, "nothing priced, so no Monthly | Yearly switch")
-        XCTAssertEqual(buttons(pro), [])
+        XCTAssertTrue(pro.canCheckNow)
     }
 
-    /// THE rule on this page: somebody paying never gets a second checkout.
-    /// Going up from Plus happens on their subscription page, a payment that
-    /// didn't go through included.
-    func testSomebodyPayingChangesPlanOnTheirSubscriptionPage() {
-        let plus = page(.licensed(license(.plus)))
-        XCTAssertEqual(buttons(plus), [.change(to: .pro)])
-        XCTAssertEqual(PlansPage.Button.change(to: .pro).title, "Change to Pro")
-        XCTAssertEqual(PlansPage.Button.change(to: .pro).note,
-                       "Opens your subscription page. You never pay twice.")
+    /// A key bought as Plus, before Plus went, is Pro everywhere on the page.
+    func testAPlusKeyIsShownAsPro() {
+        let old = page(.licensed(license(.plus, .monthly)))
+        XCTAssertEqual(old.current.plan, .pro)
+        XCTAssertEqual(old.current.title, "Pro")
+        XCTAssertEqual(old.hero.title, "You're on Pro")
+        XCTAssertEqual(old.stepsDown.first?.sentence, "You keep Pro until 15 November, then you're on Free.")
+    }
 
-        let paying = [plus,
+    /// THE rule on this page: somebody paying never gets a second checkout,
+    /// a payment that didn't go through included.
+    func testSomebodyPayingIsNeverSoldASecondSubscription() {
+        let paying = [page(.licensed(license(.pro))),
                       page(.licensed(license(.pro, .yearly, renewsAt: "2027-10-01"))),
-                      page(.grace(license(.plus, renewsAt: "2026-10-10"))),
-                      page(.overdue(license(.plus, renewsAt: "2026-09-01")))]
+                      page(.grace(license(.pro, renewsAt: "2026-10-10"))),
+                      page(.overdue(license(.pro, renewsAt: "2026-09-01")))]
         for page in paying {
             XCTAssertFalse(hasCheckout(page), "a checkout here would be a second subscription billed beside the first")
             XCTAssertTrue(page.hero.isYours)
@@ -149,69 +132,59 @@ final class PlansPageTests: XCTestCase {
     /// In grace the day has passed and the renewal is on its way: never a
     /// date in the past beside "renews".
     func testGraceSaysRenewingNow() {
-        let grace = page(.grace(license(.plus, renewsAt: "2026-10-10")))
-        XCTAssertEqual(grace.current.price, "€3.99 a month")
+        let grace = page(.grace(license(.pro, renewsAt: "2026-10-10")))
+        XCTAssertEqual(grace.current.price, "€7.99 a month")
         XCTAssertEqual(grace.current.summary, "renewing now")
         XCTAssertFalse(grace.current.needsAttention, "grace is invisible on purpose")
-        XCTAssertEqual(grace.current.title, "Plus")
-        XCTAssertEqual(buttons(grace), [.change(to: .pro)])
+        XCTAssertEqual(grace.current.title, "Pro")
+        XCTAssertEqual(buttons(grace), [])
     }
 
     /// A payment that didn't go through is said, never as a lock, and the
     /// way out is the subscription page, not a second checkout.
     func testAPaymentThatDidntGoThrough() {
-        let overdue = page(.overdue(license(.plus, renewsAt: "2026-09-01")))
+        let overdue = page(.overdue(license(.pro, renewsAt: "2026-09-01")))
         XCTAssertTrue(overdue.current.needsAttention)
         XCTAssertTrue(overdue.current.manages)
         XCTAssertTrue(overdue.current.summary.contains("didn't go through"))
         XCTAssertTrue(overdue.current.summary.contains("keeps working"))
         XCTAssertNil(overdue.current.price, "no price beside a payment that failed")
-        XCTAssertEqual(overdue.current.title, "Plus", "a payment problem is never a downgrade")
-        XCTAssertEqual(overdue.hero.title, "You're on Plus")
-        XCTAssertEqual(buttons(overdue), [], "fix the payment first; no Pro offer beside it")
+        XCTAssertEqual(overdue.current.title, "Pro", "a payment problem is never a downgrade")
+        XCTAssertEqual(overdue.hero.title, "You're on Pro")
+        XCTAssertEqual(buttons(overdue), [], "fix the payment first")
         XCTAssertNil(overdue.plansHeading)
     }
 
     // MARK: - Going down
 
     /// Somebody paying can always see how to step down, on the page and not
-    /// only behind "Manage subscription": Pro to Plus is changed on the
-    /// subscription page, either plan to Free is cancelling there, kept to
-    /// the end of what was paid for.
+    /// only behind "Manage subscription": to Free, by cancelling on the
+    /// subscription page, kept to the end of what was paid for.
     func testSomebodyPayingSeesHowToStepDown() {
         let pro = page(.licensed(license(.pro, .yearly, renewsAt: "2026-11-15")))
         XCTAssertEqual(pro.stepsDownHeading, "Change or cancel")
-        XCTAssertEqual(pro.stepsDown.map(\.plan), [.plus, .free])
-        XCTAssertEqual(pro.stepsDown.map(\.button), [.change(to: .plus), .cancel])
-        XCTAssertEqual(pro.stepsDown[0].sentence,
-                       "Everything you have, except the best model and the extra online notes. €35.99 a year.")
-        XCTAssertEqual(pro.stepsDown[1].sentence, "You keep Pro until 15 November, then you're on Free.")
+        XCTAssertEqual(pro.stepsDown.map(\.plan), [.free])
+        XCTAssertEqual(pro.stepsDown.map(\.button), [.cancel])
+        XCTAssertEqual(pro.stepsDown[0].sentence, "You keep Pro until 15 November, then you're on Free.")
         XCTAssertEqual(pro.stepsDownNote,
-                       "Both open your subscription page in your browser. Nothing you made is ever deleted.")
-
-        let plus = page(.licensed(license(.plus, .monthly, renewsAt: "2026-11-15")))
-        XCTAssertEqual(plus.stepsDown.map(\.button), [.cancel])
-        XCTAssertEqual(plus.stepsDown[0].sentence, "You keep Plus until 15 November, then you're on Free.")
-        XCTAssertEqual(plus.stepsDownNote,
                        "Opens your subscription page in your browser. Nothing you made is ever deleted.")
         XCTAssertEqual(PlansPage.Button.cancel.title, "Cancel subscription")
-        XCTAssertEqual(PlansPage.Button.change(to: .plus).title, "Change to Plus")
         XCTAssertTrue(PlansPage.Button.cancel.opensBrowser)
 
         // A year away, the date says its year; in grace, no date in the past.
         let far = page(.licensed(license(.pro, .yearly, renewsAt: "2027-10-01")))
         XCTAssertEqual(far.stepsDown.last?.sentence, "You keep Pro until 1 October 2027, then you're on Free.")
-        let grace = page(.grace(license(.plus, renewsAt: "2026-10-10")))
+        let grace = page(.grace(license(.pro, renewsAt: "2026-10-10")))
         XCTAssertEqual(grace.stepsDown.last?.sentence,
-                       "You keep Plus to the end of what you paid for, then you're on Free.")
+                       "You keep Pro to the end of what you paid for, then you're on Free.")
     }
 
     /// Nothing to step down from on Free or an old trial, and beside a
     /// payment that didn't go through that is fixed first.
     func testNoStepsDownWhenNotPaying() {
         for page in [page(.free), page(.trialing(daysRemaining: 5)),
-                     page(.free, stored: license(.plus, renewsAt: "2026-09-01")),
-                     page(.overdue(license(.plus, renewsAt: "2026-09-01"))),
+                     page(.free, stored: license(.pro, renewsAt: "2026-09-01")),
+                     page(.overdue(license(.pro, renewsAt: "2026-09-01"))),
                      page(.overdue(license(.pro, renewsAt: "2026-09-01", sold: false)))] {
             XCTAssertEqual(page.stepsDown, [])
             XCTAssertNil(page.stepsDownHeading)
@@ -219,9 +192,8 @@ final class PlansPageTests: XCTestCase {
         }
     }
 
-    /// A key issued by hand has no subscription to change or cancel: its
-    /// way down is taking the key off this Mac, said plainly, and nothing
-    /// opens the shop.
+    /// A key issued by hand has no subscription to cancel: its way down is
+    /// taking the key off this Mac, said plainly, and nothing opens the shop.
     func testAKeyIssuedByHandStepsDownByTakingTheKeyOff() {
         for plan in [License.Plan.plus, .pro] {
             let hand = page(.licensed(license(plan, sold: false)))
@@ -237,8 +209,8 @@ final class PlansPageTests: XCTestCase {
 
     // MARK: - A key issued by hand
 
-    /// No shop, so no subscription page, no price, nothing to check, and
-    /// going up is a checkout like anyone else's.
+    /// No shop, so no subscription page, no price and nothing to check. One
+    /// that ran out pays for nothing, so it is offered Pro like Free is.
     func testAKeyIssuedByHand() {
         let hand = page(.licensed(license(.pro, .yearly, renewsAt: "2027-09-16", sold: false)))
         XCTAssertEqual(hand.current.title, "Pro")
@@ -248,82 +220,85 @@ final class PlansPageTests: XCTestCase {
         XCTAssertFalse(hand.current.manages)
         XCTAssertFalse(hand.canCheckNow, "a key issued by hand never changes plan")
         XCTAssertEqual(hand.hero.title, "You're on Pro")
+        XCTAssertEqual(buttons(hand), [])
 
-        let plus = page(.licensed(license(.plus, sold: false)))
-        XCTAssertEqual(buttons(plus), [.get(.pro)])
-
-        let ran = page(.overdue(license(.plus, renewsAt: "2026-09-01", sold: false)))
+        let ran = page(.overdue(license(.pro, renewsAt: "2026-09-01", sold: false)))
         XCTAssertTrue(ran.current.needsAttention)
         XCTAssertTrue(ran.current.summary.contains("hello@useairlock.app"))
         XCTAssertFalse(ran.current.manages)
+        XCTAssertFalse(ran.hero.isYours)
         XCTAssertEqual(buttons(ran), [.get(.pro)])
+    }
+
+    // MARK: - Lifetime
+
+    /// Paid once: its card is its own, and nothing is offered or stepped
+    /// down to.
+    func testLifetimeIsOfferedNothing() {
+        let lifetime = page(.licensed(license(.lifetime, .yearly)))
+        XCTAssertTrue(lifetime.hero.isYours)
+        XCTAssertEqual(lifetime.hero.title, "You're on Lifetime")
+        XCTAssertEqual(lifetime.hero.features, PlanCatalog.features(.lifetime))
+        XCTAssertEqual(buttons(lifetime), [])
+        XCTAssertEqual(lifetime.stepsDown, [])
     }
 
     // MARK: - A trial from before plans
 
-    /// It has Plus's things and has paid for nothing, so it is offered Plus
+    /// It has Pro's things and has paid for nothing, so it is offered Pro
     /// the way Free is, with its days left in the sentence.
     func testATrialFromBeforePlans() {
         let trial = page(.trialing(daysRemaining: 5))
-        XCTAssertEqual(trial.current.plan, .plus)
-        XCTAssertEqual(trial.current.title, "Plus trial")
+        XCTAssertEqual(trial.current.plan, .pro)
+        XCTAssertEqual(trial.current.title, "Pro trial")
         XCTAssertEqual(trial.current.summary, "5 days left, then Free. No card needed.")
-        XCTAssertEqual(trial.current.sentence, "You're on a **Plus trial**: 5 days left, then Free. No card needed.")
+        XCTAssertEqual(trial.current.sentence, "You're on a **Pro trial**: 5 days left, then Free. No card needed.")
         XCTAssertFalse(trial.current.manages)
         XCTAssertFalse(trial.hero.isYours)
-        XCTAssertEqual(trial.hero.plan, .plus)
+        XCTAssertEqual(trial.hero.plan, .pro)
         XCTAssertEqual(trial.plansHeading, "Plans")
-        XCTAssertEqual(buttons(trial), [.get(.plus), .get(.pro)])
+        XCTAssertEqual(buttons(trial), [.get(.pro)])
         XCTAssertFalse(trial.canCheckNow)
 
         XCTAssertEqual(page(.trialing(daysRemaining: 1)).current.summary, "1 day left, then Free. No card needed.")
     }
 
-    // MARK: - Prices and what each plan adds
+    // MARK: - Prices and what Pro adds
 
     func testThePricesFollowTheSwitch() {
         let yearly = page(.free, period: .yearly)
-        XCTAssertEqual(yearly.hero.offer?.amount, "€35.99")
+        XCTAssertEqual(yearly.hero.offer?.amount, "€71.99")
         XCTAssertEqual(yearly.hero.offer?.per, "a year")
-        XCTAssertEqual(yearly.hero.offer?.note, "€3 a month, billed yearly · a set number of online notes each month")
-        XCTAssertEqual(yearly.line?.amount, "€71.99")
-        XCTAssertEqual(yearly.line?.per, "a year")
-        XCTAssertEqual(yearly.line?.note, "€6 a month")
+        XCTAssertEqual(yearly.hero.offer?.note, "€6 a month, billed yearly · a set number of online notes each month")
 
         let monthly = page(.free, period: .monthly)
-        XCTAssertEqual(monthly.hero.offer?.amount, "€3.99")
+        XCTAssertEqual(monthly.hero.offer?.amount, "€7.99")
         XCTAssertEqual(monthly.hero.offer?.per, "a month")
         XCTAssertEqual(monthly.hero.offer?.note, "Stop any time · a set number of online notes each month")
-        XCTAssertEqual(monthly.line?.amount, "€7.99")
-        XCTAssertEqual(monthly.line?.per, "a month")
-        XCTAssertEqual(monthly.line?.note, "Stop any time")
-
-        XCTAssertEqual(page(.licensed(license(.plus)), period: .monthly).line?.amount, "€7.99")
     }
 
-    /// The lists are the website's, and their numbers are the ones enforced.
+    /// The lists are the website's. Pro lists only what Free leaves out:
+    /// whole calls and written notes, and what comes with notes written
+    /// online. A row for something Free already does (the clipboard, agents,
+    /// voices, windows, the drop box) would be a reason to pay that isn't one.
     func testWhatEachPlanAdds() {
-        let plus = PlanCatalog.features(.plus)
-        XCTAssertEqual(plus.count, 8)
-        XCTAssertTrue(plus.contains { $0.title == "Window layouts" },
-                      "Plus lists window layouts, which Free sees and cannot use")
-        XCTAssertTrue(plus.contains { $0.title == "Drop box extras" },
-                      "Plus lists what the drop box keeps from Free (PlanLimits.dropBoxExtras)")
-        XCTAssertTrue(plus.contains { $0.title == "Who said what" },
-                      "Plus says it tells voices apart, which Free never does")
-        XCTAssertEqual(plus.first { $0.symbol == "list.clipboard" }?.title, "Clipboard keeps 1,000")
-        XCTAssertEqual(ClipboardHistory.capacityRange.upperBound, 10 * PlanLimits.freeClipboard,
-                       "\"Ten times what Free keeps\"")
-        XCTAssertEqual(PlanCatalog.features(.pro).count, 2)
+        let pro = PlanCatalog.features(.pro)
+        XCTAssertEqual(pro.map(\.title), ["The whole call", "The best notes", "Redo past calls", "Any Mac"])
+        for free in ["Window layouts", "Drop box extras", "Who said what", "Every agent"] {
+            XCTAssertFalse(pro.contains { $0.title == free }, "\(free) is on every plan")
+        }
+        XCTAssertFalse(pro.contains { $0.title.contains("Clipboard") })
+        XCTAssertEqual(PlanCatalog.features(.lifetime).map(\.title), ["The whole call", "Notes and to-dos"],
+                       "Lifetime says what it has over Free, and never online notes")
+        XCTAssertFalse(PlanCatalog.features(.lifetime).contains { $0.detail.contains("online") })
         XCTAssertTrue(PlanCatalog.features(.free).isEmpty)
         XCTAssertFalse(page(.free).current.summary.contains("voice"))
-        XCTAssertFalse(PlanCatalog.features(.plus).contains { $0.line.isEmpty })
+        XCTAssertFalse(pro.contains { $0.line.isEmpty })
     }
 
     func testTheButtons() {
-        XCTAssertEqual(PlansPage.Button.get(.plus).title, "Get Plus")
         XCTAssertEqual(PlansPage.Button.get(.pro).title, "Get Pro")
-        XCTAssertNil(PlansPage.Button.get(.plus).note)
+        XCTAssertTrue(PlansPage.Button.get(.pro).opensBrowser)
     }
 
     // MARK: - Check my plan now
@@ -337,13 +312,11 @@ final class PlansPageTests: XCTestCase {
     // MARK: - The catalog
 
     func testEveryPriceComesFromOneTable() {
-        XCTAssertEqual(PlanCatalog.price(.plus, .monthly), "€3.99 a month")
-        XCTAssertEqual(PlanCatalog.price(.plus, .yearly), "€35.99 a year")
         XCTAssertEqual(PlanCatalog.price(.pro, .monthly), "€7.99 a month")
         XCTAssertEqual(PlanCatalog.price(.pro, .yearly), "€71.99 a year")
         XCTAssertEqual(PlanCatalog.price(.free, .yearly), "€0")
-        XCTAssertEqual(License.Period.yearly.price, PlanCatalog.price(.plus, .yearly),
-                       "the surfaces that name only Plus read the same table")
+        XCTAssertEqual(License.Period.yearly.price, PlanCatalog.price(.pro, .yearly),
+                       "the surfaces that name only the price read the same table")
     }
 
     func testEurosAreWrittenOutTheShopsWay() {
@@ -353,45 +326,46 @@ final class PlansPageTests: XCTestCase {
         XCTAssertEqual(PlanCatalog.euros(0), "€0")
     }
 
-    // MARK: - Welcome to Plus / Pro
+    // MARK: - Welcome to Pro / Lifetime
 
     func testNobodyIsWelcomedToFree() {
         XCTAssertNil(WelcomeCard(.free))
-        XCTAssertEqual(WelcomeCard(.plus)?.label, "Welcome to Plus")
+        XCTAssertEqual(WelcomeCard(.pro)?.label, "Welcome to Pro")
+        XCTAssertEqual(WelcomeCard(.lifetime)?.label, "Welcome to Lifetime")
         XCTAssertEqual(WelcomeCard(.pro)?.title, "You're on Pro. Thank you.")
     }
 
-    /// What unlocked, and nothing that isn't enforced: Plus's rows are Free's
-    /// limits lifted, Pro's are what it adds.
+    /// What the plan adds, and nothing Free already has: the clipboard,
+    /// every agent, the drop box, voices and windows are on every plan, so
+    /// thanking a buyer for them would say they had been held back.
     func testTheCardSaysWhatUnlocked() {
-        let plus = WelcomeCard(.plus)!.rows.map(\.sentence)
-        XCTAssertEqual(plus.count, 5)
-        XCTAssertTrue(plus[0].contains("1,000"))
-        XCTAssertTrue(plus.contains { $0.contains("Every coding agent") })
-        XCTAssertTrue(plus.contains { $0.contains("drop box") })
         let pro = WelcomeCard(.pro)!.rows.map(\.sentence)
+        XCTAssertEqual(pro.count, 4)
+        XCTAssertTrue(pro[0].contains("whole"))
+        XCTAssertTrue(pro.contains { $0.contains("to-dos") })
         XCTAssertTrue(pro.contains { $0.contains("best model") })
-        XCTAssertTrue(pro.contains { $0.contains("Twice as many") })
+        for plan in [AirlockPlan.pro, .lifetime] {
+            let said = WelcomeCard(plan)!.rows.map(\.sentence).joined(separator: " ").lowercased()
+            for free in ["clipboard", "coding agent", "drop box", "voice", "window"] {
+                XCTAssertFalse(said.contains(free), "\(plan) thanks for \(free), which Free has")
+            }
+        }
     }
 
-    /// Pro straight from Free is measured against Free: nothing about Plus,
-    /// a plan this person never had.
-    func testProFromFreeListsWhatFreeLeftOut() {
-        let card = WelcomeCard.due(before: .free, after: .licensed(license(.pro)))
-        XCTAssertEqual(card?.from, .free)
-        let rows = card?.rows.map(\.sentence) ?? []
-        XCTAssertFalse(rows.contains { $0.contains("Plus") || $0.contains("Twice") })
-        XCTAssertTrue(rows.contains { $0.contains("best model") })
-        XCTAssertTrue(rows.contains { $0.contains("Every coding agent") })
-        XCTAssertEqual(WelcomeCard.due(before: .licensed(license(.plus)), after: .licensed(license(.pro)))?.from,
-                       .plus)
+    /// Pro straight from Free, or from Lifetime, lists the same rows: what
+    /// Free leaves out, and nothing Free already does.
+    func testProListsWhatFreeLeftOut() {
+        for before: Entitlement in [.free, .licensed(license(.lifetime, .yearly))] {
+            let rows = WelcomeCard.due(before: before, after: .licensed(license(.pro)))?.rows.map(\.sentence) ?? []
+            XCTAssertTrue(rows.contains { $0.contains("best model") }, "\(before)")
+            XCTAssertTrue(rows.contains { $0.contains("whole") }, "the whole call is what Free left out")
+            XCTAssertFalse(rows.contains { $0.contains("coding agent") }, "Free answers every agent already")
+        }
     }
 
     func testTheRedoQuestionNamesTheModel() {
-        XCTAssertEqual(WelcomeCard(.plus)!.redoQuestion(title: "Budget review", when: "today", minutes: 42),
-                       "Redo the notes of “Budget review” (today, 42 min) with the better model?")
-        XCTAssertTrue(WelcomeCard(.pro)!.redoQuestion(title: "x", when: "today", minutes: 1)
-            .hasSuffix("with the best model?"))
+        XCTAssertEqual(WelcomeCard(.pro)!.redoQuestion(title: "Budget review", when: "today", minutes: 42),
+                       "Redo the notes of “Budget review” (today, 42 min) with the best model?")
     }
 
     /// From the call itself: its day as the Calls tab says it, lower case
@@ -404,7 +378,7 @@ final class PlansPageTests: XCTestCase {
         let record = call("thursday", startedAt: start).record
         let minutes = Int((record.endedAt!.timeIntervalSince(start) / 60).rounded())
         let title = MeetingFiles.title(of: record)
-        let card = WelcomeCard(.plus)!
+        let card = WelcomeCard(.pro)!
 
         XCTAssertEqual(card.redoQuestion(for: record, now: start.addingTimeInterval(3_600), calendar: calendar),
                        card.redoQuestion(title: title, when: "today", minutes: minutes))
@@ -424,7 +398,7 @@ final class PlansPageTests: XCTestCase {
         var record = call("thursday", startedAt: start).record
         record.openedMinutes = 12
         let minutes = Int((record.endedAt!.timeIntervalSince(start) / 60).rounded())
-        XCTAssertEqual(WelcomeCard(.plus)!.redoQuestion(for: record, now: start.addingTimeInterval(3_600), calendar: calendar),
+        XCTAssertEqual(WelcomeCard(.pro)!.redoQuestion(for: record, now: start.addingTimeInterval(3_600), calendar: calendar),
                        LockedCallWords.redoQuestion(title: MeetingFiles.title(of: record), when: "today", minutes: minutes))
         XCTAssertEqual(WelcomeCard.redoReason(for: record),
                        "Free's notes covered the first 60 minutes. The other 12 were kept on this Mac, and are open now.")
@@ -433,29 +407,31 @@ final class PlansPageTests: XCTestCase {
     /// A welcome is for more than before: a bigger plan, or the same plan
     /// now paid for. The same key twice, or a renewal, says nothing.
     func testWhatAWelcomeIsFor() {
-        let plus = license(.plus, .yearly, renewsAt: "2027-10-01")
         let pro = license(.pro, .yearly, renewsAt: "2027-10-01")
+        let plus = license(.plus, .yearly, renewsAt: "2027-10-01")
+        let lifetime = license(.lifetime, .yearly, renewsAt: "2027-10-01")
         func due(_ before: Entitlement, _ after: Entitlement) -> AirlockPlan? {
             WelcomeCard.due(before: before, after: after)?.plan
         }
-        XCTAssertEqual(due(.free, .licensed(plus)), .plus)
         XCTAssertEqual(due(.free, .licensed(pro)), .pro)
-        XCTAssertEqual(due(.licensed(plus), .licensed(pro)), .pro)
-        XCTAssertEqual(due(.trialing(daysRemaining: 3), .licensed(plus)), .plus,
-                       "a trial paid for nothing, so buying Plus at its end is welcomed")
-        XCTAssertNil(due(.licensed(plus), .licensed(plus)), "the same key twice, or a renewal")
-        XCTAssertNil(due(.overdue(plus), .licensed(plus)), "a late payment going through unlocks nothing new")
-        XCTAssertNil(due(.grace(plus), .licensed(plus)))
-        XCTAssertNil(due(.licensed(pro), .licensed(plus)), "going down is never welcomed")
+        XCTAssertEqual(due(.free, .licensed(lifetime)), .lifetime)
+        XCTAssertEqual(due(.licensed(lifetime), .licensed(pro)), .pro)
+        XCTAssertEqual(due(.trialing(daysRemaining: 3), .licensed(pro)), .pro,
+                       "a trial paid for nothing, so buying Pro at its end is welcomed")
+        XCTAssertNil(due(.licensed(pro), .licensed(pro)), "the same key twice, or a renewal")
+        XCTAssertNil(due(.licensed(plus), .licensed(pro)), "a Plus key was Pro already")
+        XCTAssertNil(due(.overdue(pro), .licensed(pro)), "a late payment going through unlocks nothing new")
+        XCTAssertNil(due(.grace(pro), .licensed(pro)))
+        XCTAssertNil(due(.licensed(pro), .licensed(lifetime)), "going down is never welcomed")
         XCTAssertNil(due(.free, .overdue(pro)), "only money known to be flowing")
         XCTAssertNil(due(.free, .trialing(daysRemaining: 14)))
-        XCTAssertNil(due(.licensed(plus), .free))
+        XCTAssertNil(due(.licensed(pro), .free))
     }
 
     // MARK: - The call the card offers to redo
 
     private let online = CallNotesOffers.Online(exists: true, settingOn: true, blocked: false)
-    private let plus = PlanSnapshot(plan: .plus, isPaid: true)
+    private let pro = PlanSnapshot(plan: .pro, isPaid: true)
 
     /// A call whose notes the Mac wrote while it was on Free, at `start`.
     private func call(_ name: String, startedAt: Date, ended: Bool = true,
@@ -482,7 +458,7 @@ final class PlansPageTests: XCTestCase {
         let calls = [call("monday", startedAt: date("2026-10-12")),
                      call("thursday", startedAt: date("2026-10-15")),
                      call("now", startedAt: now, ended: false)]
-        XCTAssertEqual(WelcomeCard.redoCall(calls, page: page(of: calls), plan: plus, online: online)?.folder.lastPathComponent,
+        XCTAssertEqual(WelcomeCard.redoCall(calls, page: page(of: calls), plan: pro, online: online)?.folder.lastPathComponent,
                        "thursday")
     }
 
@@ -490,15 +466,15 @@ final class PlansPageTests: XCTestCase {
         let ended = date("2026-10-15")
         let calls = [call("monday", startedAt: date("2026-10-12")),
                      call("thursday", startedAt: ended,
-                          writer: .online(model: "google/gemini-3.8-flash", at: ended, plan: plus))]
-        XCTAssertNil(WelcomeCard.redoCall(calls, page: page(of: calls), plan: plus, online: online),
+                          writer: .online(model: "google/gemini-3.8-flash", at: ended, plan: pro))]
+        XCTAssertNil(WelcomeCard.redoCall(calls, page: page(of: calls), plan: pro, online: online),
                      "an older call is one they have likely moved on from")
     }
 
     func testNoRedoWhenOnlineNotesCantBeAsked() {
         let calls = [call("thursday", startedAt: date("2026-10-15"))]
         let off = CallNotesOffers.Online(exists: true, settingOn: false, blocked: false)
-        XCTAssertNil(WelcomeCard.redoCall(calls, page: page(of: calls), plan: plus, online: off))
-        XCTAssertNil(WelcomeCard.redoCall([], page: { _ in nil }, plan: plus, online: online))
+        XCTAssertNil(WelcomeCard.redoCall(calls, page: page(of: calls), plan: pro, online: off))
+        XCTAssertNil(WelcomeCard.redoCall([], page: { _ in nil }, plan: pro, online: online))
     }
 }

@@ -56,7 +56,7 @@ final class SubscriptionEndedTests: XCTestCase {
         for day in [35, 60, 400] {
             let entitlement = resolve(license(renewsInDays: 30), ended: false, daysAfterIssue: day)
             XCTAssertNotEqual(entitlement, .free, "day \(day) with no refusal keeps its plan")
-            XCTAssertEqual(entitlement.plan, .plus, "day \(day)")
+            XCTAssertEqual(entitlement.plan, .pro, "day \(day)")
         }
     }
 

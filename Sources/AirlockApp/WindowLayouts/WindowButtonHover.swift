@@ -86,7 +86,7 @@ final class WindowButtonHover {
     }
 
     private var isOn: Bool {
-        model.isEnabled && model.greenButtonEnabled && model.movesWindows && WindowMover.canMove
+        model.isEnabled && model.greenButtonEnabled && WindowMover.canMove
     }
 
     // MARK: - Resting on the button

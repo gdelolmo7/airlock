@@ -91,6 +91,8 @@ public enum TerminalTrouble: Equatable, Sendable {
     case notAllowed(app: String)
     /// The terminal was asked and nothing came of it.
     case didNotOpen(app: String)
+    /// A typed reply did not reach the agent.
+    case didNotSend(app: String)
 
     /// `errAEEventNotPermitted` — the refusal Automation gives.
     public static let notPermittedCode = -1743
@@ -103,6 +105,8 @@ public enum TerminalTrouble: Equatable, Sendable {
         switch self {
         case .notAllowed(let app):
             return String(localized: "Airlock isn't allowed to control \(app). Allow it under Automation in System Settings, then try again.")
+        case .didNotSend(let app):
+            return String(localized: "Your reply didn't reach the agent in \(app). It's still in the box: try again, or open \(app).")
         case .didNotOpen(let app):
             return String(localized: "\(app) didn't respond, so nothing opened. Check it's working, then try again.")
         }

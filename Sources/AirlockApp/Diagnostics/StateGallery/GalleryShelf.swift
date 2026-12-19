@@ -53,7 +53,7 @@ enum GalleryShelf {
                   error: TrayModel.couldNotTrash(CocoaError(.fileWriteNoPermission, userInfo: [
                       NSFilePathErrorKey: root.appendingPathComponent("tray/Invoice 0412.pdf").path,
                   ]))),
-            pocket("S16", "Drop box: a file near the top", .open),
+            pocket("S16", "Drop box: a file near the top, nothing on the shelf yet", .open, items: []),
             pocket("S17", "Drop box: the file on it", .over),
             pocket("S18", "Drop box: kept", .landed, note: .done(.shelf, count: 1)),
             shelf("S19", "A phone photo over the shelf: the format row", items: files, targeted: true,
@@ -73,8 +73,15 @@ enum GalleryShelf {
                    note: .done(.choice(.picture(.png)), count: 1)),
             pocket("S26", "Drop box: AirDrop refused", .landed,
                    note: .refused(TrayModel.airDropUnavailable("Notes.txt"))),
-            pocket("S27", "Drop box on Free: a photo on WebP, with the Plus tag", .over,
-                   sources: [.picture(.jpeg)], over: .choice(.picture(.webp)), extras: false),
+            pocket("S43", "Drop box: a file on its way to the shelf", .landed, note: .keeping(count: 1)),
+            pocket("S44", "Drop box: the copy onto the shelf failed", .landed,
+                   note: .shelfEnded(TrayIngestResult(added: 0, failures: [
+                       .init(name: "Film.mov", reason: String(localized: "It's no longer where it was.")),
+                   ]))),
+            pocket("S45", "Drop box: already on the shelf", .landed,
+                   note: .refused(ShelfRefusal.alreadyThere(count: 1))),
+            pocket("S46", "Drop box: text, which the shelf can't hold", .landed,
+                   note: .refused(ShelfRefusal.notAFile(.text))),
             pocket("S28", "Drop box: a PDF on Split pages", .over, sources: [.pdf],
                    over: .choice(.splitPages)),
             pocket("S29", "Drop box: a film", .open, sources: [.video(isMP4: false)]),
@@ -82,10 +89,6 @@ enum GalleryShelf {
                    over: .choice(.writeItOut)),
             pocket("S31", "Drop box: a Word file", .open, sources: [.document(.word)]),
             pocket("S32", "Drop box: a folder and two files", .open, sources: [.folder, .pdf, .other]),
-            pocket("S33", "Drop box on Free: remove background dropped, left where it was", .landed,
-                   sources: [.picture(.heic)], note: .locked(.cutOut), extras: false),
-            pocket("S34", "Drop box on Free: WebP dropped, left where it was, with See Plus", .landed,
-                   sources: [.picture(.jpeg)], note: .locked(.picture(.webp), offerPlan: true), extras: false),
             // A window of its own under the notch, not part of the island.
             GalleryState("S35", area, "First three drags: the line under the notch") {
                 DragHintLabel()
@@ -103,7 +106,26 @@ enum GalleryShelf {
                                   CompactIslandInput(now: Date(), dropWork: .copied), area: area),
             GalleryIsland.compact("S40", "Compact: drop box work failed after the box closed",
                                   CompactIslandInput(now: Date(), dropWork: .failed), area: area),
+            dragOut("S41", "A film dragged out of the shelf: the boxes under the rail", [.video(isMP4: false)]),
+            dragOut("S42", "A film dragged out of the shelf, over Write it out", [.video(isMP4: false)],
+                    over: .writeItOut),
         ]
+    }
+
+    /// Files dragged out of the shelf (`ShelfActionsRow`): the shelf, the
+    /// rail, and the drop box's actions for them under it.
+    private static func dragOut(_ id: String, _ name: String, _ sources: [DropSource],
+                                over: DropChoice? = nil) -> GalleryState {
+        let state = NotchUIState()
+        state.isDraggingOut = true
+        state.shelfDragOffer = DropOffer.make(sources: sources, abilities: DropAbilities(
+            writablePictures: DropReader.writablePictures, writesOut: true, takesNotes: true))
+        state.overShelfChoice = over
+        return GalleryState(id, area, name) {
+            TraySectionView()
+                .environment(TrayModel(previewing: files, layout: WorkspaceLayout(root: root)))
+                .environment(state)
+        }
     }
 
     // MARK: - Builders
@@ -124,18 +146,19 @@ enum GalleryShelf {
     /// is all the island draws while it is up.
     private static func pocket(_ id: String, _ name: String, _ phase: DropPocket.Phase,
                                sources: [DropSource] = [], over: DropPocketTarget? = nil,
-                               note: DropPocketNote? = nil, extras: Bool = true) -> GalleryState {
+                               note: DropPocketNote? = nil,
+                               items: [TrayItem] = files) -> GalleryState {
         let state = NotchUIState()
         // Every ability on, so the gallery draws the whole box whatever this
         // Mac's speech model says.
         state.pocketOffer = DropOffer.make(sources: sources, abilities: DropAbilities(
             writablePictures: DropReader.writablePictures, takesNotes: true))
-        state.pocketExtras = extras
         state.overPocketTarget = over
         state.pocketNote = note
         return GalleryState(id, area, name, width: DropPocketLayout.width + 28) {
             DropPocketView(phase: phase)
                 .environment(state)
+                .environment(TrayModel(previewing: items, layout: WorkspaceLayout(root: root)))
                 .environment(NotchAppearanceModel(defaults: plainLook))
                 // Its ground is over-drawn for the island to clip; here
                 // nothing else would, and it covers the picture's label.

@@ -59,22 +59,24 @@ public struct License: Equatable, Sendable, Codable {
 
     /// Which plan was paid for. Signed, like everything else here.
     ///
-    /// **A key without one is Plus.** Every key issued before there was more
-    /// than one plan has no `plan`, and every one of them was bought as what is
-    /// now called Plus. The same goes for a value this build does not know: a
-    /// plan added later reads as Plus here rather than failing the key, because
-    /// a paid key must never stop working for being newer than the app.
+    /// **A key without one is Plus, and Plus is Pro.** Every key issued before
+    /// there was more than one plan has no `plan`, and every one of them was
+    /// bought as what was called Plus; since 2026-12-19 Pro is the one plan
+    /// sold and a Plus key reads as Pro (`AirlockPlan.init(_:)`). The same goes
+    /// for a value this build does not know: a plan added later reads as Plus
+    /// here rather than failing the key, because a paid key must never stop
+    /// working for being newer than the app.
     ///
     /// For a subscription, the licence server takes this from what the shop
-    /// says is being paid for right now, so a switch between Plus and Pro shows
-    /// up at the next refresh. A key issued by hand says whatever it was issued
+    /// says is being paid for right now. A key issued by hand says whatever it was issued
     /// with (`LicenseTool issue … --plan pro`).
     public let plan: Plan
 
     public enum Plan: String, Sendable, Codable, CaseIterable {
+        /// From before Pro was the only plan. Still read, never sold.
         case plus
         case pro
-        /// Paid once, through AppSumo: everything Plus does on the Mac, and no
+        /// Paid once, through AppSumo: everything Pro does on the Mac, and no
         /// online notes. Its key says `period: yearly` so that an app from
         /// before Lifetime, which reads this plan as Plus, still accepts it;
         /// nothing bills. The licence server refuses it online notes whatever
@@ -82,24 +84,17 @@ public struct License: Equatable, Sendable, Codable {
         case lifetime
 
         /// For Settings. A name, never a price, for the same reason as
-        /// `Period.label`.
-        public var label: String {
-            switch self {
-            case .plus: return "Plus"
-            case .pro: return "Pro"
-            case .lifetime: return "Lifetime"
-            }
-        }
+        /// `Period.label`. A Plus key is Pro (`AirlockPlan.init(_:)`).
+        public var label: String { AirlockPlan(self).label }
     }
 
     public enum Period: String, Sendable, Codable {
         case monthly
         case yearly
 
-        /// What Plus costs for this period, for the surfaces that name only
-        /// Plus. Deliberately NOT stored in the token (see `label`); every
+        /// What Pro, the one plan sold, costs for this period. Deliberately NOT stored in the token (see `label`); every
         /// price lives in `PlanCatalog`.
-        public var price: String { PlanCatalog.price(.plus, self) }
+        public var price: String { PlanCatalog.price(.pro, self) }
 
         /// For Settings. Not a price — prices change and a signed licence is
         /// forever, so the token never carries one.
@@ -113,7 +108,7 @@ public struct License: Equatable, Sendable, Codable {
 
     public init(id: String, email: String, product: String, period: Period,
                 issued: Date, renewsAt: Date, checkBy: Date, ref: String? = nil,
-                machine: String? = nil, plan: Plan = .plus) {
+                machine: String? = nil, plan: Plan = .pro) {
         self.id = id
         self.email = email
         self.product = product

@@ -19,7 +19,36 @@ struct MeetingNotesBanner: View {
     var body: some View {
         switch meetings.flow.phase {
         case .idle:
-            EmptyView()
+            // A call that ended too short to keep says so, for as long as
+            // it can still be kept: never dropped without a word.
+            if meetings.flow.shortCall != nil {
+                HStack(spacing: 7) {
+                    Image(systemName: "text.badge.xmark")
+                        .font(.system(size: 11, weight: .medium))
+                    Text(CallNotesPanel.shortCallLine())
+                        .font(Theme.chrome(11, .medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 6)
+                    NotesPill("Keep this call", prominent: true) { meetings.keepShort() }
+                    NotesClose { meetings.dismiss() }
+                }
+                .foregroundStyle(Theme.textSecondary)
+                .modifier(BannerBox())
+            } else if let off = meetings.flow.notesOff {
+                // The call goes on and no notes are taken of it: said, with
+                // the reason, for as long as that is true.
+                HStack(spacing: 7) {
+                    Image(systemName: "pencil.slash")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.textSecondary)
+                        .accessibilityHidden(true)
+                    NotesOffLine(off: off, meetings: meetings)
+                    // With a call on, it stays for the call; without one,
+                    // closing it is the only way it goes.
+                    if !off.lastsUntilTheCallEnds { NotesClose { meetings.dismiss() } }
+                }
+                .modifier(BannerBox())
+            }
         case .offering(let call):
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 7) {
@@ -81,8 +110,14 @@ struct MeetingNotesBanner: View {
                         .font(Theme.chrome(10.5))
                         .foregroundStyle(Theme.textSecondary)
                 }
-                if meetings.flow.stoppedAtLimit { NotesOnPlus(.stoppedAtLimit, meetings: meetings) }
-                if meetings.flow.locked { NotesOnPlus(.kept, meetings: meetings) }
+                if meetings.flow.stoppedAtLimit, meetings.flow.notesOff?.reason != .sealFailed {
+                    NotesOnPro(.stoppedAtLimit, meetings: meetings)
+                }
+                if meetings.flow.locked { NotesOnPro(.kept, meetings: meetings) }
+                // Stopped while the call goes on, for a reason of its own.
+                if let off = meetings.flow.notesOff, off.reason != .limit {
+                    NotesOffLine(off: off, meetings: meetings)
+                }
             }
             .modifier(BannerBox())
         case .ready(_, let call):
@@ -181,6 +216,19 @@ private struct NotesBeingTaken: View {
                 StartCheckStrip(check: check, inPerson: call.isInPerson, meetings: meetings)
             }
             if !meetings.isPaused { health }
+            // Voices are on every plan, but the model comes by itself after
+            // the first launch: until it is here, say why everyone is "Them".
+            if meetings.voicesWaitForModel {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "person.2")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .accessibilityHidden(true)
+                    Text(CallVoiceModel.notHereYetLine)
+                        .font(Theme.chrome(10.5))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(Theme.textSecondary)
+            }
             jotField
             if !headsUpOver { headsUp }
             // Free's last five minutes: said where the notes are, so the
@@ -200,7 +248,7 @@ private struct NotesBeingTaken: View {
             // Past it, still heard: what the notes cover, and the way to
             // the rest. Grey: news about the notes, nothing to answer.
             if meetings.limitWord == .stillListening {
-                NotesOnPlus(.stillListening, meetings: meetings)
+                NotesOnPro(.stillListening, meetings: meetings)
             }
         }
         .task(id: firstStarted) {
@@ -407,6 +455,13 @@ private struct NotesBeingTaken: View {
 
     @ViewBuilder
     private var health: some View {
+        // First: nothing said from here on is kept until it works again.
+        if let saving = meetings.savingLine {
+            Text(saving)
+                .font(Theme.chrome(10.5))
+                .foregroundStyle(Theme.needs)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         if meetings.health.yoursMissing, meetings.microphoneRefused {
             // A refused microphone is the one cause that can be named, and
             // fixed from here. Not while the start check says it already.
@@ -570,7 +625,7 @@ private struct NotesReady: View {
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(Theme.done)
                 }
-                Text((tooLittle ? CallNotesPanel.tooLittleSaid : later ? CallNotesPanel.notesLater : String(localized: "Notes ready"))
+                Text((CallNotesPanel.line(meetings.readyOutcome) ?? String(localized: "Notes ready"))
                      + " · \(title)")
                     .font(Theme.chrome(11, .medium))
                     .foregroundStyle(Theme.textPrimary)
@@ -593,12 +648,28 @@ private struct NotesReady: View {
                     .font(Theme.chrome(10.5))
                     .foregroundStyle(Theme.textSecondary)
             }
-            if meetings.flow.stoppedAtLimit {
-                NotesOnPlus(.stoppedAtLimit, meetings: meetings)
+            if meetings.flow.stoppedAtLimit, meetings.flow.notesOff?.reason != .sealFailed {
+                NotesOnPro(.stoppedAtLimit, meetings: meetings)
             } else if meetings.flow.locked {
-                NotesOnPlus(.kept, meetings: meetings)
-            } else if !tooLittle, meetings.voicesHint {
-                NotesOnPlus(.voices, meetings: meetings)
+                NotesOnPro(.kept, meetings: meetings)
+            }
+            if let off = meetings.flow.notesOff, off.reason != .limit {
+                NotesOffLine(off: off, meetings: meetings)
+            }
+            if let why = meetings.readySavedWhy {
+                // Said with the tick, so a saved transcript is never taken
+                // for notes. Quiet: the transcript is the news.
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(why.line)
+                        .font(Theme.chrome(10.5))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 6)
+                    if why.offersPro {
+                        NotesPill("See Pro", quiet: true) { meetings.showPlans() }
+                            .help("Opens Airlock's plans")
+                    }
+                }
             }
             if let waiting = meetings.readyWaiting {
                 Text(waiting)
@@ -659,8 +730,7 @@ private struct NotesReady: View {
             // will be written.
             if let until = meetings.readyAllowance {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(CloudNotesAllowance.message(until: until, macWrites: meetings.readyAllowanceMacWrites,
-                                                     plan: CloudNotesService.shared.plan()))
+                    Text(CloudNotesAllowance.message(until: until, macWrites: meetings.readyAllowanceMacWrites))
                         .font(Theme.chrome(10.5))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -687,15 +757,13 @@ private struct NotesReady: View {
     }
 }
 
-/// Under notes on Free, what Plus would have done, and the way to it.
+/// Under notes on Free, what Pro would have done, and the way to it.
 /// Quiet grey: it is news about the notes, not something to answer.
-private struct NotesOnPlus: View {
+private struct NotesOnPro: View {
     enum Said {
         /// Free's limit stopped the notes, being written or ready: how much
-        /// was kept, and the voices too when they were all "Them".
+        /// was kept.
         case stoppedAtLimit
-        /// A call the limit didn't stop, whose other side was all "Them".
-        case voices
         /// Past Free's limit and still heard: the rest is sealed.
         case stillListening
         /// Locked notes, written or ready: how much is kept, and until when.
@@ -712,8 +780,7 @@ private struct NotesOnPlus: View {
 
     private var line: String {
         switch said {
-        case .stoppedAtLimit: MeetingNotesFlow.LimitWord.stopped.line(voicesToo: meetings.voicesHint)
-        case .voices: FreeVoicesHint.afterCall
+        case .stoppedAtLimit: MeetingNotesFlow.LimitWord.stopped.line
         case .stillListening: MeetingNotesFlow.LimitWord.stillListening.line
         case .kept:
             meetings.readyLocked.map { LockedCallWords.ready(minutes: $0.minutes, until: $0.until) }
@@ -728,8 +795,37 @@ private struct NotesOnPlus: View {
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 6)
-            NotesPill("See Plus", quiet: true) { meetings.showPlans() }
+            NotesPill("See Pro", quiet: true) { meetings.showPlans() }
                 .help("Opens Airlock's plans")
+        }
+    }
+}
+
+/// Why no notes are being taken of a call that goes on
+/// (`MeetingNotesFlow.notesOff`), with the one way on: "Start again" where
+/// starting can work, "See Pro" where Free's 60 minutes are what ran out.
+private struct NotesOffLine: View {
+    let off: MeetingNotesFlow.NotesOff
+    let meetings: MeetingNotesModel
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(off.line)
+                .font(Theme.chrome(10.5))
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 6)
+            if off.reason.canStartAgain {
+                // In the room, new notes can't start while the last are
+                // still being written (`MeetingNotesFlow.handButton`).
+                if !(off.call.isInPerson && meetings.handButton == .busy) {
+                    NotesPill("Start again", prominent: true) { meetings.takeNotesAgain() }
+                        .help("Takes notes of this call again")
+                }
+            } else {
+                NotesPill("See Pro", quiet: true) { meetings.showPlans() }
+                    .help("Opens Airlock's plans")
+            }
         }
     }
 }
@@ -933,18 +1029,29 @@ extension EnvironmentValues {
     /// The call pill's mark for call notes, set where the compact island is
     /// drawn so `CallPill` needs no model.
     @Entry var callNotesMark: MeetingNotesFlow.PillMark = .none
-    /// Free's word about the notes' limit, and since when (`CallPill`).
+    /// What the pill says beyond the notes' mark, and since when (`CallPill`).
     @Entry var callNotesLimit: CallNotesLimit?
 }
 
-/// Free's word about the notes' limit, as the call pill gets it.
+/// What the call pill says beyond the notes' mark (`CallPillNotice`: Free's
+/// limit, notes that stopped, a side not heard), as the pill gets it.
 struct CallNotesLimit: Equatable {
-    let word: MeetingNotesFlow.LimitWord
+    let notice: CallPillNotice
     let since: Date
+
+    init(notice: CallPillNotice, since: Date) {
+        self.notice = notice
+        self.since = since
+    }
+
+    /// Free's word about the notes' limit.
+    init(word: MeetingNotesFlow.LimitWord, since: Date) {
+        self.init(notice: .limit(word), since: since)
+    }
 
     /// Whether the closed notch still says it at `now`.
     func shows(at now: Date) -> Bool {
         let shown = now.timeIntervalSince(since)
-        return shown >= 0 && shown < MeetingNotesFlow.LimitWord.pillFor
+        return shown >= 0 && shown < CallPillNotice.wordFor
     }
 }

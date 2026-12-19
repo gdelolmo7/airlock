@@ -2,7 +2,7 @@ import AirlockCore
 import SwiftUI
 
 /// Free's reminder above the widgets: Bloub worried in its working blue, what
-/// just happened on this Mac, what Plus would have done, and two buttons.
+/// just happened on this Mac, what Pro would have done, and two buttons.
 ///
 /// **Never orange.** Amber is an agent waiting on an answer; a reminder waits
 /// on nothing, so it wears the blue of the "You're on Free now" card and the
@@ -10,7 +10,7 @@ import SwiftUI
 /// The week's card met no limit, so it wears that card's calm face instead.
 struct UpgradeReminderCard: View {
     let reminder: UpgradeReminder
-    var onSeePlus: () -> Void
+    var onSeePro: () -> Void
     var onNotNow: () -> Void
 
     static func face(for reminder: UpgradeReminder) -> BloubExpression {
@@ -35,7 +35,7 @@ struct UpgradeReminderCard: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .accessibilityAddTraits(.isHeader)
-                    PlanTag(.plus)
+                    PlanTag(.pro)
                         .fixedSize()
                 }
                 .padding(.bottom, 4)
@@ -51,7 +51,7 @@ struct UpgradeReminderCard: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color.white.opacity(0.04))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(PlanTag.plus.opacity(0.28), lineWidth: 1))
+                    .strokeBorder(PlanTag.pro.opacity(0.28), lineWidth: 1))
         )
         .accessibilityElement(children: .contain)
     }
@@ -89,8 +89,8 @@ struct UpgradeReminderCard: View {
 
     private var buttons: some View {
         HStack(spacing: 8) {
-            Button(action: onSeePlus) {
-                Text("See Plus")
+            Button(action: onSeePro) {
+                Text("See Pro")
                     .font(Theme.chrome(12, .semibold))
                     .foregroundStyle(accent)
                     .padding(.horizontal, 14)
@@ -132,50 +132,5 @@ struct UpgradeReminderCard: View {
                     .accessibilityHidden(true)
             }
         }
-    }
-}
-
-/// One quiet line where Free leaves something out: under a full clipboard, on
-/// an agent's row while it asks in its terminal. Always there while it is
-/// true, never a card, never a sound; "See Plus" opens Plans.
-struct PlanLimitLine: View {
-    let text: String
-    var onSeePlus: () -> Void
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Image(systemName: "info.circle")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(Theme.textTertiary)
-                .accessibilityHidden(true)
-            Text(text)
-                .font(Theme.chrome(11))
-                .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            Button(action: onSeePlus) {
-                HStack(spacing: 3) {
-                    Text("See Plus")
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 8.5, weight: .bold))
-                }
-                .font(Theme.chrome(11, .semibold))
-                .foregroundStyle(PlanTag.plusText)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .clickable()
-            .fixedSize()
-            .help(FreeCard.prices)
-            .accessibilityHint("Opens Plans in Settings")
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(PlanTag.plus.opacity(0.05))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(PlanTag.plus.opacity(0.18), lineWidth: 1))
-        )
     }
 }

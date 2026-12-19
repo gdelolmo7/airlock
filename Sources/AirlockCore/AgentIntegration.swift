@@ -40,11 +40,17 @@ public protocol HookInstaller: Sendable {
     /// Subscribe an existing install to events added since it was written,
     /// touching nothing else, and return them. Never installs.
     @discardableResult func upgrade() throws -> [String]
+    /// The programs this install's own entries run, as the settings file
+    /// names them — for noticing one that is no longer there
+    /// (`connectionStatus`). Empty when nothing is installed.
+    func hookProgramPaths() -> [String]
 }
 
 extension HookInstaller {
     /// An installer whose events have not grown has nothing to add.
     @discardableResult public func upgrade() throws -> [String] { [] }
+    /// An installer that cannot say is never called broken on a guess.
+    public func hookProgramPaths() -> [String] { [] }
 }
 
 /// What launch does with every agent's hooks: `HookInstaller.upgrade`, one

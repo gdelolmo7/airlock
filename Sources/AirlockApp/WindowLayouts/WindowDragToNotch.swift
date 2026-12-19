@@ -91,11 +91,7 @@ final class WindowDragToNotch {
         let hovered = picker.layout(at: pointer)
         strip.hover(hovered)
         if let hovered {
-            // On Free the outline still shows where it would go, and says
-            // what it needs; letting go moves nothing.
-            let name = model.movesWindows ? hovered.name
-                : String(localized: "\(hovered.name) · Comes with Plus")
-            outline.show(hovered.frame(in: screen.visibleFrame), name: name)
+            outline.show(hovered.frame(in: screen.visibleFrame), name: hovered.name)
         } else {
             outline.hide()
         }

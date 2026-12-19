@@ -49,7 +49,6 @@ final class DeskClipsPublisher {
         withObservationTracking {
             _ = clipboard.history
             _ = clipboard.isEnabled
-            _ = clipboard.planShows
         } onChange: { [weak self] in
             Task { @MainActor in
                 self?.refresh()
@@ -66,7 +65,7 @@ final class DeskClipsPublisher {
             let thumbs = self.shared.appendingPathComponent(DeskClips.thumbsFolder, isDirectory: true)
             try? FileManager.default.createDirectory(at: thumbs, withIntermediateDirectories: true)
             let snapshot = DeskClips.make(
-                self.clipboard.history.items, planShows: self.clipboard.planShows,
+                self.clipboard.history.items,
                 isOn: self.clipboard.isEnabled, surface: self.surface()
             ) { item in
                 guard item.isImage, let source = self.clipboard.imageURL(for: item) else { return nil }

@@ -27,6 +27,9 @@ public enum CallLive {
         case tooLittleSaid
         /// Over and saved, its notes written online later.
         case later
+        /// Over and saved with its transcript, without notes
+        /// (`CallNotesPanel.Ready.saved`).
+        case saved
         /// Over too soon to keep: the folder goes unless the call comes back.
         case tooShort
         /// The notes stopped, and why.
@@ -55,6 +58,7 @@ public enum CallLive {
         case nil, .failed: return .writing
         case .saved(.tooLittleSaid, _): return .tooLittleSaid
         case .saved(.later, _): return .later
+        case .saved(.saved, _): return .saved
         case .saved(.notes, let todos): return .ready(todos: todos)
         }
     }
@@ -65,9 +69,40 @@ public enum CallLive {
     }
 
     /// "Call ended · 13 min", across the transcript under its last line.
-    public static func endedLine(_ record: MeetingRecord) -> String? {
+    /// `notesStopped`: the notes ended and the call goes on
+    /// (`MeetingNotesFlow.notesOff`), so it is the notes that are said to
+    /// have stopped, never the call.
+    public static func endedLine(_ record: MeetingRecord, notesStopped: Bool = false) -> String? {
         guard let end = record.endedAt else { return nil }
-        return String(localized: "Call ended · \(CallsCard.length(from: record.startedAt, to: end))")
+        let length = CallsCard.length(from: record.startedAt, to: end)
+        return notesStopped || stoppedAtLimitUnkept(record)
+            ? String(localized: "Notes stopped · \(length)")
+            : String(localized: "Call ended · \(length)")
+    }
+
+    /// The plan's limit stopped the notes and nothing past it was kept.
+    static func stoppedAtLimitUnkept(_ record: MeetingRecord) -> Bool {
+        record.stoppedAtLimit != nil && record.locked == nil && record.openedMinutes == nil
+    }
+
+    /// Across the transcript where Free's limit fell, so the lines don't
+    /// simply stop coming: what is heard from there on is kept for Pro
+    /// (sealed, `MeetingRecord.locked`), or the notes stopped there. Nil on
+    /// a call the limit never touched, and once a paid plan opened it.
+    public static func limitLine(_ record: MeetingRecord) -> String? {
+        if let part = record.locked {
+            return part.removedAt == nil
+                ? String(localized: "From here on, kept \(LockedCallWords.keptDays) days for Pro")
+                : nil
+        }
+        guard stoppedAtLimitUnkept(record) else { return nil }
+        return String(localized: "Free's notes stop here, at \(PlanLimits.freeNotesListenMinutes) minutes")
+    }
+
+    /// Beside the title once the notes are over: "Ended", or that only the
+    /// notes stopped while the call goes on.
+    public static func overWord(_ record: MeetingRecord, notesStopped: Bool) -> String {
+        notesStopped || stoppedAtLimitUnkept(record) ? String(localized: "Notes stopped") : String(localized: "Ended")
     }
 
     /// "3 new lines": what arrived while the person read further up.

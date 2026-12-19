@@ -88,4 +88,27 @@ public enum HookBinaryStager {
         try stage(from: source, to: destination)
         return true
     }
+
+    /// Put the staged copy back when an agent's settings still run it and it
+    /// is gone.
+    ///
+    /// `refreshIfInstalled` reads a missing file as "never installed" and
+    /// leaves it alone, which is right when nothing points there. But the
+    /// file can also go missing under a working install (a cleaner app, a
+    /// home folder tidied by hand), and then every hook fails open: no
+    /// session shows and nothing says why. `pointedAtBy` is what the
+    /// installers read out of the agents' settings, so this only ever
+    /// restores something the person had connected, never installs.
+    ///
+    /// - Returns: true when it actually restored it.
+    @discardableResult
+    public static func restoreIfMissing(near executable: URL?, pointedAtBy programs: [String],
+                                        destination: URL = defaultStagedURL()) throws -> Bool {
+        guard !FileManager.default.fileExists(atPath: destination.path) else { return false }
+        let wanted = destination.standardizedFileURL.path
+        guard programs.contains(where: { URL(fileURLWithPath: $0).standardizedFileURL.path == wanted }),
+              let source = locateSourceHook(near: executable) else { return false }
+        try stage(from: source, to: destination)
+        return true
+    }
 }

@@ -40,7 +40,7 @@ private actor UnlockServer {
 final class CallUnlockServiceTests: XCTestCase {
     private let startedAt = Date(timeIntervalSince1970: 1_791_468_600)
     private let server = Curve25519.KeyAgreement.PrivateKey()
-    private let plus = PlanSnapshot(plan: .plus, isPaid: true)
+    private let pro = PlanSnapshot(plan: .pro, isPaid: true)
 
     private var suite = ""
     private var defaults: UserDefaults!
@@ -91,12 +91,12 @@ final class CallUnlockServiceTests: XCTestCase {
         try String(contentsOf: folder.appendingPathComponent(MeetingFiles.transcriptName), encoding: .utf8)
     }
 
-    func testOnPlusTheCallOpensAndTheTranscriptIsWhole() async throws {
+    func testOnProTheCallOpensAndTheTranscriptIsWhole() async throws {
         let folder = try lockedCall()
         XCTAssertFalse(try transcript(folder).contains("budget"))
         let unlockServer = UnlockServer(server)
         var changed = 0
-        let service = service(unlockServer, plan: plus)
+        let service = service(unlockServer, plan: pro)
         service.onChanged = { changed += 1 }
         await service.look()
 
@@ -123,7 +123,7 @@ final class CallUnlockServiceTests: XCTestCase {
     func testACallTheNotesHoldIsLeftForLater() async throws {
         let folder = try lockedCall()
         let unlockServer = UnlockServer(server)
-        let service = service(unlockServer, plan: plus)
+        let service = service(unlockServer, plan: pro)
         service.isHolding = { $0.lastPathComponent == folder.lastPathComponent }
         await service.look()
         let asked = await unlockServer.asked
@@ -141,21 +141,94 @@ final class CallUnlockServiceTests: XCTestCase {
         XCTAssertEqual(part.removedAt, week)
     }
 
+    func testTheDayBeforeTheMacSaysSoOnceAndNothingMoreWhenItGoes() async throws {
+        let folder = try lockedCall()
+        let week = CallLock.keptUntil(startedAt: startedAt)
+        var said: [String] = []
+        let dayBefore = service(UnlockServer(server), plan: .free, now: week.addingTimeInterval(-3_600))
+        dayBefore.notify = { notice, _ in said.append(notice.title) }
+        await dayBefore.look()
+        await dayBefore.look()
+        XCTAssertEqual(said, ["The rest of a call is kept until tomorrow"], "once, however often it looks")
+        XCTAssertNotNil(store.loadRecord(in: folder)?.locked?.warnedAt)
+        XCTAssertNotNil(store.loadRecord(in: folder)?.locked?.key, "still there")
+
+        let after = service(UnlockServer(server), plan: .free, now: week)
+        after.notify = { notice, _ in said.append(notice.title) }
+        await after.look()
+        XCTAssertNil(store.loadRecord(in: folder)?.locked?.key)
+        XCTAssertEqual(said.count, 1, "warned the day before: not said again as it goes")
+    }
+
+    func testAPartThatGoesUnwarnedSaysSoThen() async throws {
+        let folder = try lockedCall()
+        var said: [(String, String)] = []
+        // The Mac was off through its last day.
+        let late = service(UnlockServer(server), plan: .free,
+                           now: CallLock.keptUntil(startedAt: startedAt).addingTimeInterval(86_400))
+        late.notify = { notice, name in said.append((notice.title, name)) }
+        await late.look()
+        await late.look()
+        XCTAssertEqual(said.map(\.0), ["The rest of a call was removed"])
+        XCTAssertEqual(said.first?.1, folder.lastPathComponent, "a click opens that call")
+    }
+
+    func testOnProAServerThatCantBeReachedLeavesTheReasonAndKeepsThePartPastItsWeek() async throws {
+        let folder = try lockedCall()
+        let week = CallLock.keptUntil(startedAt: startedAt)
+        let down = UnlockServer(server, answers: [.unavailable, .unavailable])
+        var changed = 0
+        let first = service(down, plan: pro)
+        first.onChanged = { changed += 1 }
+        await first.look()
+        XCTAssertEqual(store.loadRecord(in: folder)?.locked?.problem, .unreachable, "the page says why")
+        XCTAssertEqual(changed, 1)
+
+        // The week ends with the server still down: kept, and asked again.
+        var said = 0
+        let atWeek = service(down, plan: pro, now: week.addingTimeInterval(60))
+        atWeek.notify = { _, _ in said += 1 }
+        await atWeek.look()
+        XCTAssertNotNil(store.loadRecord(in: folder)?.locked?.key, "paid for: not removed for a failure that may clear")
+        XCTAssertEqual(said, 0)
+
+        // The server is back: the call opens.
+        await service(down, plan: pro, now: week.addingTimeInterval(3_600)).look()
+        XCTAssertNil(store.loadRecord(in: folder)?.locked)
+        XCTAssertEqual(store.loadRecord(in: folder)?.openedMinutes, 12)
+    }
+
+    func testARefusalAboutTheLicenceIsSaidOnEveryLockedCall() async throws {
+        let one = try lockedCall()
+        var other = try XCTUnwrap(store.loadRecord(in: one))
+        other.startedAt = startedAt.addingTimeInterval(-86_400)
+        other.endedAt = other.startedAt.addingTimeInterval(42 * 60)
+        let two = try store.makeFolder(for: other)
+        try store.saveTranscript(other, in: two)
+        let unlockServer = UnlockServer(server, answers: [.otherMachine])
+        await service(unlockServer, plan: pro).look()
+        let asked = await unlockServer.asked
+        XCTAssertEqual(asked, 1, "one refusal about the licence is enough to stop asking")
+        XCTAssertEqual(store.loadRecord(in: one)?.locked?.problem, .otherMac)
+        XCTAssertEqual(store.loadRecord(in: two)?.locked?.problem, .otherMac)
+    }
+
     func testACallThatWontOpenIsNotAskedAgain() async throws {
         let folder = try lockedCall()
         let unlockServer = UnlockServer(server, answers: [.wontOpen])
-        let service = service(unlockServer, plan: plus)
+        let service = service(unlockServer, plan: pro)
         await service.look()
         await service.look()
         let asked = await unlockServer.asked
         XCTAssertEqual(asked, 1)
         XCTAssertNotNil(store.loadRecord(in: folder)?.locked?.key, "kept until its week ends")
+        XCTAssertEqual(store.loadRecord(in: folder)?.locked?.problem, .cantOpen, "and its page says it can't open")
     }
 
     func testARefusedLicenceStopsTheRoundAndAsksNextTime() async throws {
         _ = try lockedCall()
         let unlockServer = UnlockServer(server, answers: [.notPaid, .unavailable])
-        let service = service(unlockServer, plan: plus)
+        let service = service(unlockServer, plan: pro)
         await service.look()
         await service.look()
         await service.look()

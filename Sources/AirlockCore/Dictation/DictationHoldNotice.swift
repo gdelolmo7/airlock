@@ -55,6 +55,14 @@ public enum DictationHoldNotice: Equatable, Sendable {
     case reachedLimit(minutes: Int)
     /// Tidying up failed or was refused, so the words went in as spoken.
     case tidyingFailed
+    /// "Tidy up what I said" is on and this Mac has no Apple Intelligence to
+    /// do it with, so every dictation goes in as spoken. Only Settings said
+    /// why, and nobody dictating is looking at Settings. Said once, ever,
+    /// after such a dictation (`tidyingOutOfReach`). `switchedOff` is the Mac
+    /// that could run it and has it off; `copied` is a dictation that went to
+    /// the clipboard because Airlock doesn't type, which this card then says
+    /// too, so it never takes the place of where the words are.
+    case tidyingNeedsAppleIntelligence(switchedOff: Bool, copied: Bool)
     /// Another app holds secure keyboard input — a password field, usually —
     /// which is why this hold took a second to open. `holder` is that app's
     /// name when it can be found.
@@ -80,6 +88,9 @@ public enum DictationHoldNotice: Equatable, Sendable {
         case typeForMe
         /// Puts the fixed word on "Words to know".
         case rememberWord
+        /// Settings › Dictation, at "Tidy up what I said", where the switch
+        /// and the way to Apple Intelligence are.
+        case openTidySettings
 
         public var button: String {
             switch self {
@@ -88,6 +99,7 @@ public enum DictationHoldNotice: Equatable, Sendable {
             case .chooseLanguage: return String(localized: "Choose language…")
             case .typeForMe: return String(localized: "Type for me")
             case .rememberWord: return String(localized: "Remember")
+            case .openTidySettings: return String(localized: "Open Settings")
             }
         }
     }
@@ -134,6 +146,11 @@ public enum DictationHoldNotice: Equatable, Sendable {
             return String(localized: "Dictation stops at \(minutes) minutes. Everything before that was typed.")
         case .tidyingFailed:
             return Self.tidyingFailedSentence
+        case .tidyingNeedsAppleIntelligence(let switchedOff, let copied):
+            let why = switchedOff
+                ? String(localized: "Your words weren't tidied up. That needs Apple Intelligence, which is switched off on this Mac.")
+                : String(localized: "Your words weren't tidied up. That needs Apple Intelligence, which this Mac can't run.")
+            return copied ? Self.onTheClipboardSentence + " " + why : why
         case .secureInput(let holder):
             if let holder {
                 return String(localized: "\(holder) is keeping your typing private, so the notch waits a second before it opens.")
@@ -153,6 +170,7 @@ public enum DictationHoldNotice: Equatable, Sendable {
         case .noSpeechModel: return .chooseLanguage
         case .offerTyping: return .typeForMe
         case .rememberWord: return .rememberWord
+        case .tidyingNeedsAppleIntelligence: return .openTidySettings
         default: return nil
         }
     }
@@ -163,7 +181,7 @@ public enum DictationHoldNotice: Equatable, Sendable {
             return .problem
         case .microphoneAllowed, .nothingCaught, .copiedNowhereToType, .copiedAfterKeyOrClick, .copiedNotSeenLanding,
              .copiedToPaste, .offerTyping,
-             .reachedLimit, .tidyingFailed, .secureInput, .rememberWord, .rememberedWord:
+             .reachedLimit, .tidyingFailed, .tidyingNeedsAppleIntelligence, .secureInput, .rememberWord, .rememberedWord:
             return .note
         }
     }
@@ -182,7 +200,7 @@ public enum DictationHoldNotice: Equatable, Sendable {
             return "doc.on.clipboard"
         case .offerTyping: return "keyboard"
         case .reachedLimit: return "timer"
-        case .tidyingFailed: return "wand.and.stars"
+        case .tidyingFailed, .tidyingNeedsAppleIntelligence: return "wand.and.stars"
         case .secureInput: return "lock"
         case .rememberWord, .rememberedWord: return "character.book.closed"
         }
@@ -221,11 +239,30 @@ public enum DictationHoldNotice: Equatable, Sendable {
     /// they were copied, when they were.
     public static func afterDelivery(copied: Bool, afterKeyOrClick: Bool = false,
                                      reachedLimit: Bool, limitMinutes: Int = 5,
-                                     tidyingFailed: Bool) -> DictationHoldNotice? {
+                                     tidyingFailed: Bool,
+                                     tidyingOutOfReach: DictationHoldNotice? = nil) -> DictationHoldNotice? {
         if copied { return afterKeyOrClick ? .copiedAfterKeyOrClick : .copiedNowhereToType }
         if reachedLimit { return .reachedLimit(minutes: limitMinutes) }
         if tidyingFailed { return .tidyingFailed }
-        return nil
+        return tidyingOutOfReach
+    }
+
+    /// The one card that says tidying up can't happen on this Mac, or nil.
+    ///
+    /// Only with the switch on (`wanted`), only where there is no Apple
+    /// Intelligence to wait for, and only until it has been said once
+    /// (`saidBefore`): after that the row in Settings › Dictation carries it,
+    /// and a card after every dictation would be the app nagging about a Mac
+    /// the person cannot change. A model that is still downloading says
+    /// nothing here: that ends by itself.
+    public static func tidyingOutOfReach(_ availability: ModelAvailability, wanted: Bool,
+                                         saidBefore: Bool, copied: Bool = false) -> DictationHoldNotice? {
+        guard wanted, !saidBefore else { return nil }
+        switch availability {
+        case .needsAppleIntelligence: return .tidyingNeedsAppleIntelligence(switchedOff: true, copied: copied)
+        case .deviceNotEligible: return .tidyingNeedsAppleIntelligence(switchedOff: false, copied: copied)
+        case .ready, .modelNotReady, .unknown: return nil
+        }
     }
 
     /// What to say when the words went to the clipboard because Airlock

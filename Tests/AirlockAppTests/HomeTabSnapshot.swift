@@ -17,7 +17,6 @@ import XCTest
 @MainActor
 final class HomeTabSnapshot: XCTestCase {
     private static let sectionWidth: CGFloat = 640 - 2 * 10
-    private static let sideColumn: CGFloat = (640 - 2 * 10 - PanelStackMetrics.columnGap) / 2
 
     func testDrawHome() throws {
         let destination = ProcessInfo.processInfo.environment["AIRLOCK_HOME_PNG"] ?? ""
@@ -65,31 +64,18 @@ final class HomeTabSnapshot: XCTestCase {
         }
     }
 
-    /// The controls beside the Sound card, as Home lays them out since
-    /// 2026-10-01: leading and trailing columns, `PanelStackMetrics.columnGap`
-    /// apart, each card alone in its column and so filling the row
-    /// (`fillsPairedRow`), with Sound's levels at its foot as
-    /// `SoundSectionView` puts them.
+    /// The controls over the sound line, as Home stacks them since 2026-12-17.
     private func controls(on: Set<SystemControlsModel.Control>, openWiFi: Bool = false) -> some View {
-        HStack(alignment: .top, spacing: PanelStackMetrics.columnGap) {
+        VStack(spacing: 8) {
             ControlRail(shown: SystemControlsModel.Control.allCases,
                         isOn: { on.contains($0) },
                         openStrip: openWiFi ? .wifi : nil)
                 .modifier(HomeCardBackground())
-                .frame(width: Self.sideColumn)
-            VStack(alignment: .leading, spacing: 10) {
-                SoundCardHeader(device: "MacBook Pro Speakers", canSwitch: true, isChoosing: false,
-                                stacked: true)
-                Spacer(minLength: 0)
-                LevelRows(output: LevelSource(id: "output", name: "Volume", value: 0.62, isMuted: false,
-                                              isIdle: false, icon: nil, symbol: "speaker.wave.2.fill",
-                                              mute: (name: "Mute", run: {}), failure: nil, set: { _ in }),
-                          apps: [], hidden: 0)
-            }
-            .modifier(HomeCardBackground())
-            .frame(width: Self.sideColumn)
+            SoundLine(output: LevelSource(id: "output", name: "Volume", value: 0.62, isMuted: false,
+                                          isIdle: false, icon: nil, symbol: "speaker.wave.2.fill",
+                                          mute: (name: "Mute", run: {}), failure: nil, set: { _ in }),
+                      device: "MacBook Pro Speakers", opens: true, isOpen: false)
+                .modifier(HomeCardBackground())
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .environment(\.fillsPairedRow, true)
     }
 }

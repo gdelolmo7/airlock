@@ -50,6 +50,14 @@ final class SettingsModel {
 
     private(set) var agents: [AgentRow] = []
 
+    /// Airlock's own end of the link to the agents is down (`AgentLink`),
+    /// kept in step with `AppModel.agentLinkDown` by the app delegate. The
+    /// rows below would otherwise all read "Connected" over a link nothing
+    /// arrives through.
+    var agentLinkDown = false
+    /// "Try again" on that card.
+    @ObservationIgnored var onRetryAgentLink: (() -> Void)?
+
     /// Which file the Rules pane is editing.
     ///
     /// PERSISTED, and that is not a convenience. Sessions are pruned within
@@ -293,7 +301,9 @@ final class SettingsModel {
                     kind: integration.kind,
                     name: integration.kind.displayName,
                     configPath: installer.configPath,
-                    status: installer.status()
+                    // Not `status()`: settings that run a program which is
+                    // no longer there are not connected, whatever they say.
+                    status: installer.connectionStatus()
                 )
             }
         onHookStatusChange?()

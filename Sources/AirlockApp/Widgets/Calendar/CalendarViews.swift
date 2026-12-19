@@ -2,9 +2,9 @@ import AirlockCore
 import SwiftUI
 import EventKit
 
-/// A week at a glance: month, then today and the six days after it, today
-/// ringed. Forward-looking rather than centred on today — yesterday's date is
-/// dead width in a column this narrow, and the agenda below is upcoming too.
+/// The days ahead across the top of the Dashboard: month, then today and the
+/// two weeks after it, today ringed. Forward-looking rather than centred on
+/// today, because the agenda below is upcoming too.
 ///
 /// Re-evaluates on a slow tick so the highlight follows midnight without a
 /// panel reopen.
@@ -23,7 +23,7 @@ struct WeekStripView: View {
 
     /// The narrowest a day may be. The real width shares the strip out so
     /// only whole days show (`DayStripFit`).
-    private static let minimumCellWidth: CGFloat = 30
+    private static let minimumCellWidth: CGFloat = 40
     private static let cellSpacing: CGFloat = 2
     /// The strip's measured width, for the drag. The cells size themselves in
     /// layout, so this is never what decides how they look.
@@ -43,22 +43,9 @@ struct WeekStripView: View {
             let days = dayRange(from: today, calendar: cal)
 
             VStack(alignment: .leading, spacing: 4) {
-                // **The week strip stays here — decided, not overlooked.**
-                //
-                // The design bundle's home column drops it and footnotes "week
-                // strip → calendar tab", i.e. it moves to a tab that does not
-                // exist. Asked directly, the owner kept it: the strip is the
-                // date context the agenda is read against, and a two-event list
-                // under a bare date is less use than the same list under a week
-                // you can see yourself in.
-                //
-                // So a later pass measuring this column against the mockup will
-                // find a difference that is a choice. Leave it.
-
                 // Date on the left, SCOPE on the right. The agenda below is not
-                // "your calendar" — it is the next day of it — and a column of
-                // two events under a bare date reads as a suspiciously empty
-                // week rather than as a deliberately short horizon.
+                // "your calendar", it is the next day of it, and two events under
+                // a bare date read as a suspiciously empty week.
                 HStack(alignment: .firstTextBaseline) {
                     Text(monthLabel(today: today, calendar: cal))
                         .font(Theme.chrome(12, .semibold))
@@ -194,58 +181,50 @@ struct CalendarSectionView: View {
     /// Settings at the calendar list, for the "nothing ticked" card.
     var onChooseCalendars: () -> Void = {}
 
-    var body: some View {
-        Group {
-            if let card = calendar.accessCard {
-                accessRow(card)
-            } else {
-                // The strip is the date context; the rows below are the agenda.
-                // Both states get it — a week with nothing in it is still worth
-                // orienting you.
-                VStack(alignment: .leading, spacing: 8) {
-                    WeekStripView()
-                    if calendar.selection.readsNothing {
-                        ProblemCard(icon: "calendar", sentence: CalendarWidgetModel.nothingTicked,
-                                    button: CalendarWidgetModel.chooseCalendars, action: onChooseCalendars)
-                    } else if calendar.isLoadingDay {
-                        AgendaSkeletonView()
-                    } else if agenda.isEmpty {
-                        // Access granted but nothing scheduled — say so, don't
-                        // render a blank hole (the 'still doesn't show' bug).
-                        HStack(spacing: 6) {
-                            Image(systemName: "calendar")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(Theme.textTertiary)
-                            Text(emptyNote)
-                                .font(Theme.chrome(11))
-                                .foregroundStyle(Theme.textSecondary)
-                            Spacer()
-                        }
-                        .padding(.horizontal, 4)
-                    } else {
-                        VStack(alignment: .leading, spacing: 8) {
-                            // Above the timed rows and out of their list, so a
-                            // day with two "OOO" markers lays its meetings out
-                            // at the same y as a day with none.
-                            if !allDayEvents.isEmpty {
-                                AllDayStripView(events: allDayEvents)
-                            }
-                            if !timedEvents.isEmpty {
-                                TimedAgendaView(events: timedEvents, day: calendar.selectedDay)
-                            }
-                        }
-                        .padding(10)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(Theme.rowFill)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .strokeBorder(Theme.rowStroke, lineWidth: 1)
-                                )
-                        )
-                    }
+    /// The agenda. Its date context is the strip above the columns
+    /// (`WeekStripWidget`).
+    @ViewBuilder var body: some View {
+        if let card = calendar.accessCard {
+            accessRow(card)
+        } else if calendar.selection.readsNothing {
+            ProblemCard(icon: "calendar", sentence: CalendarWidgetModel.nothingTicked,
+                        button: CalendarWidgetModel.chooseCalendars, action: onChooseCalendars)
+        } else if calendar.isLoadingDay {
+            AgendaSkeletonView()
+        } else if agenda.isEmpty {
+            // Access granted but nothing scheduled — say so, don't
+            // render a blank hole (the 'still doesn't show' bug).
+            HStack(spacing: 6) {
+                Image(systemName: "calendar")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Theme.textTertiary)
+                Text(emptyNote)
+                    .font(Theme.chrome(11))
+                    .foregroundStyle(Theme.textSecondary)
+                Spacer()
+            }
+            .padding(.horizontal, 4)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                // Above the timed rows and out of their list, so a
+                // day with two "OOO" markers lays its meetings out
+                // at the same y as a day with none.
+                if !allDayEvents.isEmpty {
+                    AllDayStripView(events: allDayEvents)
+                }
+                if !timedEvents.isEmpty {
+                    TimedAgendaView(events: timedEvents, day: calendar.selectedDay)
                 }
             }
+            .padding(10)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Theme.rowFill)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Theme.rowStroke, lineWidth: 1)
+                    )
+            )
         }
     }
 

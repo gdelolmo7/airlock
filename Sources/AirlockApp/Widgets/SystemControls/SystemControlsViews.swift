@@ -472,7 +472,7 @@ struct ControlNoteLine: View {
 }
 
 /// The buttons themselves: one rail when the card has the width, two rows of
-/// three beside the Sound card (2026-10-01). The rail's 12pt gaps are what make
+/// three at half the panel, where a person can move it. The rail's 12pt gaps are what make
 /// it refuse a half-width card rather than squeeze six buttons edge to edge.
 /// Values in, so a snapshot draws exactly this.
 struct ControlRail: View {

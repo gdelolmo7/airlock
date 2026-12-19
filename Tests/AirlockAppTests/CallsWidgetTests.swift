@@ -140,18 +140,25 @@ final class CallsWidgetTests: XCTestCase {
                               title: "Budget review", todos: ["Send the numbers", "Book the room"])
         let third = try save(startingAt: Self.monday.addingTimeInterval(7_200), in: store)
         let newest = try save(startingAt: Self.monday.addingTimeInterval(10_800), in: store)
-        _ = try save(startingAt: Self.monday.addingTimeInterval(14_400), in: store, finished: false)
+        let going = try save(startingAt: Self.monday.addingTimeInterval(14_400), in: store, finished: false)
 
         let recent = RecentCalls(store: store)
+        recent.liveFolder = { going }
         XCTAssertFalse(recent.loaded)
         recent.refresh()
         await recent.settled()
 
         XCTAssertTrue(recent.loaded)
-        XCTAssertEqual(recent.rows.map(\.folder), [newest, third, budget, first])
+        XCTAssertEqual(recent.rows.map(\.folder), [newest, third, budget, first], "the call being taken is left out")
         XCTAssertEqual(recent.rows.map(\.todos), [0, 0, 2, 0])
         XCTAssertEqual(recent.rows[2].title, "Budget review")
         XCTAssertEqual(Set(recent.rows.map(\.bundleID)), ["us.zoom.xos"])
+
+        // No longer being taken, and never finished: it is listed, not lost.
+        recent.liveFolder = { nil }
+        recent.refresh()
+        await recent.settled()
+        XCTAssertEqual(recent.rows.map(\.folder), [going, newest, third, budget, first])
     }
 
     /// A Mac that has never taken notes of a call has no meetings folder. The
@@ -258,7 +265,7 @@ final class CallsWidgetTests: XCTestCase {
     }
 
     /// A call saved the way a real one is, by its folder name; with notes
-    /// when it has to-dos, and still going when not finished.
+    /// when it has to-dos, and with no end when not finished.
     private func save(startingAt start: Date, in store: MeetingStore, title: String? = nil,
                       todos: [String] = [], finished: Bool = true) throws -> String {
         let record = MeetingRecord(bundleID: "us.zoom.xos", appName: "Zoom", startedAt: start,

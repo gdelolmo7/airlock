@@ -473,7 +473,7 @@ extension MeetingFiles {
         if let waiting = waitingLine(for: writer, locale: locale, timeZone: timeZone) {
             lines += ["_\(waiting)_", ""]
         } else if notes != nil, let writer, writer.place == .mac, writer.why == .allowanceUsed {
-            lines += ["_\(allowanceUsedMacLine(backOn: writer.backOn, plan: writer.plan, locale: locale, timeZone: timeZone))_", ""]
+            lines += ["_\(allowanceUsedMacLine(backOn: writer.backOn, locale: locale, timeZone: timeZone))_", ""]
         }
         if let listened = record.stoppedAtLimit {
             lines += ["_\(coverLine(listened, of: record.endedAt?.timeIntervalSince(record.startedAt)))_", ""]
@@ -496,7 +496,7 @@ extension MeetingFiles {
                 lines += ["Nothing was heard on this call, so there is nothing to summarise.", ""]
             } else if words < MeetingNotes.minimumWords {
                 lines += [MeetingNotes.tooLittle, ""]
-            } else if let said = noModelLines(noModel, writer: writer) {
+            } else if let said = titleOnlyLines(writer) ?? noModelLines(noModel, writer: writer) {
                 lines += [said.headline, said.detail + " " + transcriptLine, ""]
             } else {
                 lines += ["No summary this time\(unavailableReason.map { ": \($0)" } ?? ".")",
@@ -520,7 +520,9 @@ extension MeetingFiles {
             lines += section(say(questionsHeading), notes.questions)
             lines += section(say(keyPointsHeading), notes.keyPoints)
         }
-        let by: String
+        // Who wrote the notes; none to name, nor a summary to warn about,
+        // on a page without them.
+        let by: String?
         if writer?.ownKey == true {
             by = OwnKeyNotes.footer(model: writer?.model) + ". "
         } else if writer?.place == .online {
@@ -529,12 +531,11 @@ extension MeetingFiles {
         } else if notes != nil {
             by = (writer?.why == .serviceDown ? serviceDownFooter : basicModelFooter) + ". "
         } else {
-            by = "Written on this Mac by Airlock. "
+            by = nil
         }
         lines += ["---", "",
-                  "_" + by
-                  + "No audio was kept. The summary is written by AI and can be wrong; "
-                  + "check the transcript before relying on it._"]
+                  by.map { "_" + $0 + noAudioKept + " The summary is written by AI and can be wrong; "
+                           + "check the transcript before relying on it._" } ?? "_\(noAudioKept)_"]
         return lines.joined(separator: "\n") + "\n"
     }
 
@@ -578,6 +579,10 @@ extension MeetingFiles {
         }
     }
 
+    /// The foot of a page without notes. Pages written before it said
+    /// "Written on this Mac by Airlock." first, and a summary warning.
+    public static let noAudioKept = "No audio was kept."
+
     /// "The full transcript is in the Transcript tab.", on a page without
     /// notes: where the window shows it, never a file name.
     public static let transcriptLine = "The full transcript is in the Transcript tab."
@@ -606,19 +611,18 @@ extension MeetingFiles {
     /// How `coverLine` begins, which the window looks for.
     public static let coverLead = "These notes cover the first "
 
-    /// Said after the day online notes come back, on Plus: the bigger plan
-    /// has more of them.
+    /// Said after the day online notes came back, on pages Plus wrote before
+    /// Pro was the only plan. Never written now; kept so those pages still
+    /// read in the Mac's language (`MeetingNotesShown`).
     public static let proHasMore = "Pro has twice as many."
 
     /// Under the date of notes the Mac wrote because this month's online
-    /// notes were used up: when they come back, and on Plus, that Pro has
-    /// more.
-    public static func allowanceUsedMacLine(backOn: Date?, plan: PlanSnapshot?, locale: Locale = .current,
+    /// notes were used up: when they come back.
+    public static func allowanceUsedMacLine(backOn: Date?, locale: Locale = .current,
                                             timeZone: TimeZone = .current) -> String {
         allowanceUsedMacLead + ", so these were written on your Mac."
             + (backOn.map { " Online notes are back on \(CloudNotesAllowance.day($0, locale: locale, timeZone: timeZone))." }
                ?? "")
-            + (plan?.plan == .plus ? " " + proHasMore : "")
     }
 
     /// How `allowanceUsedMacLine` begins.
@@ -629,28 +633,62 @@ extension MeetingFiles {
     public static let turnOnAppleIntelligence = "Turn on Apple Intelligence to get notes and to-dos."
 
     /// The first line of a page without notes on a Mac that can't run
-    /// Apple's model, on a plan that doesn't write notes online.
+    /// Apple's model, on a plan that doesn't write notes online. No page
+    /// says it since Free's have a title alone (`titleOnlyLines`); the
+    /// window still reads it on pages written before, and shows it naming
+    /// Pro (`MeetingNotesShown`).
     public static let macCantWriteNotes = "This Mac can't write notes itself. Plus writes them online, on any Mac."
+
+    /// The first line of a page without notes on a plan that has none
+    /// written: Free, and a paid plan whose payment is late.
+    public static let notesOnPro = "Notes and to-dos are on Pro."
+    /// The line after it.
+    public static let notesOnProDetail =
+        "Airlock kept the transcript and gave the call a title. Pro writes notes and to-dos online, on any Mac."
+    /// The same two lines on pages written before Plus went: read like
+    /// them, and shown naming Pro (`MeetingNotesShown`).
+    static let earlierNotesOnPlus = "Notes and to-dos are on Plus."
+    static let earlierNotesOnPlusDetail =
+        "Airlock kept the transcript and gave the call a title. Plus writes notes and to-dos online, on any Mac."
+    /// Whether a page's line is the one that says notes are on Pro, as
+    /// written now or before Plus went.
+    static func saysNotesOnPro(_ text: String) -> Bool {
+        text.hasPrefix(notesOnPro) || text.hasPrefix(earlierNotesOnPlus)
+    }
+
+    /// The first line of a page without notes because "Write notes online"
+    /// is switched off in Settings.
+    public static let notesOnlineOff = "Notes are written online, and that's switched off in Settings."
+    /// The line after it.
+    public static let notesOnlineOffDetail = "Switch on Write notes online in Settings › Voice to get notes and to-dos."
+
+    /// What a page without notes says when nothing was going to write them:
+    /// a plan that has none, or "Write notes online" switched off. Nil
+    /// otherwise, and on Lifetime, whose Mac writes them
+    /// (`PlanLimits.writesNotesOnMac`): its page says why the Mac didn't.
+    public static func titleOnlyLines(_ writer: MeetingNotesWriter?) -> (headline: String, detail: String)? {
+        guard let writer, writer.place == .mac, writer.noNotesYet == nil,
+              writer.plan?.limits.writesNotesOnMac != true else { return nil }
+        switch writer.why {
+        case .plan:
+            return (notesOnPro, notesOnProDetail)
+        case .setting:
+            return (notesOnlineOff, notesOnlineOffDetail)
+        default:
+            return nil
+        }
+    }
 
     /// What a page without notes says when the Mac had no model to write
     /// them with, or nil to say it the usual way. Apple Intelligence
     /// switched off: turn it on, unless the notes are on their way online
-    /// anyway. A Mac that can't run it: Plus can write them, unless this
-    /// plan already does, or online notes are off altogether (no writer).
+    /// anyway. Only a Mac that writes notes itself gets here (Lifetime, or
+    /// a copy without online notes), so a Mac that can't run the model has
+    /// nothing to be told but why.
     public static func noModelLines(_ availability: ModelAvailability?, writer: MeetingNotesWriter?)
         -> (headline: String, detail: String)? {
-        switch availability {
-        case .needsAppleIntelligence where writer?.waitsForOnline != true:
-            return (turnOnAppleIntelligence,
-                    "Airlock writes call notes with Apple Intelligence, which is switched off.")
-        case .deviceNotEligible:
-            guard let plan = writer?.plan, !plan.limits.writesNotesOnline, writer?.waitsForOnline != true else {
-                return nil
-            }
-            return (macCantWriteNotes, "Your transcripts are always kept, on every plan.")
-        default:
-            return nil
-        }
+        guard availability == .needsAppleIntelligence, writer?.waitsForOnline != true else { return nil }
+        return (turnOnAppleIntelligence, "Airlock writes call notes with Apple Intelligence, which is switched off.")
     }
 
     /// Under the date, on notes the Mac wrote while offline that will be
@@ -669,6 +707,22 @@ extension MeetingFiles {
     public static let noNotesFailedLine = noNotesYet
         + " The online notes service didn't answer, so Airlock will try again later."
 
+    /// Under the date once the tries are over and there are still no notes
+    /// (`CloudNotesRedo.gaveUp`). The waiting line used to just go, which
+    /// left a page with no notes and no reason. The window draws it with
+    /// "Try again" (`CallNotesNotice.gaveUp`).
+    public static let noNotesGaveUpLine =
+        "No notes. The online notes service couldn't write them, and Airlock has stopped trying."
+
+    /// `page` with its waiting line turned into `noNotesGaveUpLine`. A page
+    /// without a waiting line is left as it is.
+    public static func withGaveUpLine(_ page: String) -> String {
+        guard let range = waitingLineRange(in: page) else { return page }
+        var page = page
+        page.replaceSubrange(range, with: "_\(noNotesGaveUpLine)_\n\n")
+        return page
+    }
+
     /// How `noNotesAllowanceLine` begins: said in the same words as
     /// `allowanceUsedMacLead`, wherever the month's online notes ran out.
     public static let noNotesAllowanceLead = noNotesYet + " " + allowanceUsedMacLead
@@ -678,13 +732,12 @@ extension MeetingFiles {
     public static let earlierNoNotesAllowanceLead = noNotesYet + " You've used this month's online notes"
 
     /// This month's online notes are used: "… these will be written on 1
-    /// November." On Plus, that Pro has more.
-    public static func noNotesAllowanceLine(until: Date?, plan: PlanSnapshot? = nil, locale: Locale = .current,
+    /// November."
+    public static func noNotesAllowanceLine(until: Date?, locale: Locale = .current,
                                             timeZone: TimeZone = .current) -> String {
         noNotesAllowanceLead + ", so these will be written "
             + (until.map { "on \(CloudNotesAllowance.day($0, locale: locale, timeZone: timeZone))." }
                ?? "once they're back.")
-            + (plan?.plan == .plus ? " " + proHasMore : "")
     }
 
     /// The line under the date of a page whose notes are still to be written
@@ -697,7 +750,7 @@ extension MeetingFiles {
         case .offline: return noNotesOfflineLine
         case .failed: return noNotesFailedLine
         case .allowanceUsed:
-            return noNotesAllowanceLine(until: writer.notBefore, plan: writer.plan, locale: locale, timeZone: timeZone)
+            return noNotesAllowanceLine(until: writer.notBefore, locale: locale, timeZone: timeZone)
         }
     }
 
@@ -722,6 +775,7 @@ extension MeetingFiles {
     /// Where the waiting line is, with the blank line after it.
     private static func waitingLineRange(in page: String) -> Range<String.Index>? {
         if let range = page.range(of: "_\(offlineLine)_\n\n") { return range }
+        if let range = page.range(of: "_\(noNotesGaveUpLine)_\n\n") { return range }
         guard let start = page.range(of: "_\(noNotesYet) "),
               let end = page.range(of: "_\n\n", range: start.upperBound..<page.endIndex) else { return nil }
         return start.lowerBound..<end.upperBound

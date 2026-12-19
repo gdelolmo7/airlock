@@ -36,7 +36,7 @@ final class UsageCountsTests: XCTestCase {
                                  queueFile: queueFile, now: { clock.date }, roundEvery: nil)
         counts.context = {
             UsageContext(app: "1.0.24", build: "1010", os: "26.5.0", model: "Mac16,1",
-                         language: "es", plan: .plus)
+                         language: "es", plan: .pro)
         }
         return counts
     }
@@ -317,7 +317,7 @@ final class UsageCountsTests: XCTestCase {
         store.defaults.set(true, forKey: UsageCounts.enabledKey)
         let usage = counts(endpoint: endpoint)
         usage.daySnapshot = {
-            .dayActive(plan: .plus, widgetsOn: 6, agentsConnected: 1, dictationOn: true,
+            .dayActive(plan: .pro, widgetsOn: 6, agentsConnected: 1, dictationOn: true,
                        callNotesOn: false, crashReportsOn: true)
         }
         usage.launch()

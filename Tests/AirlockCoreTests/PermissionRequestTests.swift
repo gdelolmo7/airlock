@@ -39,12 +39,17 @@ final class PermissionRequestTests: XCTestCase {
     }
 
     /// The notch asked at PreToolUse already. Claude asking now means that card
-    /// was handed back, or one of Claude's own rules asks anyway — and its
-    /// dialog is on screen to answer. A missing or unknown mode gated there, so
-    /// it passes here.
-    func testPassesThroughWhereTheNotchAlreadyAsked() throws {
+    /// was handed back, or one of Claude's own rules asks anyway — so it is no
+    /// card, only Claude asking again, for the bridge to answer with an Allow
+    /// just given. A missing or unknown mode gated there, so it does here too.
+    func testWhereTheNotchAlreadyAskedItIsAskingAgain() throws {
         for mode in ["default", "acceptEdits", nil, "someModeNotYetInvented"] {
-            XCTAssertTrue(try decode(mode: mode).isEmpty, "\(mode ?? "no mode") was asked at PreToolUse")
+            let events = try decode(mode: mode)
+            XCTAssertTrue(cards(events).isEmpty, "\(mode ?? "no mode") was asked at PreToolUse")
+            guard case let .permissionAskedAgain(request)? = events.last?.kind else {
+                return XCTFail("\(mode ?? "no mode"): \(events)")
+            }
+            XCTAssertEqual(request.command, "npm publish")
         }
     }
 
@@ -153,6 +158,46 @@ final class PermissionRequestTests: XCTestCase {
     }
 
     // MARK: - Over the socket
+
+    /// The reported bug, end to end: Allow on the card PreToolUse opened, then
+    /// Claude asks about the same call in its own window. The Allow answers it,
+    /// once; another call, a call that was denied, or the same call a second
+    /// time is left to Claude.
+    func testAnAllowAnswersClaudeAskingAgainOnce() async throws {
+        let rig = try GateSocket.rig()
+        try await rig.bridge.start()
+        let (recorder, drain) = GateSocket.record(rig.bridge)
+
+        func gated(_ command: String) async throws -> (PermissionRequest, Task<HookDirective?, Never>) {
+            let count = await recorder.requests().count
+            let hook = GateSocket.hook(GateSocket.payload(session: "p", tool: "Bash",
+                                                          input: #"{"command":"\#(command)"}"#), path: rig.path)
+            await GateSocket.waitFor { await recorder.requests().count == count + 1 }
+            let requests = await recorder.requests()
+            return (try XCTUnwrap(requests.last), hook)
+        }
+        let (publish, allowedHook) = try await gated("npm publish")
+        await rig.bridge.resolve(sessionID: "p", requestID: publish.id, decision: .allowOnce)
+        _ = await allowedHook.value
+
+        let other = await GateSocket.hook(prompt(command: "npm test", mode: "default"), path: rig.path).value
+        XCTAssertNil(printed(other), "a call nobody allowed stays Claude's")
+        let again = await GateSocket.hook(prompt(mode: "default"), path: rig.path).value
+        XCTAssertEqual(printed(again), Self.allowBytes, "the Allow just given answers it")
+        let twice = await GateSocket.hook(prompt(mode: "default"), path: rig.path).value
+        XCTAssertNil(printed(twice), "once")
+
+        let (denied, deniedHook) = try await gated("rm -rf build")
+        await rig.bridge.resolve(sessionID: "p", requestID: denied.id, decision: .deny)
+        _ = await deniedHook.value
+        let afterDeny = await GateSocket.hook(prompt(command: "rm -rf build", mode: "default"), path: rig.path).value
+        XCTAssertNil(printed(afterDeny), "a deny is never turned into an allow")
+        let cardsShown = await recorder.requests()
+        XCTAssertEqual(cardsShown.count, 2, "Claude asking again is never a card")
+
+        await rig.bridge.stop()
+        drain.cancel()
+    }
 
     private static let allowBytes =
         #"{"hookSpecificOutput":{"decision":{"behavior":"allow"},"hookEventName":"PermissionRequest"}}"#

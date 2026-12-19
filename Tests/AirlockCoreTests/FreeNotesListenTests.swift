@@ -8,7 +8,7 @@ final class FreeNotesListenTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_791_468_600)
     /// The Mac's running time at `now`.
     private let boot: TimeInterval = 86_400
-    private let plus = PlanSnapshot(plan: .plus, isPaid: true)
+    private let pro = PlanSnapshot(plan: .pro, isPaid: true)
     private let half = PlanLimits.freeNotesListen
 
     private func at(_ seconds: TimeInterval) -> Date { now.addingTimeInterval(seconds) }
@@ -77,15 +77,15 @@ final class FreeNotesListenTests: XCTestCase {
         _ = send(&flow, .dismiss, half + 60)
         XCTAssertNil(flow.limitWord(running: boot + half + 60, plan: .free))
 
-        var plusNotes = notes(plan: plus)
-        _ = look(&plusNotes, half - 60, plan: plus)
-        XCTAssertNil(plusNotes.limitWord(running: boot + half - 60, plan: plus))
+        var proNotes = notes(plan: pro)
+        _ = look(&proNotes, half - 60, plan: pro)
+        XCTAssertNil(proNotes.limitWord(running: boot + half - 60, plan: pro))
 
         XCTAssertEqual(MeetingNotesFlow.LimitWord.stopsSoon.pillWord, "Notes stop at 60 min")
         XCTAssertEqual(MeetingNotesFlow.LimitWord.stopsSoon.line,
                        "Notes stop at 60 minutes on Free. The call itself goes on.")
         XCTAssertEqual(MeetingNotesFlow.LimitWord.stopped.line,
-                       "The first 60 minutes are saved. Plus takes notes of the whole call.")
+                       "The first 60 minutes are saved. Pro takes notes of the whole call.")
     }
 
     func testWithoutARunningTimeNothingIsCounted() {
@@ -97,8 +97,8 @@ final class FreeNotesListenTests: XCTestCase {
         XCTAssertNil(flow.listening)
     }
 
-    func testPlusAndProListenForTheWholeCall() {
-        for plan in [plus, PlanSnapshot(plan: .pro, isPaid: true)] {
+    func testProAndLifetimeListenForTheWholeCall() {
+        for plan in [pro, PlanSnapshot(plan: .lifetime, isPaid: true)] {
             var flow = notes(plan: plan)
             XCTAssertEqual(look(&flow, half * 4, plan: plan), [])
             XCTAssertTrue(isRecording(flow))
@@ -252,16 +252,16 @@ final class FreeNotesListenTests: XCTestCase {
 
     // MARK: - The plan is the call's
 
-    func testACallStartedOnPlusKeepsFullNotesWhenThePlanEnds() {
-        var flow = notes(plan: plus)
+    func testACallStartedOnProKeepsFullNotesWhenThePlanEnds() {
+        var flow = notes(plan: pro)
         XCTAssertEqual(look(&flow, half * 2, plan: .free), [])
-        XCTAssertTrue(isRecording(flow), "Plus when the call started: no cap halfway through")
+        XCTAssertTrue(isRecording(flow), "Pro when the call started: no cap halfway through")
     }
 
-    func testBuyingPlusMidCallLiftsTheCap() {
+    func testBuyingProMidCallLiftsTheCap() {
         var flow = notes()
         XCTAssertEqual(look(&flow, half - 60), [])
-        XCTAssertEqual(look(&flow, half * 2, plan: plus), [])
+        XCTAssertEqual(look(&flow, half * 2, plan: pro), [])
         XCTAssertTrue(isRecording(flow))
     }
 
@@ -284,6 +284,6 @@ final class FreeNotesListenTests: XCTestCase {
         count.open(at: 950)
         XCTAssertEqual(count.listened(at: 1000), 160, "opening twice opens once")
         XCTAssertEqual(count.left(at: 1000, plan: .free), half - 160)
-        XCTAssertNil(count.left(at: 1000, plan: plus))
+        XCTAssertNil(count.left(at: 1000, plan: pro))
     }
 }

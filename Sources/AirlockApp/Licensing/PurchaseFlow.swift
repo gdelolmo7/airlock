@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import AirlockCore
 
-/// The gap between "Get Plus" and a working app.
+/// The gap between "Get Pro" and a working app.
 ///
 /// **Nothing in the code covered it.** `LicenseModel.isActivating` exists for the
 /// paste-a-key path, and the browser hand-off had no state at all — so a person
@@ -40,7 +40,7 @@ final class PurchaseFlow {
     /// Which plan they left to buy, and for how long, so the waiting line can
     /// name the amount they are about to be charged rather than "a
     /// subscription", and "Open the page again" opens the same one.
-    private(set) var plan: AirlockPlan = .plus
+    private(set) var plan: AirlockPlan = .pro
     private(set) var period: License.Period = .yearly
 
     /// When patience stops being the honest word.

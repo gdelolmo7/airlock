@@ -2,20 +2,19 @@ import AirlockCore
 import AppKit
 import SwiftUI
 
-/// Settings › Plans: one offer at a time. Somebody not paying reads what
-/// they're on in a sentence, then Plus as the big card with its price and
-/// Pro as one line under it. Somebody paying finds their own plan as the big
-/// card, with "Manage subscription", and the plan above it as the line.
+/// Settings › Plans: one offer. Somebody not paying reads what they're on in
+/// a sentence, then Pro, the one plan sold, as the big card with its price.
+/// Somebody paying finds their own plan as the big card, with "Manage
+/// subscription".
 ///
 /// What it says comes from `PlansPage` (Core, pure and tested), and every
 /// price and link from `PlanCatalog`; this only lays it out. Like the
 /// Licence page before it, it never scolds: a payment that didn't go
 /// through is an amber line, and the worst any state reaches is Free.
 ///
-/// **Somebody already paying never gets a second checkout.** Going up opens
-/// the shop's subscription page (`PlansPage.Button`), and so does going
-/// down, listed under "Change or cancel" rather than left to be found behind
-/// "Manage subscription".
+/// **Somebody already paying never gets a second checkout.** Cancelling opens
+/// the shop's subscription page (`PlansPage.Button`), listed under "Change or
+/// cancel" rather than left to be found behind "Manage subscription".
 struct PlansPane: View {
     @Environment(LicenseModel.self) private var license
     /// Optional so the state gallery can draw the page without the window.
@@ -41,7 +40,7 @@ struct PlansPane: View {
         _goingFree = State(initialValue: goingFree)
     }
 
-    static let subtitle = String(localized: "What you are on, and what Plus and Pro add. Nothing you made is ever removed.")
+    static let subtitle = String(localized: "What you are on, and what Pro adds. Nothing you made is ever removed.")
 
     var body: some View {
         @Bindable var license = license
@@ -65,13 +64,9 @@ struct PlansPane: View {
                 if !page.hero.isYours {
                     PlanHero(hero: page.hero, current: page.current, press: press)
                 }
-                if let line = page.line {
-                    PlanLine(line: line) { press(line.button) }
-                        .padding(.top, 2)
-                }
             }
             .settingsAnchor(.plans)
-            underTheCards(aside: page.line.map { $0.button.note ?? String(localized: "Paying opens in your browser.") })
+            underTheCards(aside: page.hero.offer == nil ? nil : String(localized: "Paying opens in your browser."))
             if let heading = page.stepsDownHeading, !page.stepsDown.isEmpty {
                 stepsDown(page, heading: heading)
             }
@@ -95,7 +90,7 @@ struct PlansPane: View {
         }
         .onChange(of: settings?.revealRequest?.serial) { openForReveal() }
         .onDisappear {
-            // "You're on Plus" has been read; the next visit starts clean. A
+            // "You're on Pro" has been read; the next visit starts clean. A
             // flow still waiting on the browser carries on (`PurchaseFlow`).
             if license.purchase.stage == .activated { license.purchase.cancel() }
         }
@@ -115,7 +110,7 @@ struct PlansPane: View {
         switch button {
         case .get(let plan):
             buy(plan, license.plansPeriod)
-        case .change, .cancel:
+        case .cancel:
             NSWorkspace.shared.open(PlanCatalog.manageURL)
         case .removeKey:
             goingFree = true
@@ -154,7 +149,7 @@ struct PlansPane: View {
                             .font(.system(size: 9, weight: .bold))
                     }
                     .font(Theme.chrome(11.5, .semibold))
-                    .foregroundStyle(PlanTag.plusText)
+                    .foregroundStyle(PlanTag.pro)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -200,7 +195,7 @@ struct PlansPane: View {
         }
     }
 
-    /// "Plus, €35.99 a year": what they left to pay for.
+    /// "Pro, €71.99 a year": what they left to pay for.
     private var flowPlan: String {
         "\(license.purchase.plan.label), \(PlanCatalog.price(license.purchase.plan, license.purchase.period))"
     }
@@ -229,9 +224,9 @@ struct PlansPane: View {
 
     // MARK: - Change or cancel
 
-    /// The plans below theirs, each with what choosing it does: Plus and
-    /// cancelling on the subscription page, or, for a key issued by hand,
-    /// taking the key off.
+    /// The plan below theirs, Free, with what choosing it does: cancelling on
+    /// the subscription page, or, for a key issued by hand, taking the key
+    /// off.
     private func stepsDown(_ page: PlansPage, heading: String) -> some View {
         VStack(alignment: .leading, spacing: SettingsLook.rowSpacing) {
             LookGroupLabel(heading)
@@ -403,7 +398,7 @@ struct PlansPane: View {
             // What happens AFTERWARDS: the question somebody counting days
             // is asking.
             LookGroupLabel("Your trial")
-            LookNote("Your trial started before Airlock had plans, so it runs to its end with everything Plus has. Afterwards you're on Free: Airlock keeps working, and nothing you made is deleted. No card, and nothing to cancel.")
+            LookNote("Your trial started before Airlock had plans, so it runs to its end with everything Pro has. Afterwards you're on Free: Airlock keeps working, and nothing you made is deleted. No card, and nothing to cancel.")
         case .overdue(let licence) where licence.ref != nil:
             // No invented payment link: the shop's subscription page is
             // where a card is changed.
@@ -423,7 +418,7 @@ struct PlansPane: View {
     }
 
     /// The pitch, for somebody deciding.
-    static let pitch = String(localized: "Free covers dictation, the notch's widgets, and approving your coding agents one at a time, with no card. Plus adds notes for the whole call, written online on any Mac, even one without Apple Intelligence. Pro has them written by the best model we've tested. Already paying? Change plan on your subscription page, so you never pay twice. Cancel whenever you like: it keeps working until the end of the period you paid for, then moves to Free, and nothing is deleted.")
+    static let pitch = String(localized: "Free covers every part of Airlock, with a transcript of the first 60 minutes of each call, and no card. Pro adds the whole call and its notes and to-dos, written online by the best model we've tested, on any Mac. Cancel whenever you like: it keeps working until the end of the period you paid for, then moves to Free, and nothing is deleted.")
 
     /// What leaves this Mac for the licence, and when.
     static let privacy = String(localized: "Your key is checked on this Mac. Airlock contacts the licence server when you activate a key, in the days around your renewal date, when you open this page with a subscription (at most every ten minutes) and when you press Check my plan now. Never otherwise. It sends your key and a code that identifies this Mac, so one key stays on one Mac. Nothing about what you do with Airlock is sent, and in between everything works offline.")
@@ -455,7 +450,7 @@ private struct CurrentPlanRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             // An old trial is the one state titled other than its plan
-            // ("Plus trial"), and it is counting down.
+            // ("Pro trial"), and it is counting down.
             Image(systemName: current.title == current.plan.label ? "checkmark.seal.fill" : "clock")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.textSecondary)
@@ -521,7 +516,7 @@ private struct PeriodSwitch: View {
 
 // MARK: - The big card
 
-/// Plus on offer, or the plan somebody pays for. One look for both, so the
+/// Pro on offer, or the plan somebody pays for. One look for both, so the
 /// card somebody bought is the card they find afterwards.
 private struct PlanHero: View {
     let hero: PlansPage.Hero
@@ -547,9 +542,6 @@ private struct PlanHero: View {
                 FeatureTile(feature: feature, tint: tint, ink: PlanTag.text(hero.plan))
             }
             .padding(.top, 14)
-            if !hero.alsoYours.isEmpty {
-                alsoYours(tint)
-            }
             Rectangle()
                 .fill(tint.opacity(0.20))
                 .frame(height: 1)
@@ -566,34 +558,6 @@ private struct PlanHero: View {
                                               center: .topLeading, startRadius: 0, endRadius: 380)))
         .overlay(shape.strokeBorder(tint.opacity(gold ? 0.40 : 0.42), lineWidth: 1))
         .accessibilityElement(children: .contain)
-    }
-
-    /// Pro's card: what came with Plus, as a quieter list under its own two.
-    private func alsoYours(_ tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Rectangle()
-                .fill(tint.opacity(0.14))
-                .frame(height: 1)
-            Text("Also yours, from Plus")
-                .textCase(.uppercase)
-                .font(Theme.label)
-                .foregroundStyle(Theme.textTertiary)
-                .padding(.top, 12)
-            TwoColumns(hero.alsoYours, spacing: 8) { line in
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(tint)
-                        .accessibilityHidden(true)
-                    Text(line)
-                        .font(Theme.chrome(11.5))
-                        .foregroundStyle(Theme.textPrimary.opacity(0.85))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(.top, 8)
-        }
-        .padding(.top, 16)
     }
 
     /// On offer: the price and the button. Theirs: what it costs and when it
@@ -617,7 +581,7 @@ private struct PlanHero: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                OfferButton(button: offer.button, plan: hero.plan, width: 120, tall: true) {
+                OfferButton(button: offer.button, width: 120, tall: true) {
                     press(offer.button)
                 }
             }
@@ -772,12 +736,9 @@ private struct StepDownRow: View {
                 }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(step.plan.label)
-                        .font(Theme.chrome(13, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                    if step.plan != .free { PlanTag(step.plan) }
-                }
+                Text(step.plan.label)
+                    .font(Theme.chrome(13, .semibold))
+                    .foregroundStyle(Theme.textPrimary)
                 Text(step.sentence)
                     .font(Theme.chrome(11.5))
                     .foregroundStyle(Theme.textSecondary)
@@ -813,7 +774,6 @@ private struct StepDownRow: View {
 
     private var symbol: String {
         switch step.button {
-        case .change: "arrow.down"
         case .cancel: "calendar"
         case .removeKey: "key"
         case .get: "crown"
@@ -821,69 +781,9 @@ private struct StepDownRow: View {
     }
 }
 
-// MARK: - The line
-
-/// The plan above theirs, as one line under the big card.
-private struct PlanLine: View {
-    let line: PlansPage.Line
-    let action: () -> Void
-
-    var body: some View {
-        let tint = PlanTag.tint(line.plan)
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        HStack(alignment: .center, spacing: 12) {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(tint.opacity(0.13))
-                .frame(width: 30, height: 30)
-                .overlay {
-                    Image(systemName: "crown")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(tint)
-                }
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(line.plan.label)
-                        .font(Theme.chrome(13, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                    PlanTag(line.plan)
-                }
-                Text(line.sentence)
-                    .font(Theme.chrome(11.5))
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .trailing, spacing: 1) {
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(line.amount)
-                        .font(Theme.chrome(16, .bold))
-                        .foregroundStyle(Theme.textPrimary)
-                    Text(line.per)
-                        .font(Theme.chrome(11))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                Text(line.note)
-                    .font(Theme.chrome(10.5))
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            .fixedSize()
-            OfferButton(button: line.button, plan: line.plan, width: 112, tall: false, action: action)
-        }
-        .padding(.vertical, 11)
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(shape.fill(LinearGradient(colors: [tint.opacity(0.07), tint.opacity(0.01)],
-                                              startPoint: .top, endPoint: .bottom)))
-        .overlay(shape.strokeBorder(tint.opacity(0.28), lineWidth: 1))
-        .accessibilityElement(children: .contain)
-    }
-}
-
-/// "Get Plus" filled in its blue, the suggestion; Pro's outlined in gold.
+/// "Get Pro", filled in its gold: the one thing on offer.
 private struct OfferButton: View {
     let button: PlansPage.Button
-    let plan: AirlockPlan
     let width: CGFloat
     let tall: Bool
     let action: () -> Void
@@ -891,7 +791,6 @@ private struct OfferButton: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
-        let filled = plan == .plus
         Button(action: action) {
             Text(button.title)
                 .font(Theme.chrome(tall ? 13 : 12.5, .semibold))
@@ -899,11 +798,8 @@ private struct OfferButton: View {
                 .minimumScaleFactor(0.8)
                 .padding(.vertical, tall ? 8 : 6)
                 .frame(width: width)
-                .foregroundStyle(filled ? Color.white : PlanTag.tint(plan))
-                .background(shape.fill(filled
-                    ? PlanTag.plus.opacity(hovered ? 1 : 0.9)
-                    : PlanTag.tint(plan).opacity(hovered ? 0.16 : 0.08)))
-                .overlay(shape.strokeBorder(filled ? .clear : PlanTag.tint(plan).opacity(0.55), lineWidth: 1))
+                .foregroundStyle(PlanTag.onPro)
+                .background(shape.fill(PlanTag.pro.opacity(hovered ? 1 : 0.9)))
                 .contentShape(shape)
         }
         .buttonStyle(.plain)

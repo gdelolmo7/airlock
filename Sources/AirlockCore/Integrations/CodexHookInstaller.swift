@@ -64,6 +64,25 @@ public struct CodexHookInstaller: HookInstaller {
         return .notInstalled
     }
 
+    public func hookProgramPaths() -> [String] {
+        guard let text = try? String(contentsOf: configURL, encoding: .utf8) else { return [] }
+        let lines = text.components(separatedBy: "\n")
+        guard let begin = lines.firstIndex(where: {
+            $0.hasPrefix(Self.beginMarker) || $0.hasPrefix(Self.legacyBeginMarker)
+        }) else { return [] }
+        var paths: [String] = []
+        for line in lines[(begin + 1)...] {
+            if line.hasPrefix(Self.endMarker) || line.hasPrefix(Self.legacyEndMarker) { break }
+            // `hooks = [{ type = "command", command = "<program> --source codex …" }]`
+            guard let start = line.range(of: "command = \""),
+                  let end = line.range(of: "\"", range: start.upperBound..<line.endIndex),
+                  let path = HookProgram.path(in: String(line[start.upperBound..<end.lowerBound])),
+                  !paths.contains(path) else { continue }
+            paths.append(path)
+        }
+        return paths
+    }
+
     public func uninstall() throws {
         guard let text = try? String(contentsOf: configURL, encoding: .utf8) else { return }
         let cleaned = Self.removingManagedBlock(from: text)

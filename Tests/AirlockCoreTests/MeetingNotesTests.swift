@@ -1212,6 +1212,38 @@ final class MeetingStoreTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: inside.path))
     }
 
+    /// A short call that isn't kept goes to the Trash, where it can be put
+    /// back; only when the Trash won't take it is it removed. The same
+    /// folders as `remove`, and no others.
+    func testADroppedCallGoesToTheTrashAndIsOnlyRemovedWhenItCant() throws {
+        let store = MeetingStore(root: root)
+        let record = MeetingRecord(bundleID: "a", appName: "Zoom", startedAt: Date())
+        let folder = try store.makeFolder(for: record)
+        try store.saveTranscript(record, in: folder)
+        let bin = root.deletingLastPathComponent().appendingPathComponent("trash-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: bin) }
+        let kept = bin.appendingPathComponent(folder.lastPathComponent)
+
+        XCTAssertEqual(try store.trash(folder) { try FileManager.default.moveItem(at: $0, to: kept) }, .trashed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: kept.appendingPathComponent(MeetingFiles.recordName).path),
+                      "the words are still there to put back")
+
+        let second = try store.makeFolder(for: record)
+        try store.saveTranscript(record, in: second)
+        XCTAssertEqual(try store.trash(second) { _ in throw CocoaError(.featureUnsupported) }, .removed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: second.path))
+
+        let third = try store.makeFolder(for: record)
+        try store.saveTranscript(record, in: third)
+        var asked = false
+        XCTAssertThrowsError(try store.trash(root) { _ in asked = true })
+        XCTAssertThrowsError(try store.trash(third.appendingPathComponent(MeetingFiles.recordName)) { _ in asked = true })
+        XCTAssertFalse(asked, "nothing outside a call's own folder is ever handed to the Trash")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: third.path))
+    }
+
     func testAnOldRecordWithoutTheDropIsKept() throws {
         let json = #"""
         {"bundleID":"a","appName":"Zoom","startedAt":"2026-10-08T12:52:00Z","endedAt":"2026-10-08T12:53:00Z"}
@@ -1314,6 +1346,70 @@ final class MeetingNotesShortCallTests: XCTestCase {
         XCTAssertEqual(endOnItsOwn(&flow, at: 60), [.dropNotes])
         _ = send(&flow, .callStarted(call(), at: at(150)))
         XCTAssertEqual(endOnItsOwn(&flow, at: 200), [.dropNotes])
+    }
+
+    // MARK: A short call is never dropped without a word
+
+    func testAShortCallSaysItWasNotKept() {
+        var flow = recording()
+        XCTAssertNil(flow.shortCall)
+        _ = endOnItsOwn(&flow, at: 240)
+        XCTAssertEqual(flow.shortCall?.call, call(), "four minutes with somebody's father, gone without a word")
+        XCTAssertEqual(flow.shortCall.map { $0.keepableUntil.timeIntervalSince($0.endedAt) },
+                       MeetingNotesFlow.sameMeetingWindow, "said for as long as it can still be kept")
+        XCTAssertEqual(CallNotesPanel.shortCallLine(), "This call was under 5 minutes, so it wasn't kept.")
+    }
+
+    func testACallThatIsKeptSaysNothingAboutBeingShort() {
+        var flow = recording()
+        _ = endOnItsOwn(&flow, at: 5 * 60)
+        XCTAssertNil(flow.shortCall)
+        var byHand = recording()
+        _ = send(&byHand, .stop)
+        XCTAssertNil(byHand.shortCall)
+    }
+
+    func testKeepItWritesTheShortCallUp() {
+        var flow = recording()
+        _ = endOnItsOwn(&flow, at: 40)
+        XCTAssertEqual(send(&flow, .keepShortCall), [.keepNotes])
+        XCTAssertEqual(flow.phase, .writing(call()))
+        XCTAssertNil(flow.shortCall)
+        _ = send(&flow, .saved(folder: "kept"))
+        XCTAssertEqual(flow.phase, .ready(folder: "kept", call: call()))
+    }
+
+    func testAKeptShortCallIsNotCarriedOnWhenTheCallComesBack() {
+        var flow = recording()
+        _ = endOnItsOwn(&flow, at: 40)
+        _ = send(&flow, .keepShortCall)
+        _ = send(&flow, .saved(folder: "kept"))
+        XCTAssertEqual(send(&flow, .callStarted(call(), at: at(60))), [], "asked about again, like after Stop")
+        XCTAssertEqual(flow.phase, .offering(call()))
+    }
+
+    func testClosingTheWordLeavesTheShortCallDropped() {
+        var flow = recording()
+        _ = endOnItsOwn(&flow, at: 40)
+        XCTAssertEqual(send(&flow, .dismiss), [])
+        XCTAssertNil(flow.shortCall)
+        XCTAssertEqual(send(&flow, .keepShortCall), [], "nothing left to keep")
+        XCTAssertEqual(flow.phase, .idle)
+    }
+
+    func testAShortCallComingBackTakesTheWordDown() {
+        var flow = recording()
+        _ = endOnItsOwn(&flow, at: 200)
+        _ = send(&flow, .callStarted(call(), at: at(300)))
+        XCTAssertNil(flow.shortCall, "it carried on: nothing was dropped after all")
+    }
+
+    func testKeepItDoesNothingWithoutAShortCall() {
+        var idle = MeetingNotesFlow()
+        XCTAssertEqual(send(&idle, .keepShortCall), [])
+        var flow = recording()
+        XCTAssertEqual(send(&flow, .keepShortCall), [])
+        XCTAssertEqual(flow.phase, recording().phase)
     }
 
     func testAShortCallBackTooLateIsANewCall() {

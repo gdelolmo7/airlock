@@ -58,6 +58,15 @@ final class CloudNotesService {
     /// A meeting's notes were written again online: its folder, the notes,
     /// and whether they are its first (a Mac that can't write notes waited).
     var onRedone: ((URL, MeetingNotes, _ first: Bool) -> Void)?
+    /// A call that was promised notes has none and is no longer tried
+    /// (`CloudNotesRedo.gaveUp`): its folder.
+    var onGaveUp: ((URL) -> Void)?
+    /// Tells the person so with a Mac notification: nobody is looking at
+    /// the notch for a call that ended hours ago. A stand-in in tests.
+    var notify: (CallNotesPanel.Notice, _ folder: String) -> Void = { notice, folder in
+        Notifications.post(title: notice.title, body: notice.body,
+                           identifier: Notifications.ID.notesGaveUp(folder), opensCall: folder)
+    }
     /// The time: the clock in the app, a stand-in in tests.
     var now: () -> Date = { Date() }
 
@@ -464,13 +473,27 @@ final class CloudNotesService {
     }
 
     /// The notes on the page are the notes now: it stops promising more.
+    ///
+    /// A call that had none and was promised them is told so, with the
+    /// reason: on its page, by the Mac, and in the panel if it still shows.
     private func stopWaiting(_ folder: URL, writer: MeetingNotesWriter, log: (String) -> Void) {
+        let gaveUp = CloudNotesRedo.gaveUp(writer)
         save(CloudNotesRedo.stopped(writer), in: folder, log: log)
         do {
-            try store.dropWaitingLine(in: folder)
+            if gaveUp {
+                try store.setGaveUpLine(in: folder)
+            } else {
+                try store.dropWaitingLine(in: folder)
+            }
         } catch {
             log("notes online: waiting line not removed: \(error.localizedDescription)")
         }
+        guard gaveUp else { return }
+        log("notes online: no more tries, the call has no notes")
+        if let record = store.keptRecord(in: folder) {
+            notify(CallNotesPanel.gaveUpNotice(of: record), folder.lastPathComponent)
+        }
+        onGaveUp?(folder)
     }
 
     /// `hadNotes` false is a page with none (a Mac that can't write them):

@@ -108,16 +108,13 @@ enum WidgetArrangement {
         forgetOnce(dashboardIDs, sentinel: dashboardLayoutKey, defaults: defaults)
     }
 
-    private static let homeSoundLayoutKey = "widget.arrangement.homeSoundLayout.2026-10-01"
-    /// Sound moved to Home beside the system controls, which left `.full` for
-    /// the leading column to make room (owner, 2026-10-01).
-    static let homeSoundIDs: Set<String> = ["sound", "systemControls"]
+    private static let homeRowsLayoutKey = "widget.arrangement.homeRowsLayout.2026-12-17"
+    /// Home became three rows across the panel, so a half kept from the
+    /// side-by-side days would leave one card squeezed beside nothing.
+    static let homeRowsIDs: Set<String> = ["systemControls", "sound", "keymap"]
 
-    /// Same move, same reason, for the second change of the day: the owner's
-    /// Mac stores `systemControls=full`, which would keep the rail across the
-    /// whole tab and push Sound underneath it instead of beside it.
-    static func applyHomeSoundLayoutOnce(defaults: UserDefaults = .standard) {
-        forgetOnce(homeSoundIDs, sentinel: homeSoundLayoutKey, defaults: defaults)
+    static func applyHomeRowsLayoutOnce(defaults: UserDefaults = .standard) {
+        forgetOnce(homeRowsIDs, sentinel: homeRowsLayoutKey, defaults: defaults)
     }
 
     private static func forgetOnce(_ ids: Set<String>, sentinel: String, defaults: UserDefaults) {

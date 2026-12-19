@@ -3,7 +3,7 @@ import Foundation
 import XCTest
 @testable import AirlockCore
 
-/// Lifetime: paid once, through AppSumo. Everything Plus has on the Mac, no
+/// Lifetime: paid once, through AppSumo. Everything Pro has on the Mac, no
 /// online notes, nothing to buy, change or be late paying.
 final class LifetimePlanTests: XCTestCase {
     private let issuer = Curve25519.Signing.PrivateKey()
@@ -33,30 +33,34 @@ final class LifetimePlanTests: XCTestCase {
         XCTAssertEqual(AirlockPlan.lifetime.label, "Lifetime")
     }
 
-    /// Plus on the Mac, but never online notes, paid or not.
-    func testLimitsArePlusWithoutOnlineNotes() {
+    /// Whole calls like Pro, but never online notes, paid or not: its Mac
+    /// writes them. It ranks under Pro, so Lifetime to Pro is going up.
+    func testLimitsAreProWithoutOnlineNotes() {
         let lifetime = PlanSnapshot(plan: .lifetime, isPaid: true).limits
-        let plus = PlanSnapshot(plan: .plus, isPaid: true).limits
+        let pro = PlanSnapshot(plan: .pro, isPaid: true).limits
         XCTAssertFalse(lifetime.writesNotesOnline)
-        XCTAssertTrue(plus.writesNotesOnline)
-        XCTAssertEqual(lifetime.clipboardShows, plus.clipboardShows)
-        XCTAssertEqual(lifetime.oneAgentAtATime, plus.oneAgentAtATime)
-        XCTAssertEqual(lifetime.notesListenFor, plus.notesListenFor)
-        XCTAssertEqual(lifetime.tellsVoicesApart, plus.tellsVoicesApart)
-        XCTAssertEqual(lifetime.dropBoxExtras, plus.dropBoxExtras)
-        XCTAssertEqual(lifetime.movesWindows, plus.movesWindows)
-        XCTAssertEqual(AirlockPlan.lifetime.rank, AirlockPlan.plus.rank)
+        XCTAssertTrue(pro.writesNotesOnline)
+        XCTAssertEqual(lifetime.notesListenFor, pro.notesListenFor)
+        XCTAssertTrue(lifetime.writesNotesOnMac)
+        XCTAssertLessThan(AirlockPlan.free.rank, AirlockPlan.lifetime.rank)
+        XCTAssertLessThan(AirlockPlan.lifetime.rank, AirlockPlan.pro.rank)
+    }
+
+    /// Sold only on AppSumo: the app's plan tiles and plans page never show it.
+    func testTheAppNeverOffersIt() {
+        XCTAssertFalse(AirlockPlan.offered.contains(.lifetime))
     }
 
     /// The app never prices it or links to a shop for it.
     func testTheCatalogSellsNothing() {
         XCTAssertNil(PlanCatalog.checkoutURL(.lifetime, .yearly))
         XCTAssertNil(PlanCatalog.checkoutURL(.lifetime, .monthly))
-        let symbols = PlanCatalog.features(.lifetime).map(\.symbol)
-        XCTAssertFalse(symbols.contains("waveform"))
-        XCTAssertFalse(symbols.contains("arrow.clockwise"))
-        XCTAssertTrue(symbols.contains("person.2.fill"))
-        XCTAssertTrue(symbols.contains("terminal"))
+        // What it has over Free, and nothing written online: no redo, and
+        // no line that says "online".
+        let features = PlanCatalog.features(.lifetime)
+        XCTAssertFalse(features.isEmpty)
+        XCTAssertFalse(features.map(\.symbol).contains("arrow.clockwise"))
+        XCTAssertFalse(features.contains { ($0.title + $0.detail + $0.line).lowercased().contains("online") })
     }
 
     /// Settings › Plans: what it is, and no offer: any subscription key
@@ -68,7 +72,6 @@ final class LifetimePlanTests: XCTestCase {
         XCTAssertEqual(page.current.summary, PlansPage.lifetimeSummary)
         XCTAssertNil(page.current.price)
         XCTAssertFalse(page.current.manages)
-        XCTAssertNil(page.line)
         XCTAssertTrue(page.stepsDown.isEmpty)
     }
 
@@ -82,27 +85,27 @@ final class LifetimePlanTests: XCTestCase {
         XCTAssertTrue(page.current.summary.contains("lifetime deal"))
     }
 
-    /// Free to Lifetime says welcome; Plus to Lifetime is the same plan on
-    /// the Mac, so it says nothing.
+    /// Free to Lifetime says welcome; Pro to Lifetime is going down, so it
+    /// says nothing.
     func testWelcome() {
         let card = WelcomeCard.due(before: .free, after: .licensed(lifetime()))
         XCTAssertEqual(card?.label, "Welcome to Lifetime")
         XCTAssertFalse(card!.rows.isEmpty)
-        let plus = License(id: "lic_1", email: "a@b.com", product: "airlock", period: .yearly,
-                           issued: now, renewsAt: now.addingTimeInterval(300 * 86_400),
-                           checkBy: now.addingTimeInterval(314 * 86_400), ref: "ls-key", plan: .plus)
-        XCTAssertNil(WelcomeCard.due(before: .licensed(plus), after: .licensed(lifetime())))
+        let pro = License(id: "lic_1", email: "a@b.com", product: "airlock", period: .yearly,
+                          issued: now, renewsAt: now.addingTimeInterval(300 * 86_400),
+                          checkBy: now.addingTimeInterval(314 * 86_400), ref: "ls-key", plan: .pro)
+        XCTAssertNil(WelcomeCard.due(before: .licensed(pro), after: .licensed(lifetime())))
     }
 
     /// The notes window never sends Lifetime to a Plans page with nothing on it.
-    func testNotesOffersNoPlus() {
+    func testNotesOffersNoPro() {
         var record = NotesComparisonSample.record
         record.notesWriter = .mac(at: record.endedAt!, why: .plan, plan: PlanSnapshot(plan: .lifetime, isPaid: true))
         let page = MeetingFiles.notesPage(for: record, notes: MeetingNotes(summary: "x", todos: []),
                                           writer: record.notesWriter, noModel: nil, locale: gb, timeZone: utc)
         let offered = CallNotesOffers.of(record, page: page, plan: PlanSnapshot(plan: .lifetime, isPaid: true),
                                          online: .init(exists: true, settingOn: true, blocked: false))
-        XCTAssertFalse(offered.seePlus)
+        XCTAssertFalse(offered.seePro)
         XCTAssertNotEqual(offered.redo, .opensPlans)
     }
 }

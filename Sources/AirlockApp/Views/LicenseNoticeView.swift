@@ -234,11 +234,8 @@ struct LicenseNoticeBanner: View {
 /// card standing in their place would read as the old lock.
 struct MovedToFreeCard: View {
     let card: FreeCard
-    /// Whether this Mac writes notes itself (Apple Intelligence on), which
-    /// changes what the notes row says.
-    var macWritesNotes: Bool
     /// Opens Settings › Plans. It never charges anyone by itself.
-    var onSeePlus: () -> Void
+    var onSeePro: () -> Void
     /// Marks the card seen, so it never comes back for this move.
     var onGotIt: () -> Void
     var now: Date = Date()
@@ -281,8 +278,8 @@ struct MovedToFreeCard: View {
             // Side by side wherever they fit; stacked only at the largest
             // text sizes.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { seePlusButton; gotItButton }
-                VStack(spacing: 6) { seePlusButton; gotItButton }
+                HStack(spacing: 8) { seeProButton; gotItButton }
+                VStack(spacing: 6) { seeProButton; gotItButton }
             }
             .padding(.bottom, 8)
             Text(FreeCard.prices)
@@ -306,7 +303,7 @@ struct MovedToFreeCard: View {
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(accent.opacity(0.14)))
                 .accessibilityHidden(true)
-            Text(change.sentence(macWritesNotes: macWritesNotes))
+            Text(change.sentence)
                 .font(Theme.chrome(12))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -324,9 +321,9 @@ struct MovedToFreeCard: View {
     }
 
     /// Quieter than "Got it": the card is news, not a sales page.
-    private var seePlusButton: some View {
-        Button(action: onSeePlus) {
-            Text("See Plus")
+    private var seeProButton: some View {
+        Button(action: onSeePro) {
+            Text("See Pro")
                 .font(Theme.chrome(12, .semibold))
                 .foregroundStyle(accent)
                 .padding(.horizontal, 14)

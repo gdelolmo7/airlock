@@ -22,6 +22,17 @@ final class UpgradeReminderTests: XCTestCase {
                       now: now, calendar: calendar)
     }
 
+    /// October with one call stopped at the limit: the recap is due in November.
+    private func afterOctober() -> UpgradeReminders {
+        var reminders = UpgradeReminders()
+        reminders.notesStopped(now: day(10, 3), calendar: calendar)
+        return reminders
+    }
+
+    private var october: UpgradeReminder {
+        .monthlyRecap(FreeMonth(month: day(10, 1, 0), callsStopped: 1))
+    }
+
     // MARK: - One a day
 
     func testNothingHappenedMeansNothingToSay() {
@@ -29,190 +40,135 @@ final class UpgradeReminderTests: XCTestCase {
     }
 
     func testAtMostOneADayAcrossEveryKind() {
-        var reminders = UpgradeReminders()
-        reminders.copiesLetGo(1, now: day(10, 16, 9), calendar: calendar)
-        reminders.agentAskedInTerminal(asking: "api-server", answering: "storefront",
-                                       now: day(10, 16, 9), calendar: calendar)
-        let first = due(reminders, at: day(10, 16, 11))
-        XCTAssertEqual(first, .clipboardFull, "the clipboard's one-off goes first")
-        reminders.shown(first!, now: day(10, 16, 11))
+        var reminders = afterOctober()
+        reminders.openedOnFree(now: day(10, 1))
+        let first = due(reminders, at: day(11, 1, 11), uses: [.callNotes])
+        XCTAssertEqual(first, october, "the month's news goes before the week's card")
+        reminders.shown(first!, now: day(11, 1, 11))
         reminders.answered()
 
-        reminders.agentAskedInTerminal(asking: "api-server", answering: "storefront",
-                                       now: day(10, 16, 15), calendar: calendar)
-        XCTAssertNil(due(reminders, at: day(10, 16, 16)), "one a day, whatever kind")
-        XCTAssertNil(due(reminders, at: day(10, 16, 23)))
+        XCTAssertNil(due(reminders, at: day(11, 1, 16), uses: [.callNotes]), "one a day, whatever kind")
+        XCTAssertNil(due(reminders, at: day(11, 1, 23), uses: [.callNotes]))
     }
 
     func testTheFreeCardIsTheDaysOne() {
-        var reminders = UpgradeReminders()
-        reminders.copiesLetGo(3, now: day(10, 16, 9), calendar: calendar)
-        reminders.anotherCardShown(now: day(10, 16, 9))
-        XCTAssertNil(due(reminders, at: day(10, 16, 12)))
-        XCTAssertEqual(due(reminders, at: day(10, 17, 9)), .clipboardFull)
+        var reminders = afterOctober()
+        reminders.anotherCardShown(now: day(11, 1, 9))
+        XCTAssertNil(due(reminders, at: day(11, 1, 12)))
+        XCTAssertEqual(due(reminders, at: day(11, 2, 9)), october)
     }
 
     func testOnlyOnFree() {
-        var reminders = UpgradeReminders()
-        reminders.copiesLetGo(1, now: day(10, 16), calendar: calendar)
-        XCTAssertNil(due(reminders, at: day(10, 16, 12), onFree: false))
+        XCTAssertNil(due(afterOctober(), at: day(11, 1, 12), onFree: false))
     }
 
     // MARK: - Never in the way
 
     func testQuietDuringACallAndWhileAnAgentAsks() {
-        var reminders = UpgradeReminders()
-        reminders.copiesLetGo(1, now: day(10, 16), calendar: calendar)
-        XCTAssertNil(due(reminders, at: day(10, 16, 12), callOn: true))
-        XCTAssertNil(due(reminders, at: day(10, 16, 12), agentAsking: true))
-        XCTAssertEqual(due(reminders, at: day(10, 16, 12)), .clipboardFull,
+        let reminders = afterOctober()
+        XCTAssertNil(due(reminders, at: day(11, 1, 12), callOn: true))
+        XCTAssertNil(due(reminders, at: day(11, 1, 12), agentAsking: true))
+        XCTAssertEqual(due(reminders, at: day(11, 1, 12)), october,
                        "waits for the call or the question to be over, then shows")
     }
 
     // MARK: - Not now
 
     func testNotNowQuietsThatKindForFourteenDays() {
-        var reminders = UpgradeReminders()
-        reminders.agentAskedInTerminal(asking: "api-server", answering: "storefront",
-                                       now: day(10, 1), calendar: calendar)
-        let card = due(reminders, at: day(10, 1, 11))
-        XCTAssertEqual(card, .agentInTerminal(asking: "api-server", answering: "storefront"))
-        reminders.shown(card!, now: day(10, 1, 11))
-        reminders.notNow(.agents, now: day(10, 1, 11), calendar: calendar)
+        var reminders = afterOctober()
+        let card = due(reminders, at: day(11, 1, 11))
+        XCTAssertEqual(card, october)
+        reminders.shown(card!, now: day(11, 1, 11))
+        reminders.notNow(.recap, now: day(11, 1, 11), calendar: calendar)
 
-        for date in [day(10, 9), day(10, 14), day(10, 15, 9)] {
-            reminders.agentAskedInTerminal(asking: "api-server", answering: "storefront",
-                                           now: date, calendar: calendar)
-            XCTAssertNil(due(reminders, at: date.addingTimeInterval(3600)), "quiet on \(date)")
+        XCTAssertTrue(reminders.isQuiet(.recap, now: day(11, 9)))
+        XCTAssertTrue(reminders.isQuiet(.recap, now: day(11, 15, 9)))
+        XCTAssertFalse(reminders.isQuiet(.recap, now: day(11, 15, 12)), "back after 14 days")
+        for date in [day(11, 9), day(11, 14), day(11, 15, 9)] {
+            XCTAssertNil(due(reminders, at: date), "quiet on \(date)")
         }
-        let after = day(10, 15, 12)
-        reminders.agentAskedInTerminal(asking: "api-server", answering: "storefront", now: after, calendar: calendar)
-        XCTAssertNotNil(due(reminders, at: after.addingTimeInterval(60)), "back after 14 days")
+    }
+
+    /// Quiet for the recap at the turn of a month: nothing on the first,
+    /// the recap once the 14 days are over.
+    func testAQuietKindComesBackWhenItsDaysAreOver() {
+        var reminders = afterOctober()
+        reminders.notNow(.recap, now: day(10, 25), calendar: calendar)
+        XCTAssertNil(due(reminders, at: day(11, 1)))
+        XCTAssertNil(due(reminders, at: day(11, 7)))
+        XCTAssertEqual(due(reminders, at: day(11, 8, 12)), october)
     }
 
     func testNotNowQuietsOnlyItsOwnKind() {
-        var reminders = UpgradeReminders()
-        reminders.notNow(.agents, now: day(10, 16, 8), calendar: calendar)
-        reminders.copiesLetGo(1, now: day(10, 16, 9), calendar: calendar)
-        XCTAssertEqual(due(reminders, at: day(10, 16, 10)), .clipboardFull)
+        var reminders = afterOctober()
+        reminders.notNow(.week, now: day(11, 1, 8), calendar: calendar)
+        XCTAssertEqual(due(reminders, at: day(11, 1, 10)), october)
     }
 
     // MARK: - Until it is answered
 
     func testAShownCardComesBackUntilItIsAnswered() {
-        var reminders = UpgradeReminders()
-        reminders.copiesLetGo(1, now: day(10, 16, 9), calendar: calendar)
-        reminders.shown(.clipboardFull, now: day(10, 16, 11))
-        XCTAssertEqual(due(reminders, at: day(10, 16, 12)), .clipboardFull, "the same one, later that day")
-        XCTAssertEqual(due(reminders, at: day(10, 20, 9)), .clipboardFull, "and days later")
-        XCTAssertNil(due(reminders, at: day(10, 20, 9), callOn: true), "still never in the way")
-        XCTAssertNil(due(reminders, at: day(10, 20, 9), agentAsking: true))
-        XCTAssertNil(due(reminders, at: day(10, 20, 9), onFree: false))
+        var reminders = afterOctober()
+        reminders.shown(october, now: day(11, 1, 11))
+        XCTAssertEqual(due(reminders, at: day(11, 1, 12)), october, "the same one, later that day")
+        XCTAssertEqual(due(reminders, at: day(11, 5, 9)), october, "and days later")
+        XCTAssertNil(due(reminders, at: day(11, 5, 9), callOn: true), "still never in the way")
+        XCTAssertNil(due(reminders, at: day(11, 5, 9), agentAsking: true))
+        XCTAssertNil(due(reminders, at: day(11, 5, 9), onFree: false))
 
         reminders.answered()
         XCTAssertNil(reminders.unanswered)
-        XCTAssertNil(due(reminders, at: day(10, 21, 9)), "See Plus answered it")
+        XCTAssertNil(due(reminders, at: day(11, 6, 9)), "See Pro answered it")
     }
 
     func testNotNowAnswersItAndOnlyItsOwnKind() {
-        var reminders = UpgradeReminders()
-        reminders.copiesLetGo(1, now: day(10, 16, 9), calendar: calendar)
-        reminders.shown(.clipboardFull, now: day(10, 16, 11))
-        reminders.notNow(.agents, now: day(10, 16, 11), calendar: calendar)
-        XCTAssertEqual(reminders.unanswered, .clipboard)
-        reminders.notNow(.clipboard, now: day(10, 16, 12), calendar: calendar)
+        var reminders = afterOctober()
+        reminders.shown(october, now: day(11, 1, 11))
+        reminders.notNow(.week, now: day(11, 1, 11), calendar: calendar)
+        XCTAssertEqual(reminders.unanswered, .recap)
+        reminders.notNow(.recap, now: day(11, 1, 12), calendar: calendar)
         XCTAssertNil(reminders.unanswered)
-        XCTAssertNil(due(reminders, at: day(10, 17, 9)))
+        XCTAssertNil(due(reminders, at: day(11, 2, 9)))
     }
 
     /// It comes back as it reads now, and waits while there is nothing true
     /// to say with it.
     func testABackCardReadsAsItDoesNow() {
-        var reminders = UpgradeReminders()
-        reminders.agentAskedInTerminal(asking: "api", answering: "web", now: day(10, 6, 9), calendar: calendar)
-        reminders.shown(due(reminders, at: day(10, 6, 10))!, now: day(10, 6, 10))
-        reminders.agentAskedInTerminal(asking: "docs", answering: nil, now: day(10, 6, 14), calendar: calendar)
-        XCTAssertEqual(due(reminders, at: day(10, 8)), .agentInTerminal(asking: "docs", answering: nil))
-
         var week = UpgradeReminders()
         week.openedOnFree(now: day(10, 1))
         week.shown(.firstWeek(uses: [.callNotes]), now: day(10, 9))
         XCTAssertNil(due(week, at: day(10, 10)), "nothing in use, nothing true to say")
-        XCTAssertEqual(due(week, at: day(10, 11), uses: [.callNotes, .agents]),
-                       .firstWeek(uses: [.callNotes, .agents]))
+        XCTAssertEqual(due(week, at: day(10, 11), uses: [.callNotes]), .firstWeek(uses: [.callNotes]))
+
+        var recap = afterOctober()
+        recap.shown(october, now: day(11, 1, 11))
+        XCTAssertNil(due(recap, at: day(12, 2)), "October is no longer last month, and November let nothing go")
     }
 
     func testLeavingFreeDropsIt() {
-        var reminders = UpgradeReminders()
-        reminders.copiesLetGo(1, now: day(10, 16, 9), calendar: calendar)
-        reminders.shown(.clipboardFull, now: day(10, 16, 11))
+        var reminders = afterOctober()
+        reminders.shown(october, now: day(11, 1, 11))
         reminders.leftFree()
-        XCTAssertNil(due(reminders, at: day(10, 20)), "back on Free later, the clipboard's one-off is spent")
+        XCTAssertNil(reminders.unanswered)
+        XCTAssertNil(due(reminders, at: day(11, 20)), "back on Free later, this month's recap is spent")
     }
 
     // MARK: - Each kind's own rule
 
-    func testTheClipboardCardShowsOnceEver() {
-        var reminders = UpgradeReminders()
-        reminders.copiesLetGo(1, now: day(10, 16), calendar: calendar)
-        reminders.shown(.clipboardFull, now: day(10, 16, 11))
-        reminders.answered()
-        reminders.copiesLetGo(40, now: day(10, 20), calendar: calendar)
-        XCTAssertNil(due(reminders, at: day(10, 20, 12)))
-        XCTAssertNil(due(reminders, at: day(12, 20, 12)))
-    }
-
-    func testTheAgentsCardAtMostOnceAWeekAndOnlyTheDayItHappened() {
-        var reminders = UpgradeReminders()
-        reminders.agentAskedInTerminal(asking: "api", answering: "web", now: day(10, 5, 9), calendar: calendar)
-        XCTAssertNil(due(reminders, at: day(10, 6, 9)), "yesterday's is old news")
-
-        reminders.agentAskedInTerminal(asking: "api", answering: "web", now: day(10, 6, 9), calendar: calendar)
-        reminders.shown(due(reminders, at: day(10, 6, 10))!, now: day(10, 6, 10))
-        reminders.answered()
-        reminders.agentAskedInTerminal(asking: "api", answering: "web", now: day(10, 10, 9), calendar: calendar)
-        XCTAssertNil(due(reminders, at: day(10, 10, 10)), "four days on")
-        reminders.agentAskedInTerminal(asking: "api", answering: "web", now: day(10, 13, 11), calendar: calendar)
-        XCTAssertNotNil(due(reminders, at: day(10, 13, 12)), "a week on")
-    }
-
-    func testTheAgentsCardNeedsANewOneSinceItLastShowed() {
-        var reminders = UpgradeReminders()
-        reminders.agentAskedInTerminal(asking: "api", answering: "web", now: day(10, 6, 9), calendar: calendar)
-        reminders.shown(due(reminders, at: day(10, 6, 10))!, now: day(10, 6, 10))
-        reminders.answered()
-        XCTAssertNil(due(reminders, at: day(10, 13, 10)))
-    }
-
-    func testTheSameNameTwiceIsNotSaidTwice() {
-        var reminders = UpgradeReminders()
-        reminders.agentAskedInTerminal(asking: "web", answering: "web", now: day(10, 6, 9), calendar: calendar)
-        let card = due(reminders, at: day(10, 6, 10))
-        XCTAssertEqual(card, .agentInTerminal(asking: "web", answering: nil))
-        XCTAssertEqual(card?.message,
-                       "Free answers one agent at a time, so web's question went to its terminal. "
-                           + "On Plus, every agent can ask you here.")
-    }
-
     func testTheRecapIsLastMonthsAndShowsOnceInTheNext() {
         var reminders = UpgradeReminders()
         reminders.notesStopped(now: day(10, 3), calendar: calendar)
-        reminders.copiesLetGo(63, now: day(10, 20), calendar: calendar)
-        reminders.agentAskedInTerminal(asking: "api", answering: "web", now: day(10, 28, 9), calendar: calendar)
-        reminders.shown(due(reminders, at: day(10, 28, 10))!, now: day(10, 28, 10))
-        reminders.answered()
-        reminders.shown(.clipboardFull, now: day(10, 29))
-        reminders.answered()
+        reminders.notesStopped(now: day(10, 20), calendar: calendar)
         XCTAssertNil(due(reminders, at: day(10, 31, 10)), "not before the month is over")
 
         guard case let .monthlyRecap(month) = due(reminders, at: day(11, 1, 9)) else {
             return XCTFail("a recap on the first")
         }
         XCTAssertEqual(month.title(timeZone: calendar.timeZone), "Your October on Free")
-        XCTAssertEqual(month.lines.map(\.count), [1, 63, 1])
-        XCTAssertEqual(month.lines.map(\.label), ["call had notes stop at 60 minutes",
-                                                  "older copies let go from the clipboard",
-                                                  "agent question went to the terminal"])
+        XCTAssertEqual(month.lines.map(\.count), [2])
+        XCTAssertEqual(month.lines.map(\.label), ["calls had notes stop at 60 minutes"])
+        XCTAssertEqual(FreeMonth(month: day(10, 1, 0), callsStopped: 1).lines.map(\.label),
+                       ["call had notes stop at 60 minutes"])
         reminders.shown(.monthlyRecap(month), now: day(11, 1, 9))
         reminders.answered()
         XCTAssertNil(due(reminders, at: day(11, 2, 9)), "once a month")
@@ -221,23 +177,34 @@ final class UpgradeReminderTests: XCTestCase {
 
     func testTheRecapStillCountsOnceTheNewMonthHasStarted() {
         var reminders = UpgradeReminders()
-        reminders.copiesLetGo(5, now: day(10, 20), calendar: calendar)
-        reminders.shown(.clipboardFull, now: day(10, 20, 11))
-        reminders.answered()
-        reminders.copiesLetGo(2, now: day(11, 1, 8), calendar: calendar)
+        reminders.notesStopped(now: day(10, 20), calendar: calendar)
+        reminders.notesStopped(now: day(10, 21), calendar: calendar)
+        reminders.notesStopped(now: day(11, 1, 8), calendar: calendar)
         guard case let .monthlyRecap(month) = due(reminders, at: day(11, 1, 9)) else {
             return XCTFail("October's recap, with November already counting")
         }
-        XCTAssertEqual(month.copiesLetGo, 5)
+        XCTAssertEqual(month.callsStopped, 2)
     }
 
     func testNoRecapForAMonthThatLetNothingGoOrIsLongPast() {
         var reminders = UpgradeReminders()
         XCTAssertNil(due(reminders, at: day(11, 1)))
-        reminders.copiesLetGo(5, now: day(8, 20), calendar: calendar)
-        reminders.shown(.clipboardFull, now: day(8, 20, 11))
-        reminders.answered()
+        reminders.notesStopped(now: day(8, 20), calendar: calendar)
         XCTAssertNil(due(reminders, at: day(10, 1)), "August is not last month in October")
+    }
+
+    /// A month counted by an older version, when Free also limited the
+    /// clipboard and the agents: those figures say nothing now.
+    func testAMonthWithOnlyClipboardOrAgentFiguresIsNotWorthShowing() throws {
+        let month = day(10, 1, 0).timeIntervalSinceReferenceDate
+        let json = #"{"month": \#(month), "callsStopped": 0, "copiesLetGo": 214, "agentsInTerminal": 6}"#
+        let back = try JSONDecoder().decode(FreeMonth.self, from: Data(json.utf8))
+        XCTAssertFalse(back.isWorthShowing)
+        XCTAssertTrue(back.lines.isEmpty)
+
+        let stored = #"{"shownAt": {}, "quietUntil": {}, "lastMonth": \#(json)}"#
+        let reminders = try JSONDecoder().decode(UpgradeReminders.self, from: Data(stored.utf8))
+        XCTAssertNil(due(reminders, at: day(11, 1)), "no recap of it")
     }
 
     // MARK: - A week in
@@ -246,12 +213,12 @@ final class UpgradeReminderTests: XCTestCase {
         var reminders = UpgradeReminders()
         reminders.openedOnFree(now: day(10, 1, 9))
         reminders.openedOnFree(now: day(10, 5, 9))
-        XCTAssertNil(due(reminders, at: day(10, 8, 8), uses: [.agents]), "not yet a week")
-        XCTAssertEqual(due(reminders, at: day(10, 8, 9), uses: [.agents]), .firstWeek(uses: [.agents]),
+        XCTAssertNil(due(reminders, at: day(10, 8, 8), uses: [.callNotes]), "not yet a week")
+        XCTAssertEqual(due(reminders, at: day(10, 8, 9), uses: [.callNotes]), .firstWeek(uses: [.callNotes]),
                        "a week from the first open, not the last")
         XCTAssertNil(due(reminders, at: day(10, 8, 9)), "nothing in use, nothing true to say")
-        XCTAssertNil(due(reminders, at: day(10, 8, 9), onFree: false, uses: [.agents]))
-        XCTAssertNil(due(reminders, at: day(10, 8, 9), callOn: true, uses: [.agents]))
+        XCTAssertNil(due(reminders, at: day(10, 8, 9), onFree: false, uses: [.callNotes]))
+        XCTAssertNil(due(reminders, at: day(10, 8, 9), callOn: true, uses: [.callNotes]))
     }
 
     func testTheWeeksCardShowsOnceEver() {
@@ -266,46 +233,39 @@ final class UpgradeReminderTests: XCTestCase {
         XCTAssertNil(UpgradeReminder.firstWeek(uses: [.callNotes]).notNowHint, "it never comes back anyway")
     }
 
-    /// Only for somebody nothing has said Plus to: a limit's reminder, or
+    /// Only for somebody nothing has said Pro to: a limit's reminder, or
     /// "You're on Free now", already did.
     func testNoWeeksCardAfterAnyOtherCard() {
-        var reminders = UpgradeReminders()
-        reminders.openedOnFree(now: day(10, 1))
-        reminders.copiesLetGo(1, now: day(10, 3), calendar: calendar)
-        reminders.shown(.clipboardFull, now: day(10, 3))
+        var reminders = afterOctober()
+        reminders.openedOnFree(now: day(10, 28))
+        reminders.shown(october, now: day(11, 1))
         reminders.answered()
-        XCTAssertNil(due(reminders, at: day(10, 9), uses: [.clipboard]))
+        XCTAssertNil(due(reminders, at: day(11, 9), uses: [.callNotes]))
 
         var dropped = UpgradeReminders()
         dropped.openedOnFree(now: day(10, 1))
         dropped.anotherCardShown(now: day(10, 1))
-        XCTAssertNil(due(dropped, at: day(10, 9), uses: [.clipboard]))
+        XCTAssertNil(due(dropped, at: day(10, 9), uses: [.callNotes]))
     }
 
-    /// A limit that was just met is news, so its card goes before the week's.
+    /// A limit that was met is news, so its card goes before the week's.
     func testALimitsCardGoesFirst() {
-        var reminders = UpgradeReminders()
+        var reminders = afterOctober()
         reminders.openedOnFree(now: day(10, 1))
-        reminders.copiesLetGo(1, now: day(10, 9, 9), calendar: calendar)
-        XCTAssertEqual(due(reminders, at: day(10, 9, 10), uses: [.clipboard]), .clipboardFull)
+        XCTAssertEqual(due(reminders, at: day(11, 1, 10), uses: [.callNotes]), october)
     }
 
-    func testTheWeeksCardSaysWhatPlusAddsToWhatIsUsed() {
-        XCTAssertEqual(UpgradeReminder.firstWeek(uses: [.clipboard]).message,
-                       "On Plus, the clipboard would keep up to 1,000 copies.")
-        XCTAssertEqual(UpgradeReminder.firstWeek(uses: [.clipboard, .callNotes]).message,
-                       "On Plus, call notes would cover whole calls and the clipboard would keep up to 1,000 copies.")
-        XCTAssertEqual(UpgradeReminder.firstWeek(uses: [.agents, .clipboard, .callNotes]).message,
-                       "On Plus, call notes would cover whole calls, every coding agent could ask you here "
-                           + "at the same time and the clipboard would keep up to 1,000 copies.")
-        XCTAssertEqual(UpgradeReminder.firstWeek(uses: [.agents]).title, "A week with Airlock")
+    func testTheWeeksCardSaysWhatProAddsToWhatIsUsed() {
+        XCTAssertEqual(UpgradeReminder.firstWeek(uses: [.callNotes]).message,
+                       "On Pro, call notes would cover whole calls, with notes and to-dos written for you.")
+        XCTAssertEqual(UpgradeReminder.firstWeek(uses: [.callNotes]).title, "A week with Airlock")
     }
 
     /// Preferences written before the week's card read back with no first
     /// open, so a copy already on Free starts its week now.
     func testOlderPreferencesStartTheWeekNow() throws {
         var reminders = UpgradeReminders()
-        reminders.copiesLetGo(2, now: day(10, 16), calendar: calendar)
+        reminders.notesStopped(now: day(10, 16), calendar: calendar)
         var stored = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(reminders))
             as? [String: Any])
         stored["firstOpenOnFree"] = nil
@@ -316,29 +276,52 @@ final class UpgradeReminderTests: XCTestCase {
         XCTAssertEqual(back.firstOpenOnFree, day(10, 20))
     }
 
+    /// Preferences from before 2026-12-18, when Free also limited the
+    /// clipboard and the agents: a card of a kind that is gone was left
+    /// unanswered. The card goes; everything else is kept.
+    func testPreferencesWithACardOfAKindThatIsGoneReadBackWithoutIt() throws {
+        let shown = day(10, 16, 11).timeIntervalSinceReferenceDate
+        let quiet = day(10, 30).timeIntervalSinceReferenceDate
+        let october = day(10, 1, 0).timeIntervalSinceReferenceDate
+        for kind in ["clipboard", "agents"] {
+            let json = #"""
+            {"lastShown": \#(shown),
+             "shownAt": {"\#(kind)": \#(shown), "recap": \#(shown)},
+             "quietUntil": {"agents": \#(quiet), "recap": \#(quiet)},
+             "clipboardFilled": \#(shown),
+             "lastInTerminal": {"asking": "api-server", "answering": "storefront", "at": \#(shown)},
+             "thisMonth": {"month": \#(october), "callsStopped": 2, "copiesLetGo": 63, "agentsInTerminal": 4},
+             "firstOpenOnFree": \#(shown),
+             "unanswered": "\#(kind)"}
+            """#
+            let back = try JSONDecoder().decode(UpgradeReminders.self, from: Data(json.utf8))
+            XCTAssertNil(back.unanswered, "the \(kind) card is gone")
+            XCTAssertEqual(back.lastShown, day(10, 16, 11))
+            XCTAssertEqual(back.shownAt["recap"], day(10, 16, 11))
+            XCTAssertEqual(back.shownAt[kind], day(10, 16, 11))
+            XCTAssertEqual(back.quietUntil["recap"], day(10, 30))
+            XCTAssertTrue(back.isQuiet(.recap, now: day(10, 29)))
+            XCTAssertEqual(back.thisMonth?.callsStopped, 2)
+            XCTAssertEqual(back.firstOpenOnFree, day(10, 16, 11))
+            XCTAssertNil(due(back, at: day(10, 20), uses: [.callNotes]), "nothing comes back in its place")
+        }
+    }
+
     // MARK: - Words
 
-    func testEveryCardNamesWhatPlusWouldDo() {
-        XCTAssertEqual(UpgradeReminder.clipboardFull.message,
-                       "Free keeps your last 100 copies, so the oldest ones now make room for new ones. "
-                           + "Plus keeps up to 1,000.")
-        XCTAssertEqual(UpgradeReminder.agentInTerminal(asking: "api-server", answering: "storefront").message,
-                       "While storefront was on the notch, api-server's question went to its terminal. "
-                           + "On Plus, every agent can ask you here.")
-        XCTAssertEqual(UpgradeReminder.clipboardLine,
-                       "Free keeps your last 100, not counting pinned items. Plus keeps up to 1,000.")
-        XCTAssertNil(UpgradeReminder.clipboardFull.notNowHint, "it never comes back anyway")
-        XCTAssertEqual(UpgradeReminder.agentInTerminal(asking: "a", answering: nil).notNowHint,
-                       "“Not now” hides this for 14 days")
+    func testNotNowIsOnlyExplainedWhereTheCardComesBack() {
+        XCTAssertEqual(october.notNowHint, "“Not now” hides this for 14 days")
+        XCTAssertNil(UpgradeReminder.firstWeek(uses: [.callNotes]).notNowHint, "it never comes back anyway")
+        XCTAssertNil(october.message, "the recap is its lines")
+        XCTAssertEqual(UpgradeReminder.recapClosing, "Pro would have kept all of it.")
     }
 
     func testKeptAcrossALaunch() throws {
-        var reminders = UpgradeReminders()
-        reminders.copiesLetGo(2, now: day(10, 16), calendar: calendar)
-        reminders.notNow(.recap, now: day(10, 16), calendar: calendar)
-        reminders.shown(.clipboardFull, now: day(10, 16, 11))
+        var reminders = afterOctober()
+        reminders.notNow(.week, now: day(10, 16), calendar: calendar)
+        reminders.shown(october, now: day(11, 1, 11))
         let back = try JSONDecoder().decode(UpgradeReminders.self, from: JSONEncoder().encode(reminders))
         XCTAssertEqual(back, reminders)
-        XCTAssertEqual(back.unanswered, .clipboard, "still waiting for an answer after a relaunch")
+        XCTAssertEqual(back.unanswered, .recap, "still waiting for an answer after a relaunch")
     }
 }

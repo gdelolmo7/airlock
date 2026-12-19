@@ -566,6 +566,10 @@ final class CloudNotesServiceTests: XCTestCase {
         let folder = try savedWithoutNotes(.failed)
         let server = Server([.unavailable, .unavailable, .unavailable])
         let service = service(server)
+        var told: [String] = []
+        var gaveUp: [URL] = []
+        service.notify = { notice, _ in told.append(notice.title) }
+        service.onGaveUp = { gaveUp.append($0) }
         var clock = Self.ended
         for (index, wait) in CloudNotesRedo.retryWaits.enumerated() {
             clock = clock.addingTimeInterval(wait + 1)
@@ -578,6 +582,7 @@ final class CloudNotesServiceTests: XCTestCase {
                 XCTAssertEqual(writer(in: folder)?.notBefore,
                                now.addingTimeInterval(CloudNotesRedo.retryWaits[index + 1]))
                 XCTAssertTrue(notes(in: folder).contains(MeetingFiles.noNotesFailedLine))
+                XCTAssertTrue(told.isEmpty, "nothing is said while tries are left")
             }
         }
         let tryAgain = clock.addingTimeInterval(30 * 86_400)
@@ -593,6 +598,10 @@ final class CloudNotesServiceTests: XCTestCase {
         let page = notes(in: folder)
         XCTAssertFalse(page.contains(MeetingFiles.noNotesYet))
         XCTAssertTrue(page.contains("No summary this time: Made up."))
+        // Said once, at the moment the tries stop: on the page and by the Mac.
+        XCTAssertTrue(page.contains(MeetingFiles.noNotesGaveUpLine))
+        XCTAssertEqual(told, ["Call notes couldn't be written"])
+        XCTAssertEqual(gaveUp.map(\.lastPathComponent), [folder.lastPathComponent])
     }
 
     /// The Mac's own notes, sent again and refused for the month: as before,

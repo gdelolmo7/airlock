@@ -159,10 +159,6 @@ enum GallerySettings {
             GalleryState("X24", area, "Agents: connected / not", ground: .window, width: paneWidth) {
                 agents(mixed)
             },
-            GalleryState("X24a", area, "Agents: on Free, every agent from the notch carries a Plus tag",
-                         ground: .window, width: paneWidth) {
-                agents(mixed, license: LicenseModel(previewing: .free))
-            },
             GalleryState("X25", area, "Agents: conflict", ground: .window, width: paneWidth) {
                 agents(conflicted)
             },
@@ -236,32 +232,48 @@ enum GallerySettings {
                          width: paneWidth) {
                 voice(.meetingNotes, moreOptions: false, height: 720, store: callNotesStore)
             },
-            GalleryState("X41a", area, "Meeting notes: on, words to know listed", ground: .window,
+            GalleryState("X41a", area, "Meeting notes: on, words to know as a line to the Words page", ground: .window,
                          width: paneWidth) {
                 voice(.meetingNotes, moreOptions: false, height: 740, store: callNotesStore,
                       knownWords: ["Brightwell", "Velaroja", "Quintela", "Rosamar Ortiz", "Zentrix CRM"])
             },
-            GalleryState("X41b", area, "Meeting notes: on Free, notes written online carry a Plus tag", ground: .window,
+            GalleryState("X43", area, "Words: one list for dictation and calls", ground: .window,
+                         width: paneWidth) {
+                WordsPane(preview: .init(words: ["Brightwell", "Velaroja", "Quintela", "Rosamar Ortiz"],
+                                         replacements: [.init(heard: "walla", written: "Wuolah")],
+                                         suggestions: ["Marta", "Notion"]))
+                    .environment(\.lookPane, .words)
+                    .environment(SettingsModel(previewing: []))
+                    .defaultAppStorage(plainStore)
+                    .frame(height: 620)
+            },
+            GalleryState("X41b", area, "Meeting notes: on Free, notes written online carry a Pro tag", ground: .window,
                          width: paneWidth) {
                 voice(.meetingNotes, moreOptions: false, height: 760, store: callNotesStore,
                       license: LicenseModel(previewing: .free))
             },
-            GalleryState("X41c", area, "Meeting notes: on Plus, the voice model downloading", ground: .window,
+            GalleryState("X41c", area, "Meeting notes: the voice model downloading", ground: .window,
                          width: paneWidth) {
                 voice(.meetingNotes, moreOptions: false, height: 800, store: callNotesStore,
                       license: LicenseModel(previewing: .licensed(plusLicence)), voiceDownload: .downloading(0.42))
             },
-            GalleryState("X41d", area, "Meeting notes: on Plus, the voice model didn't download", ground: .window,
+            GalleryState("X41d", area, "Meeting notes: the voice model didn't download", ground: .window,
                          width: paneWidth) {
                 voice(.meetingNotes, moreOptions: false, height: 800, store: callNotesStore,
                       license: LicenseModel(previewing: .licensed(plusLicence)), voiceDownload: .failed)
             },
-            GalleryState("X41e", area, "Meeting notes: on Plus, voices told apart", ground: .window,
+            GalleryState("X41g", area, "Meeting notes: the voice model waiting for Wi-Fi (Download now)",
+                         ground: .window, width: paneWidth) {
+                voice(.meetingNotes, moreOptions: false, height: 800, store: callNotesStore,
+                      license: LicenseModel(previewing: .licensed(plusLicence)), voiceDownload: .failed,
+                      voiceHold: .chargedNetwork)
+            },
+            GalleryState("X41e", area, "Meeting notes: voices told apart", ground: .window,
                          width: paneWidth) {
                 voice(.meetingNotes, moreOptions: false, height: 800, store: callNotesStore,
                       license: LicenseModel(previewing: .licensed(plusLicence)), voiceDownload: .ready)
             },
-            GalleryState("X41f", area, "Meeting notes: on Plus, remembering three people's voices", ground: .window,
+            GalleryState("X41f", area, "Meeting notes: remembering three people's voices", ground: .window,
                          width: paneWidth) {
                 voice(.meetingNotes, moreOptions: false, height: 960, store: rememberingStore,
                       license: LicenseModel(previewing: .licensed(plusLicence)), voiceDownload: .ready,
@@ -339,7 +351,7 @@ enum GallerySettings {
     private static let rememberingStore = GalleryMeetings.settings(
         "voices-remembered-pane", [MeetingNotesModel.enabledKey: true, VoicePrintModel.rememberKey: true])
 
-    /// A yearly Plus, for the rows only a paid plan shows.
+    /// A yearly Pro, for the rows only a paid plan shows.
     private static let plusLicence: License = {
         let renews = Date(timeIntervalSince1970: 1_822_000_000) // late Sep 2027
         return License(id: "lic_gallery", email: "someone@example.com", product: "airlock",
@@ -430,7 +442,7 @@ enum GallerySettings {
     /// The Voice page as a fresh install sees it. Nothing here re-checks the
     /// hold key: that happens only when a permission changes or Airlock comes
     /// back to the front, and neither happens in an export.
-    /// `knownWords` stands in for the saved list, so no picture shows this
+    /// `knownWords` stands in for the saved list, so no picture counts this
     /// Mac's own words.
     /// `model` stands in for what Apple's on-device model can do here.
     /// `voiceDownload` stands in for the voice model's download, which no
@@ -440,12 +452,13 @@ enum GallerySettings {
                               callListeners: CallListeners? = nil, knownWords: [String] = [],
                               model: ModelAvailability? = nil, license: LicenseModel? = nil,
                               voiceDownload: CallVoiceDownload.State = .idle,
+                              voiceHold: VoiceDownloadHold? = nil,
                               rememberedPeople: [VoiceBook.Who] = [],
                               preview: AddOnPreview = AddOnPreview()) -> some View {
         let dictation = DictationModel()
         dictation.previewCleanupAvailability = model
         return DictationPane(part: part, moreOptions: moreOptions, callListeners: callListeners,
-                             knownWords: knownWords, voiceDownload: voiceDownload,
+                             knownWords: knownWords, voiceDownload: voiceDownload, voiceHold: voiceHold,
                              rememberedPeople: rememberedPeople)
             .environment(\.addOnPreview, preview)
             .environment(\.lookPane, part == .dictation ? .voice : .callNotes)

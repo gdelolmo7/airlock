@@ -2,8 +2,8 @@ import AppKit
 import XCTest
 @testable import AirlockApp
 
-/// "Upgrade to Plus…" in the menu bar's menu: the one way to Plus that is
-/// always there on Free, and not there on Plus or Pro.
+/// "Upgrade to Pro…" in the menu bar's menu: the one way to Pro that is
+/// always there on Free, and not there on Pro or Lifetime.
 @MainActor
 final class UpgradeMenuTests: XCTestCase {
     /// Under the call rows, which keep their place right after "Settings…":
@@ -11,7 +11,7 @@ final class UpgradeMenuTests: XCTestCase {
     func testItComesRightAfterTheCallRows() throws {
         let titles = AppDelegate().makeStatusMenu().items.map(\.title)
         let settings = try XCTUnwrap(titles.firstIndex(of: "Settings…"))
-        let upgrade = try XCTUnwrap(titles.firstIndex(of: "Upgrade to Plus…"))
+        let upgrade = try XCTUnwrap(titles.firstIndex(of: "Upgrade to Pro…"))
         XCTAssertEqual(Array(titles[settings + 1 ..< upgrade]),
                        ["Call Notes…", "Take Notes", "Add Recording…"])
     }

@@ -3,8 +3,9 @@ import SwiftUI
 
 /// "Words to know": names and words the person uses, typed once and spelled
 /// their way in dictation, in every call transcript and in the notes written
-/// from it (`MeetingKnownWords`, `DictationWords`). One list, drawn on the
-/// Dictation page and the Call notes page alike.
+/// from it (`MeetingKnownWords`, `DictationWords`). One list, on the Words
+/// page (`WordsPane`); Dictation and Meeting notes point there
+/// (`WordsReference`).
 ///
 /// Chips, as the clipboard's never-remembered list: the words are the thing
 /// to read, and each one comes off with its ×. The field takes several at
@@ -12,11 +13,9 @@ import SwiftUI
 /// and "jon → Jon" as an "always write" entry. Saved as typed, so the chip
 /// shows exactly the spelling that will be used.
 ///
-/// The Dictation page also shows the built-in words (removable, and put back
-/// with one click) and names from recent calls to add with one click.
+/// It also shows the built-in words (removable, and put back with one click)
+/// and names from recent calls to add with one click.
 struct KnownWordsRow: View {
-    enum Page { case dictation, calls }
-
     /// What the gallery's pictures stand in with, so nothing is read or saved.
     struct Preview {
         var words: [String]
@@ -25,7 +24,6 @@ struct KnownWordsRow: View {
         var suggestions: [String] = []
     }
 
-    let page: Page
     @State private var words: [String]
     @State private var replacements: [DictationWords.Replacement]
     @State private var builtInsRemoved: [String]
@@ -34,8 +32,7 @@ struct KnownWordsRow: View {
     @FocusState private var typing: Bool
     private let saves: Bool
 
-    init(page: Page = .calls, preview: Preview? = nil) {
-        self.page = page
+    init(preview: Preview? = nil) {
         let settings = UserDefaults.standard
         _words = State(initialValue: preview?.words ?? MeetingNotesModel.typedWords(in: settings))
         _replacements = State(initialValue: preview?.replacements ?? DictationWordsStore.replacements(settings))
@@ -43,11 +40,6 @@ struct KnownWordsRow: View {
             ?? settings.stringArray(forKey: DictationWordsStore.builtInsRemovedKey) ?? [])
         _suggestions = State(initialValue: preview?.suggestions ?? [])
         saves = preview == nil
-    }
-
-    /// The gallery's old way in: typed words only.
-    init(words: [String]?) {
-        self.init(page: .calls, preview: words.map { Preview(words: $0) })
     }
 
     private var builtInsKept: [String] { DictationWords.builtIns(without: builtInsRemoved) }
@@ -58,7 +50,7 @@ struct KnownWordsRow: View {
                 Text("Words to know")
                     .font(Theme.chrome(12))
                     .foregroundStyle(Theme.textPrimary)
-                Text(subtitle)
+                Text("Type “jon → Jon” to always write one word as another")
                     .font(Theme.chrome(11))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -74,17 +66,15 @@ struct KnownWordsRow: View {
                         save(replacements: DictationWords.removing(pair, from: replacements))
                     }
                 }
-                if page == .dictation {
-                    ForEach(builtInsKept, id: \.self) { word in
-                        chip(Text(word), label: word, faint: true) {
-                            save(builtInsRemoved: builtInsRemoved + [word])
-                        }
+                ForEach(builtInsKept, id: \.self) { word in
+                    chip(Text(word), label: word, faint: true) {
+                        save(builtInsRemoved: builtInsRemoved + [word])
                     }
                 }
                 field
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if page == .dictation, !builtInsRemoved.isEmpty {
+            if !builtInsRemoved.isEmpty {
                 Button { save(builtInsRemoved: []) } label: {
                     Text("Put back the \(builtInsRemoved.count) built-in words you removed")
                         .font(Theme.chrome(11))
@@ -94,7 +84,7 @@ struct KnownWordsRow: View {
                 .buttonStyle(.plain)
                 .clickable()
             }
-            if page == .dictation, !suggestions.isEmpty {
+            if !suggestions.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("From your calls")
                         .font(Theme.chrome(11))
@@ -107,21 +97,12 @@ struct KnownWordsRow: View {
         }
         .lookRowBox()
         .task {
-            guard saves, page == .dictation else { return }
+            guard saves else { return }
             suggestions = await DictationWordsStore.namesFromCalls()
         }
         .onReceive(NotificationCenter.default.publisher(for: DictationWordsStore.changed)) { _ in
             guard saves else { return }
             reload()
-        }
-    }
-
-    private var subtitle: String {
-        switch page {
-        case .dictation:
-            return String(localized: "Names and words you use. Dictation, call transcripts and notes spell them your way. Type “jon → Jon” to always write one word as another")
-        case .calls:
-            return String(localized: "Names and words you use. Transcripts, notes and dictation spell them your way")
         }
     }
 
@@ -173,7 +154,7 @@ struct KnownWordsRow: View {
     }
 
     private var isEmpty: Bool {
-        words.isEmpty && replacements.isEmpty && (page == .calls || builtInsKept.isEmpty)
+        words.isEmpty && replacements.isEmpty && builtInsKept.isEmpty
     }
 
     private var field: some View {
@@ -246,7 +227,7 @@ struct KnownWordsRow: View {
 }
 
 /// "Learn from my fixes" and "Add without asking", under the words on the
-/// Dictation page.
+/// Words page.
 struct LearnFromFixesRows: View {
     @AppStorage(DictationWordsStore.learnsKey) private var learns = true
     @AppStorage(DictationWordsStore.learnsSilentlyKey) private var silently = true
@@ -259,5 +240,39 @@ struct LearnFromFixesRows: View {
                       subtitle: String(localized: "Fixed words join the list straight away, and the notch says so. Off, the notch asks first"),
                       isOn: $silently)
             .disabled(!learns)
+    }
+}
+
+/// The Words page: every word dictation and calls spell the person's way,
+/// and how dictation learns new ones.
+struct WordsPane: View {
+    /// Stands in for the saved list, for the state gallery's pictures.
+    var preview: KnownWordsRow.Preview?
+
+    var body: some View {
+        LookPage(String(localized: "Words"),
+                 subtitle: String(localized: "Names and words you use. Dictation, call transcripts and notes spell them your way.")) {
+            KnownWordsRow(preview: preview)
+                .settingsAnchor(.knownWords)
+            LookGroupLabel("While you dictate")
+            LearnFromFixesRows()
+                .settingsAnchor(.learnFromFixes)
+        }
+    }
+}
+
+/// Where the word list used to be on the Dictation and Meeting notes pages:
+/// how many words there are, and the way to the Words page.
+struct WordsReference: View {
+    /// Stands in for the typed words, for the state gallery's pictures.
+    var preview: [String]?
+
+    var body: some View {
+        let count = preview?.count ?? {
+            let words = DictationWordsStore.load()
+            return words.typed.count + words.replacements.count
+        }()
+        PaneReference(String(localized: "Words to know: \(count) of your own, shared by dictation and calls"),
+                      to: .knownWords, label: String(localized: "Edit words"))
     }
 }

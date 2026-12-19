@@ -11,26 +11,27 @@ import Testing
 
     @Test func newestFirstUpToTheLimit() {
         let items = (0..<10).map { text("copy \($0)", Double($0)) }
-        let clips = DeskClips.make(items.shuffled(), planShows: nil, isOn: true, surface: .darkGlass)
+        let clips = DeskClips.make(items.shuffled(), isOn: true, surface: .darkGlass)
         #expect(clips.clips.map(\.text) == (0..<6).map { "copy \($0)" })
         #expect(clips.isOn && clips.surface == .darkGlass)
     }
 
-    @Test func keepsToWhatThePlanShows() {
+    /// No plan holds copies back: the newest come first, pinned or not.
+    @Test func showsEveryCopyOnEveryPlan() {
         // History order: pinned first, then newest.
         let items = [text("pinned old", 90, pinned: true)] + (0..<5).map { text("copy \($0)", Double($0)) }
-        let clips = DeskClips.make(items, planShows: 2, isOn: true, surface: nil)
-        #expect(clips.clips.map(\.text) == ["copy 0", "copy 1", "pinned old"])
+        let clips = DeskClips.make(items, isOn: true, surface: nil, limit: 10)
+        #expect(clips.clips.count == 6)
     }
 
     @Test func offCarriesNothing() {
-        let clips = DeskClips.make([text("a", 1)], planShows: nil, isOn: false, surface: nil)
+        let clips = DeskClips.make([text("a", 1)], isOn: false, surface: nil)
         #expect(clips.clips.isEmpty && !clips.isOn)
     }
 
     @Test func secretTextIsWrittenAsItsLengthOnly() throws {
         let key = "sk-ant-api03-" + String(repeating: "aB3dE5fG7h", count: 5)
-        let clips = DeskClips.make([text(key, 1)], planShows: nil, isOn: true, surface: nil)
+        let clips = DeskClips.make([text(key, 1)], isOn: true, surface: nil)
         let clip = try #require(clips.clips.first)
         #expect(clip.text == nil && clip.hiddenLength == key.count && clip.isHidden)
         let data = try DeskShelf.encoder().encode(clips)
@@ -40,7 +41,7 @@ import Testing
 
     @Test func textIsOneLineCutShort() throws {
         let long = String(repeating: "word ", count: 100) + "\nsecond line"
-        let clip = try #require(DeskClips.make([text(long, 1)], planShows: nil, isOn: true, surface: nil).clips.first)
+        let clip = try #require(DeskClips.make([text(long, 1)], isOn: true, surface: nil).clips.first)
         #expect((clip.text?.count ?? 0) <= DeskClips.textLimit)
         #expect(clip.text?.contains("\n") == false)
     }
@@ -49,7 +50,7 @@ import Testing
         let picture = ClipboardItem(payload: .image(file: "x.png", width: 800, height: 600), fingerprint: "p",
                                     copiedAt: .now)
         let file = ClipboardItem(payload: .file(path: "/Users/a/Invoice.pdf"), fingerprint: "f", copiedAt: .now)
-        let clips = DeskClips.make([picture, file], planShows: nil, isOn: true, surface: nil) { _ in "t.png" }
+        let clips = DeskClips.make([picture, file], isOn: true, surface: nil) { _ in "t.png" }
         #expect(clips.clips.contains { $0.kind == .image && $0.thumb == "t.png" && $0.width == 800 })
         #expect(clips.clips.contains { $0.kind == .file && $0.text == "Invoice.pdf" && $0.thumb == nil })
     }
@@ -70,7 +71,7 @@ import Testing
     }
 
     @Test func snapshotRoundTrips() throws {
-        let clips = DeskClips.make([text("a", 1)], planShows: nil, isOn: true, surface: .lightGlass)
+        let clips = DeskClips.make([text("a", 1)], isOn: true, surface: .lightGlass)
         let data = try DeskShelf.encoder().encode(clips)
         #expect(try DeskShelf.decoder().decode(DeskClips.self, from: data) == clips)
     }

@@ -11,60 +11,61 @@ final class DropPocketLayoutTests: XCTestCase {
 
     private func centre(_ rect: CGRect) -> CGPoint { CGPoint(x: rect.midX, y: rect.midY) }
 
-    func testWithoutChoicesItIsTheTwoTiles() {
-        let layout = DropPocketLayout(offer: .none)
-        XCTAssertEqual(layout.size, CGSize(width: DropPocketLayout.width, height: DropPocketLayout.top + DropPocketLayout.tileHeight))
-        XCTAssertNil(layout.caption)
-        XCTAssertNil(layout.formatRow)
-        XCTAssertNil(layout.separator)
-        XCTAssertNil(layout.actionRow)
-        XCTAssertGreaterThan(layout.shelf.width, layout.airDrop.width, "the shelf is the wide one")
-        XCTAssertFalse(layout.shelf.intersects(layout.airDrop))
+    /// The middle of a place in a row, as the row is drawn.
+    private func centre(of index: Int, in row: CGRect, count: Int, spacing: CGFloat) -> CGPoint {
+        let width = PictureRowLayout.chipWidth(rowWidth: row.width, count: count, spacing: spacing)
+        return CGPoint(x: row.minX + CGFloat(index) * (width + spacing) + width / 2, y: row.midY)
     }
 
-    /// Formats on top, a thin line, actions under it, in that order down the box.
-    func testFormatsThenTheLineThenActions() throws {
+    func testWithoutChoicesItIsTheShelfOverAirDrop() {
+        let layout = DropPocketLayout(offer: .none)
+        XCTAssertNil(layout.formatRow)
+        XCTAssertTrue(layout.airDropIsAlone)
+        XCTAssertEqual(layout.shelf.width, DropPocketLayout.width, "the shelf runs across the box")
+        XCTAssertGreaterThan(layout.shelf.height, layout.boxRow.height, "and is the biggest place to drop")
+        XCTAssertGreaterThan(layout.boxRow.minY, layout.shelf.maxY)
+        XCTAssertEqual(layout.size, CGSize(width: DropPocketLayout.width, height: layout.boxRow.maxY))
+    }
+
+    /// The shelf, the formats, then AirDrop and the actions, down the box.
+    func testTheShelfThenFormatsThenTheBoxes() throws {
         let layout = DropPocketLayout(offer: photo)
         let formats = try XCTUnwrap(layout.formatRow)
-        let line = try XCTUnwrap(layout.separator)
-        let actions = try XCTUnwrap(layout.actionRow)
-        XCTAssertGreaterThan(try XCTUnwrap(layout.caption).minY, layout.shelf.maxY)
-        XCTAssertGreaterThan(formats.minY, layout.caption!.maxY)
-        XCTAssertGreaterThan(line.minY, formats.maxY)
-        XCTAssertGreaterThan(actions.minY, line.maxY)
-        XCTAssertEqual(layout.size.height, actions.maxY)
+        XCTAssertGreaterThan(formats.minY, layout.shelf.maxY)
+        XCTAssertGreaterThan(layout.boxRow.minY, formats.maxY)
+        XCTAssertFalse(layout.airDropIsAlone)
+        XCTAssertEqual(layout.size.height, layout.boxRow.maxY)
     }
 
-    /// One row and no line when only one kind is offered.
-    func testOneRowHasNoLine() {
+    /// Formats without actions keep AirDrop's low row; actions without
+    /// formats move up into the strip's place.
+    func testARowThatIsMissingLeavesNoHole() {
         let formats = DropPocketLayout(formats: 3, actions: 0)
-        XCTAssertNotNil(formats.formatRow)
-        XCTAssertNil(formats.separator)
-        XCTAssertNil(formats.actionRow)
+        XCTAssertTrue(formats.airDropIsAlone)
+        XCTAssertEqual(formats.boxRow.height, DropPocketLayout.aloneHeight)
 
         let actions = DropPocketLayout(formats: 0, actions: 2)
         XCTAssertNil(actions.formatRow)
-        XCTAssertNil(actions.separator)
-        XCTAssertEqual(actions.actionRow?.minY, DropPocketLayout(formats: 3, actions: 0).formatRow?.minY,
-                       "the actions take the first row's place")
+        XCTAssertEqual(actions.boxRow.minY, formats.formatRow?.minY)
     }
 
-    func testEachChipTakesItsOwnDrop() {
+    func testEachPlaceTakesItsOwnDrop() {
         let layout = DropPocketLayout(offer: three)
         XCTAssertEqual(layout.target(at: centre(layout.shelf), offer: three), .shelf)
-        XCTAssertEqual(layout.target(at: centre(layout.airDrop), offer: three), .airDrop)
-        for (row, chips, spacing) in [(layout.formatChips!, three.formats, DropPocketLayout.stripSpacing),
-                                      (layout.actionRow!, three.actions, DropPocketLayout.actionSpacing)] {
-            let width = PictureRowLayout.chipWidth(rowWidth: row.width, count: chips.count, spacing: spacing)
-            for (index, choice) in chips.enumerated() {
-                let x = row.minX + CGFloat(index) * (width + spacing) + width / 2
-                XCTAssertEqual(layout.target(at: CGPoint(x: x, y: row.midY), offer: three), .choice(choice))
-            }
+        for (index, choice) in three.formats.enumerated() {
+            let point = centre(of: index, in: layout.formatChips!, count: three.formats.count,
+                               spacing: DropPocketLayout.stripSpacing)
+            XCTAssertEqual(layout.target(at: point, offer: three), .choice(choice))
+        }
+        XCTAssertEqual(three.boxes.first, .airDrop)
+        for (index, target) in three.boxes.enumerated() {
+            let point = centre(of: index, in: layout.boxRow, count: three.boxes.count, spacing: DropPocketLayout.gap)
+            XCTAssertEqual(layout.target(at: point, offer: three), target)
         }
     }
 
-    /// Between two chips, on the sentence, on the line, in the gap between the
-    /// tiles or off the box: the shelf, the harmless place.
+    /// Between two places, between two rows or off the box: the shelf, the
+    /// harmless place.
     func testEverywhereElseIsTheShelf() {
         let layout = DropPocketLayout(offer: three)
         let row = layout.formatChips!
@@ -72,18 +73,22 @@ final class DropPocketLayoutTests: XCTestCase {
         let width = PictureRowLayout.chipWidth(rowWidth: row.width, count: three.formats.count, spacing: spacing)
         let gap = CGPoint(x: row.minX + width + spacing / 2, y: row.midY)
         XCTAssertEqual(layout.target(at: gap, offer: three), .shelf)
-        XCTAssertEqual(layout.target(at: centre(layout.caption!), offer: three), .shelf)
-        XCTAssertEqual(layout.target(at: centre(layout.separator!), offer: three), .shelf)
+        let boxWidth = PictureRowLayout.chipWidth(rowWidth: layout.boxRow.width, count: three.actions.count + 1,
+                                                  spacing: DropPocketLayout.gap)
+        XCTAssertEqual(layout.target(at: CGPoint(x: boxWidth + DropPocketLayout.gap / 2, y: layout.boxRow.midY),
+                                     offer: three), .shelf, "between AirDrop and the first action")
+        XCTAssertEqual(layout.target(at: CGPoint(x: 50, y: layout.boxRow.minY - DropPocketLayout.gap / 2),
+                                     offer: three), .shelf, "between the strip and the boxes")
         XCTAssertEqual(layout.target(at: CGPoint(x: 1, y: layout.formatRow!.midY), offer: three), .shelf,
                        "the strip's own edge, outside its choices")
-        XCTAssertEqual(layout.target(at: CGPoint(x: layout.shelf.maxX + 2, y: layout.shelf.midY),
-                                     offer: three), .shelf)
         XCTAssertEqual(layout.target(at: CGPoint(x: -10, y: -10), offer: three), .shelf)
     }
 
-    func testWithoutChoicesTheBottomIsNotAChip() {
+    func testWithoutChoicesTheWholeLastRowIsAirDrop() {
         let layout = DropPocketLayout(offer: .none)
-        XCTAssertEqual(layout.target(at: CGPoint(x: 50, y: 100), offer: .none), .shelf)
+        for x in [5, layout.boxRow.midX, layout.boxRow.maxX - 5] {
+            XCTAssertEqual(layout.target(at: CGPoint(x: x, y: layout.boxRow.midY), offer: .none), .airDrop)
+        }
     }
 
     func testAFilmGetsItsOwnRows() {
@@ -93,6 +98,15 @@ final class DropPocketLayoutTests: XCTestCase {
                                                spacing: DropPocketLayout.stripSpacing)
         XCTAssertEqual(layout.target(at: CGPoint(x: first.minX + width / 2, y: first.midY), offer: film),
                        .choice(.mp4))
+    }
+
+    // MARK: - What it says before
+
+    func testTheLineSaysWhatADropWouldDo() {
+        XCTAssertEqual(DropPocketTarget.shelf.caption(count: 0), "Drop to keep it here")
+        XCTAssertEqual(DropPocketTarget.shelf.caption(count: 3), "Drop to keep them here")
+        XCTAssertEqual(DropPocketTarget.airDrop.caption(count: 1), "Send it with AirDrop")
+        XCTAssertEqual(DropPocketTarget.choice(.picture(.jpeg)).caption(count: 3), "Make 3 JPG copies")
     }
 
     // MARK: - What it says after
@@ -113,12 +127,6 @@ final class DropPocketLayoutTests: XCTestCase {
         XCTAssertEqual(DropPocketNote.done(.choice(.copyText), count: 1).line,
                        "Reading the words, then they're yours to paste")
         XCTAssertTrue(DropPocketNote.done(.shelf, count: 1).ok)
-    }
-
-    func testALockedChipSaysWhyAndKeepsNothing() {
-        let note = DropPocketNote.locked(.picture(.webp))
-        XCTAssertTrue(note.ok, "the file stays where it was, so nothing went wrong")
-        XCTAssertEqual(note.line, "WebP copies come with Plus.")
     }
 
     func testARefusalSaysWhy() {

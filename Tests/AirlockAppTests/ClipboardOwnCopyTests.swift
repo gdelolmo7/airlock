@@ -156,4 +156,51 @@ final class ClipboardOwnCopyTests: XCTestCase {
         return CallNotesLibrary.Call(folder: URL(fileURLWithPath: "/var/empty/weekly-sync"),
                                      record: record, page: page)
     }
+
+    // MARK: - A copy that is not kept whole says so
+
+    /// Sixteen files copied in Finder used to become ten rows and silence.
+    func testACopyOfMoreFilesThanAreKeptSaysSoInTheTab() {
+        let clipboard = model()
+        let files = (1...16).map { URL(fileURLWithPath: "/tmp/airlock-test-file-\($0).txt") as NSURL }
+
+        pasteboard.clearContents()
+        pasteboard.writeObjects(files)
+        clipboard.poll()
+
+        XCTAssertEqual(clipboard.history.items.count, 10)
+        XCTAssertEqual(clipboard.keptNotice, .filesCapped(kept: 10, of: 16))
+        XCTAssertEqual(clipboard.skipNotice, ClipboardNotice.filesCapped(kept: 10, of: 16).sentence)
+
+        // Close puts it away, and the next copy has nothing to say.
+        clipboard.dismissSkipNotice()
+        XCTAssertNil(clipboard.skipNotice)
+        pasteboard.clearContents()
+        pasteboard.setString("something small", forType: .string)
+        clipboard.poll()
+        XCTAssertNil(clipboard.keptNotice)
+        XCTAssertNil(clipboard.skipNotice)
+    }
+
+    func testACopyOfAFewFilesSaysNothing() {
+        let clipboard = model()
+        pasteboard.clearContents()
+        pasteboard.writeObjects((1...3).map { URL(fileURLWithPath: "/tmp/airlock-test-file-\($0).txt") as NSURL })
+        clipboard.poll()
+
+        XCTAssertEqual(clipboard.history.items.count, 3)
+        XCTAssertNil(clipboard.skipNotice)
+    }
+
+    /// A picture macOS cannot read used to be explained as "nothing in it".
+    func testAPictureThatCannotBeReadHasItsOwnReason() {
+        let clipboard = model()
+        pasteboard.clearContents()
+        pasteboard.setData(Data("not a picture".utf8), forType: .png)
+        clipboard.poll()
+
+        XCTAssertEqual(clipboard.lastSkip, .pictureNotSaved)
+        XCTAssertEqual(clipboard.skipNotice, ClipboardNotice.pictureNotSaved.sentence)
+        XCTAssertTrue(clipboard.history.items.isEmpty)
+    }
 }

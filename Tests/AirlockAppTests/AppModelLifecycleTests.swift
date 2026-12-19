@@ -90,4 +90,34 @@ final class AppModelLifecycleTests: XCTestCase {
         await model.stop()
         await model.stop()
     }
+
+    /// The link to the agents failing to open used to be one log line: every
+    /// agent's settings read "connected" and nothing arrived. It is tried a
+    /// few times, then said, and "Try again" opens it once it can be.
+    func testALinkThatCannotOpenIsSaidAfterItsTriesAndCanBeTriedAgain() async throws {
+        let blocker = scratch.file("blocked")
+        try Data("x".utf8).write(to: blocker)
+        let path = blocker.appendingPathComponent("airlock.sock").path
+        let model = AppModel(bridge: BridgeServer(
+            registry: .shared, path: path,
+            policy: PolicyEngine(store: PolicyStore(globalFileURL: scratch.file("policy.yaml")))))
+        model.agentLinkRetryDelays = [0.05, 0.05]
+        var heard: [Bool] = []
+        model.onAgentLinkChange = { heard.append($0) }
+
+        model.start()
+        XCTAssertFalse(model.agentLinkDown, "not said before its tries are over")
+        for _ in 0..<100 where !model.agentLinkDown { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertTrue(model.agentLinkDown)
+        XCTAssertEqual(heard, [true])
+
+        try FileManager.default.removeItem(at: blocker)
+        model.retryAgentLink()
+        for _ in 0..<100 where model.agentLinkDown { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertFalse(model.agentLinkDown)
+        XCTAssertEqual(heard, [true, false])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: path), "listening now")
+
+        await model.stop()
+    }
 }

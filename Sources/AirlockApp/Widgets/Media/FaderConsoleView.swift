@@ -1,8 +1,9 @@
 import SwiftUI
 import AirlockCore
 
-/// The levels card: the output, then each app making sound, one line each — a
-/// glyph that mutes, a name, a slider and a number.
+/// The level of each app making sound, one line each: a glyph that mutes, and
+/// a bar with its name and figure in it. The output's own bar is on the card's
+/// first line (`SoundLine`).
 ///
 /// **Rows, always, since 2026-09-28.** `AppMix.Form` has the three decisions
 /// and why this one stands; the short version is that this card holds one or
@@ -16,11 +17,7 @@ import AirlockCore
 /// nothing else. Its case was outweighed rather than wrong — "which of these is
 /// loud" is answered at a glance by columns and by reading down a list in rows
 /// — so it stays legible instead of being deleted.
-///
-/// In either form the output comes first, because it is the one that governs
-/// the others.
 struct FaderConsoleView: View {
-    @Environment(AudioOutputModel.self) private var output
     @Environment(AppVolumeModel.self) private var mixer
     /// The form is LATCHED on this model, not derived here — see
     /// `SoundWidgetModel.form`. Deriving it in `body` is what would let the card
@@ -28,8 +25,7 @@ struct FaderConsoleView: View {
     /// threshold splits the forms again.
     @Environment(SoundWidgetModel.self) private var sound
 
-    /// Tall enough to be draggable and short enough to leave the calendar its
-    /// half of the row.
+    /// Tall enough to be draggable.
     private static let trackHeight: CGFloat = 100
 
     /// **The track is narrower than the column it sits in, and that gap is the
@@ -49,57 +45,22 @@ struct FaderConsoleView: View {
     private static let trackRadius: CGFloat = 6
 
     var body: some View {
-        // No header and no padding: `SoundSectionView` owns the card — its
-        // title, the device, the background — and this is the levels inside it.
-        VStack(alignment: .leading, spacing: 6) {
-            if sound.form == .console {
+        // No header and no padding: `SoundSectionView` owns the card.
+        if sound.form == .console {
+            VStack(alignment: .leading, spacing: 6) {
                 faderRow
                 HiddenAppsNote(hidden: slots.hidden)
-            } else if output.volume != nil || !slots.shown.isEmpty {
-                // Gated rather than drawn empty, so the card is exactly as tall
-                // as what it holds. The one card this skips is an output with no
-                // software volume and nothing playing — `SoundSectionView` says
-                // where the sound is going instead.
-                rowStack
             }
-            LevelsNotice(notice: AppVolumeModel.cardNotice(
-                failures: slots.shown.compactMap { mixer.failures[$0.app.bundleID] }))
+        } else if !slots.shown.isEmpty {
+            // Drawn from values by `LevelRows`, so it can be rendered
+            // offscreen with sample data (`LevelsRowsSnapshot`).
+            LevelRows(apps: slots.shown.map(appLevel), hidden: slots.hidden)
         }
     }
 
     private var slots: (shown: [AppMix.MixSlot], hidden: Int) { mixer.slots }
 
     // MARK: - Rows: one elastic slider per source, which is every card that draws
-
-    /// Built from the models here and drawn from values by `LevelRows`, so the
-    /// drawing can be rendered offscreen with sample data — see
-    /// `LevelsRowsSnapshot`. The panel itself cannot be screenshotted from a
-    /// test, and this card had gone a month unseen once already.
-    private var rowStack: some View {
-        LevelRows(output: outputLevel, apps: slots.shown.map(appLevel), hidden: slots.hidden)
-    }
-
-    /// The output's row, when it has a software volume. HDMI and DisplayPort
-    /// outputs usually do not — the level belongs to the display — and then
-    /// there is no row rather than a slider that moves nothing. The device still
-    /// shows, in the card's header.
-    private var outputLevel: LevelSource? {
-        guard let volume = output.volume else { return nil }
-        return LevelSource(
-            id: "output",
-            // The device is named once, in the card's header; the bar is just
-            // how loud it is.
-            name: String(localized: "Volume"),
-            value: Double(volume),
-            isMuted: output.isMuted,
-            isIdle: false,
-            icon: nil,
-            symbol: OutputMute.isSilent(volume: volume, isMuted: output.isMuted)
-                ? "speaker.slash.fill" : "speaker.wave.2.fill",
-            mute: outputGlyphAction,
-            failure: nil,
-            set: { output.setVolume(Float($0)) })
-    }
 
     private func appLevel(_ slot: AppMix.MixSlot) -> LevelSource {
         let bundleID = slot.app.bundleID
@@ -123,25 +84,6 @@ struct FaderConsoleView: View {
             set: { mixer.setGain(Float($0), for: slot.app) })
     }
 
-    /// `nil` — a reporting glyph rather than a button — when the current device
-    /// has no settable mute. Shared by both forms.
-    ///
-    /// Several aggregates and USB interfaces answer the volume property and not
-    /// the mute one, and a button that writes into nothing is worse than no
-    /// button. `OutputSection` used to know this; it drew the output a second
-    /// time on the same card, and when that duplicate went the knowledge had to
-    /// come with it rather than go with it. It came to the console only, and the
-    /// rows form went on offering an unguarded mute until 2026-09-28, when it
-    /// became the form that ships.
-    ///
-    /// The name follows the state, because "Mute" on an already-muted device is
-    /// the wrong label for what pressing it does.
-    private var outputGlyphAction: (name: String, run: () -> Void)? {
-        guard output.canMute else { return nil }
-        return (name: output.isMuted ? String(localized: "Unmute") : String(localized: "Mute"),
-                run: { output.toggleMute() })
-    }
-
     // MARK: - Console: faders side by side — the retained reversal
 
     /// **Nothing routes here while `AppMix.formThreshold` is `nil`.** Kept, not
@@ -154,54 +96,13 @@ struct FaderConsoleView: View {
     /// are four or five of them. That was traded for a card that is short when
     /// it holds little, which is most of the time; see `AppMix.Form`.
     private var faderRow: some View {
-        Group {
-            HStack(alignment: .bottom, spacing: 6) {
-                if let volume = output.volume {
-                    // The glyph under the output fader IS the mute button.
-                    //
-                    // It had to become one: `output.toggleMute()` had exactly one
-                    // call site in the whole tree, inside `OutputSection`, which
-                    // `SoundSectionView` draws only when there is more than one
-                    // output device. A MacBook with nothing but its own speakers
-                    // therefore had no mute anywhere in the app, while Settings
-                    // said it did. Putting it here fixes that without adding a
-                    // second control: the icon was already sitting where a person
-                    // would press to silence the thing above it.
-                    fader(value: Double(volume),
-                          symbol: OutputMute.isSilent(volume: volume, isMuted: output.isMuted)
-                              ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                          label: String(localized: "Output"),
-                          isIdle: false,
-                          glyphAction: outputGlyphAction) {
-                        output.setVolume(Float($0))
-                    }
-
-                    // Audio's own divider — but only when there is something on
-                    // the far side of it. Gated on `output.volume` alone it drew
-                    // in the SHIPPED DEFAULT (`widget.sound.appLevels` is off),
-                    // where it separated the output fader from an empty space.
-                    if !slots.shown.isEmpty {
-                        Rectangle()
-                            .fill(Color.white.opacity(0.07))
-                            .frame(width: 1, height: Self.trackHeight)
-                            .padding(.horizontal, 3)
-                    }
-                }
-
-                ForEach(slots.shown) { slot in
-                    appFader(slot)
-                }
-
-                // LEFT-anchored, and the empty right is deliberate.
-                //
-                // Centring was tried first and is worse: `levels` sits left, the
-                // output chips sit left, and a centred console made the faders
-                // the one element in the card on their own axis — which reads as
-                // a layout accident exactly when there is most empty space to
-                // notice it. A ragged right edge under a left-aligned header is
-                // a card with room to grow; a floating middle is a bug.
-                Spacer(minLength: 0)
+        HStack(alignment: .bottom, spacing: 6) {
+            ForEach(slots.shown) { slot in
+                appFader(slot)
             }
+            // Left-anchored, like everything above it: a centred console was
+            // tried first and read as a layout accident.
+            Spacer(minLength: 0)
         }
     }
 
@@ -210,7 +111,6 @@ struct FaderConsoleView: View {
     private func appFader(_ slot: AppMix.MixSlot) -> some View {
         let gain = mixer.gain(for: slot.app.bundleID)
         return fader(value: Double(gain),
-                     symbol: nil,
                      label: slot.app.name,
                      isIdle: slot.isIdle,
                      icon: mixer.icon(for: slot.app.bundleID)) {
@@ -218,24 +118,10 @@ struct FaderConsoleView: View {
         }
     }
 
-    @ViewBuilder
-    private func glyph(icon: NSImage?, symbol: String?, isIdle: Bool) -> some View {
-        if let icon {
-            Image(nsImage: icon).resizable().interpolation(.high)
-                .saturation(isIdle ? 0 : 1)
-        } else if let symbol {
-            Image(systemName: symbol)
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.textSecondary)
-        }
-    }
-
     /// A track, a fill, an icon and a number — the same four parts for every
     /// source, which is what makes them comparable.
-    @ViewBuilder
-    private func fader(value: Double, symbol: String?, label: String, isIdle: Bool,
-                       icon: NSImage? = nil,
-                       glyphAction: (name: String, run: () -> Void)? = nil,
+    private func fader(value: Double, label: String, isIdle: Bool,
+                       icon: NSImage?,
                        set: @escaping (Double) -> Void) -> some View {
         VStack(spacing: 5) {
             GeometryReader { geometry in
@@ -279,13 +165,11 @@ struct FaderConsoleView: View {
             .frame(width: Self.trackWidth, height: Self.trackHeight)
 
             Group {
-                if let glyphAction {
-                    Button(action: glyphAction.run) {
-                        glyph(icon: icon, symbol: symbol, isIdle: isIdle)
-                    }
-                    .buttonStyle(.plain)
+                if let icon {
+                    Image(nsImage: icon).resizable().interpolation(.high)
+                        .saturation(isIdle ? 0 : 1)
                 } else {
-                    glyph(icon: icon, symbol: symbol, isIdle: isIdle)
+                    Color.clear
                 }
             }
             .frame(width: 14, height: 14)
@@ -312,19 +196,13 @@ struct FaderConsoleView: View {
         .accessibilityValue(isIdle ? "idle" : "\(Int((value * 100).rounded())) percent")
         // The track is a bare `DragGesture`, which VoiceOver and the keyboard
         // cannot drive — so every fader here announced a value nobody could
-        // change. `children: .ignore` above also swallows the glyph button, so
-        // its action has to be re-offered explicitly.
+        // change.
         .accessibilityAdjustableAction { direction in
             guard !isIdle else { return }
             switch direction {
             case .increment: set(min(1, value + 0.05))
             case .decrement: set(max(0, value - 0.05))
             @unknown default: break
-            }
-        }
-        .accessibilityActions {
-            if let glyphAction {
-                Button(glyphAction.name, action: glyphAction.run)
             }
         }
     }
@@ -358,29 +236,48 @@ struct LevelSource: Identifiable {
     let set: (Double) -> Void
 }
 
-/// The output's bar, then one bar per app, then a word about any that did not
-/// fit.
+extension AudioOutputModel {
+    /// The output's bar, when it has a software volume. HDMI and DisplayPort
+    /// outputs usually do not — the level belongs to the display — and then
+    /// there is no bar rather than one that moves nothing.
+    var level: LevelSource? {
+        guard let volume else { return nil }
+        // No mute button where the device has no settable mute: several
+        // aggregates and USB interfaces answer the volume property and not the
+        // mute one. Named for what pressing it does.
+        let mute = canMute ? (name: isMuted ? String(localized: "Unmute") : String(localized: "Mute"),
+                              run: { self.toggleMute() }) : nil
+        return LevelSource(
+            id: "output",
+            // The device is named beside it; the bar is just how loud it is.
+            name: String(localized: "Volume"),
+            value: Double(volume),
+            isMuted: isMuted,
+            isIdle: false,
+            icon: nil,
+            symbol: OutputMute.isSilent(volume: volume, isMuted: isMuted)
+                ? "speaker.slash.fill" : "speaker.wave.2.fill",
+            mute: mute,
+            failure: nil,
+            set: { self.setVolume(Float($0)) })
+    }
+}
+
+/// One bar per app, then a word about any that did not fit.
 ///
 /// **Redrawn 2026-10-01, when the owner asked for the card to "make sense".**
 /// Each row was a glyph, a name column, a system `Slider` and a number: four
 /// parts in four styles, and at the Dashboard's width the mini slider was a
 /// hairline you had to hunt for. Now every source is ONE bar — its name and
 /// level written inside it, filled to the level — so the thing you read is the
-/// thing you drag. The output's bar is taller because it governs the others,
-/// which is what the hairline between them used to say.
+/// thing you drag.
 struct LevelRows: View {
-    let output: LevelSource?
     let apps: [LevelSource]
     /// Apps past `AppVolumeModel.visibleLimit`.
     var hidden = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let output {
-                LevelRow(source: output, isPrimary: true)
-                    // A little more air under the output than between the apps.
-                    .padding(.bottom, apps.isEmpty ? 0 : 2)
-            }
             ForEach(apps) { app in
                 LevelRow(source: app)
             }
@@ -432,6 +329,7 @@ struct LevelRow: View {
     let source: LevelSource
     /// The output: a taller bar, because it governs the rest.
     var isPrimary = false
+    static var primaryHeight: CGFloat { ceil(26 * Theme.textScale) }
 
     /// The failure caption's type, indent and line limit, named so that
     /// `LevelFailureCaptionTests` lays the sentences out exactly as this row
@@ -449,7 +347,7 @@ struct LevelRow: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 7) {
                 glyph
-                LevelBar(source: source, height: ceil((isPrimary ? 26 : 22) * Theme.textScale))
+                LevelBar(source: source, height: isPrimary ? Self.primaryHeight : ceil(22 * Theme.textScale))
             }
 
             // `AppVolumeModel.failures`: a level that has stopped reaching the

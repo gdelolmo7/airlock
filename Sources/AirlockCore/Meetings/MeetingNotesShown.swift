@@ -70,6 +70,7 @@ public enum MeetingNotesShown {
     private static func fixed(_ text: String) -> String? {
         switch text {
         case MeetingFiles.transcriptLine: String(localized: "The full transcript is in the Transcript tab.")
+        case MeetingFiles.noAudioKept: String(localized: "No audio was kept.")
         case MeetingNotes.tooLittle: String(localized: "Too little was said on this call for notes.")
         case "Nothing was heard on this call, so there is nothing to summarise.":
             String(localized: "Nothing was heard on this call, so there is nothing to summarise.")
@@ -80,7 +81,14 @@ public enum MeetingNotesShown {
         case "Airlock writes call notes with Apple Intelligence, which is switched off.":
             String(localized: "Airlock writes call notes with Apple Intelligence, which is switched off.")
         case MeetingFiles.macCantWriteNotes:
-            String(localized: "This Mac can't write notes itself. Plus writes them online, on any Mac.")
+            String(localized: "This Mac can't write notes itself. Pro writes them online, on any Mac.")
+        case MeetingFiles.notesOnPro, MeetingFiles.earlierNotesOnPlus: String(localized: "Notes and to-dos are on Pro.")
+        case MeetingFiles.notesOnProDetail, MeetingFiles.earlierNotesOnPlusDetail:
+            String(localized: "Airlock kept the transcript and gave the call a title. Pro writes notes and to-dos online, on any Mac.")
+        case MeetingFiles.notesOnlineOff:
+            String(localized: "Notes are written online, and that's switched off in Settings.")
+        case MeetingFiles.notesOnlineOffDetail:
+            String(localized: "Switch on Write notes online in Settings › Voice to get notes and to-dos.")
         case "Your transcripts are always kept, on every plan.":
             String(localized: "Your transcripts are always kept, on every plan.")
         case MeetingFiles.offlineLine:
@@ -89,6 +97,8 @@ public enum MeetingNotesShown {
             String(localized: "No notes yet. They'll be written online once you're back online.")
         case MeetingFiles.noNotesFailedLine:
             String(localized: "No notes yet. The online notes service didn't answer, so Airlock will try again later.")
+        case MeetingFiles.noNotesGaveUpLine:
+            String(localized: "No notes. The online notes service couldn't write them, and Airlock has stopped trying.")
         default: nil
         }
     }

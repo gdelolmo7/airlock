@@ -36,6 +36,60 @@ struct TerminalJumpService {
         return nil
     }
 
+    /// Type a reply into the session's own tab or pane and send it. Only the
+    /// routes `ReplyRoute` names: the terminals that take text for one exact
+    /// place. The line and the Return go separately, because a terminal app
+    /// that gets both at once can read them as a paste and leave it unsent.
+    func send(_ line: String, by route: ReplyRoute) async -> TerminalTrouble? {
+        let line = ReplyRoute.oneLine(line)
+        guard !line.isEmpty else { return nil }
+        let quoted = line.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        switch route {
+        case let .iterm(tty):
+            return await runAppleScript("""
+            tell application "iTerm2"
+              repeat with w in windows
+                repeat with t in tabs of w
+                  repeat with s in sessions of t
+                    if (tty of s) is "\(sanitize(tty))" then
+                      tell s to write text "\(quoted)" newline NO
+                      delay 0.15
+                      tell s to write text ""
+                      return
+                    end if
+                  end repeat
+                end repeat
+              end repeat
+              error "no such session" number -1728
+            end tell
+            """, app: Self.iTermName)
+        case let .terminalApp(tty):
+            return await runAppleScript("""
+            tell application "Terminal"
+              repeat with w in windows
+                repeat with t in tabs of w
+                  if (tty of t) is "\(sanitize(tty))" then
+                    do script "\(quoted)" in t
+                    return
+                  end if
+                end repeat
+              end repeat
+              error "no such tab" number -1728
+            end tell
+            """, app: Self.terminalName)
+        case let .tmux(pane):
+            // As arguments, never through a shell, so the words arrive as
+            // typed. tmux reads a trailing ";" as the end of a command.
+            let words = line.hasSuffix(";") ? String(line.dropLast()) + "\\;" : line
+            let script = #"PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"; tmux send-keys -t "$1" -l -- "$2" && tmux send-keys -t "$1" Enter"#
+            let sent = await BlockingWork.run {
+                BoundedProcess.output(executable: "/bin/sh", arguments: ["-c", script, "sh", pane, words], timeout: 5) != nil
+            }
+            return sent ? nil : .didNotSend(app: "tmux")
+        }
+    }
+
     /// The terminals as a person names them, for `TerminalTrouble`'s sentence.
     private static let iTermName = "iTerm"
     private static let terminalName = "Terminal"

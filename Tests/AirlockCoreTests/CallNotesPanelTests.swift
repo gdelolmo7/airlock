@@ -141,12 +141,110 @@ final class CallNotesPanelTests: XCTestCase {
         XCTAssertEqual(CallNotesPanel.tooLittleSaid, "Not enough was said for notes")
     }
 
-    /// Enough said and still no notes (the notes writer off, or it failed):
-    /// the page says why, so the line still points to it as ready.
-    func testALongEnoughCallWithoutNotesIsStillReady() {
-        XCTAssertEqual(CallNotesPanel.ready(words: MeetingNotes.minimumWords, notes: nil), .notes)
-        XCTAssertEqual(CallNotesPanel.ready(words: 500, notes: MeetingNotes()), .notes)
+    /// A saved call says why it has no notes when nothing was going to
+    /// write them: the plan (with See Pro), or the person's own setting
+    /// (with no plan offered). Notes that wait, a Mac that writes its own
+    /// and any other outcome say nothing here.
+    func testASavedCallSaysWhyItHasNoNotes() {
+        let pro = PlanSnapshot(plan: .pro, isPaid: true)
+        let free = MeetingNotesWriter.mac(at: Date(), why: .plan, plan: .free)
+        XCTAssertEqual(CallNotesPanel.savedWhy(.saved, writer: free), .plan)
+        XCTAssertEqual(CallNotesPanel.SavedWhy.plan.line, "Notes and to-dos are on Pro.")
+        XCTAssertTrue(CallNotesPanel.SavedWhy.plan.offersPro)
+
+        let off = MeetingNotesWriter.mac(at: Date(), why: .setting, plan: pro)
+        XCTAssertEqual(CallNotesPanel.savedWhy(.saved, writer: off), .setting)
+        XCTAssertEqual(CallNotesPanel.SavedWhy.setting.line,
+                       "No notes: Write notes online is switched off in Settings.")
+        XCTAssertFalse(CallNotesPanel.SavedWhy.setting.offersPro, "their own setting never asks them to pay")
+
+        XCTAssertNil(CallNotesPanel.savedWhy(.notes, writer: free))
+        XCTAssertNil(CallNotesPanel.savedWhy(.tooLittleSaid, writer: free))
+        XCTAssertNil(CallNotesPanel.savedWhy(.saved, writer: nil))
+        XCTAssertEqual(CallNotesPanel.savedWhy(.saved, writer: .mac(at: Date(), why: .serviceDown, plan: pro)),
+                       .notWritten, "a subscriber is told the notes weren't written")
+        XCTAssertEqual(CallNotesPanel.SavedWhy.notWritten.line, "The notes couldn't be written online this time.")
+        XCTAssertFalse(CallNotesPanel.SavedWhy.notWritten.offersPro)
+        XCTAssertNil(CallNotesPanel.savedWhy(.saved, writer: .mac(at: Date(), why: .serviceDown, plan: .free)))
+        XCTAssertNil(CallNotesPanel.savedWhy(.saved, writer: .mac(at: Date(), why: .plan,
+                                                                  plan: PlanSnapshot(plan: .lifetime, isPaid: true))),
+                     "Lifetime's Mac writes them: its page says why it didn't")
+        XCTAssertNil(CallNotesPanel.savedWhy(.later, writer: .noNotes(.offline, at: Date())))
+    }
+
+    /// Notes that were promised and are no longer tried: the page stops
+    /// promising and says why, the window reads it as a notice of its own,
+    /// and the Mac's notification names the call by when it was, never by
+    /// its title.
+    func testNotesThatStopBeingTriedSaySo() {
+        let waiting = MeetingNotesWriter.noNotes(.failed, at: Date(), notBefore: Date())
+        XCTAssertTrue(CloudNotesRedo.gaveUp(waiting))
+        XCTAssertFalse(CloudNotesRedo.gaveUp(CloudNotesRedo.stopped(waiting)))
+        XCTAssertFalse(CloudNotesRedo.gaveUp(.mac(at: Date(), why: .offline, plan: .free)),
+                       "notes the Mac wrote are still there")
+
+        let page = "# Weekly\n\n_\(MeetingFiles.noNotesFailedLine)_\n\nNo summary this time.\n"
+        let gaveUp = MeetingFiles.withGaveUpLine(page)
+        XCTAssertFalse(gaveUp.contains(MeetingFiles.noNotesYet))
+        XCTAssertTrue(gaveUp.contains("_\(MeetingFiles.noNotesGaveUpLine)_\n\n"))
+        XCTAssertEqual(MeetingFiles.withGaveUpLine("# Weekly\n\nNotes.\n"), "# Weekly\n\nNotes.\n")
+        XCTAssertEqual(MeetingFiles.withoutWaitingLine(gaveUp), "# Weekly\n\nNo summary this time.\n",
+                       "notes written after all take the line away")
+        XCTAssertEqual(CallNotesNotice.of("_\(MeetingFiles.noNotesGaveUpLine)_"),
+                       .gaveUp(MeetingFiles.noNotesGaveUpLine))
+
+        var record = record([])
+        record.topic = "Salary talk with Ana"
+        let notice = CallNotesPanel.gaveUpNotice(of: record)
+        XCTAssertEqual(notice.title, "Call notes couldn't be written")
+        XCTAssertTrue(notice.body.hasSuffix("The transcript is kept. Open the call to try again."))
+        XCTAssertFalse(notice.body.contains("Salary"))
+    }
+
+    /// A call whose notes were saved while the notch was on another call,
+    /// or at the next launch after a crash: the Mac says how it came out,
+    /// in the island's words, and never with the call's title.
+    func testTheMacSaysHowACallCameOutWhenTheNotchCant() {
+        var record = record([])
+        record.topic = "Salary talk with Ana"
+        record.endedAt = start.addingTimeInterval(1_800)
+        let free = CallNotesPanel.outcomeNotice(of: record, ready: .saved, todos: 0, why: .plan)
+        XCTAssertEqual(free.title, "Transcript saved")
+        XCTAssertTrue(free.body.hasSuffix(" · Notes and to-dos are on Pro."))
+        let later = CallNotesPanel.outcomeNotice(of: record, ready: .later, todos: 0)
+        XCTAssertEqual(later.title, "Transcript saved")
+        XCTAssertTrue(later.body.hasSuffix(" · Its notes will be written online later."))
+        let little = CallNotesPanel.outcomeNotice(of: record, ready: .tooLittleSaid, todos: 0)
+        XCTAssertEqual(little.title, "Not enough was said for notes")
+        XCTAssertTrue(little.body.hasSuffix(" · The transcript is kept in Calls."))
+        let notes = CallNotesPanel.outcomeNotice(of: record, ready: .notes, todos: 2)
+        XCTAssertEqual(notes, CallNotesPanel.readyNotice(of: record, ready: .notes, todos: 2))
+        let failed = CallNotesPanel.notSavedNotice(of: record)
+        XCTAssertEqual(failed.title, "Call notes couldn't be saved")
+        for notice in [free, later, little, notes, failed] {
+            XCTAssertFalse(notice.body.contains("Salary"))
+            XCTAssertFalse(notice.title.contains("Salary"))
+        }
+    }
+
+    /// The notch shows how notes came out only while it is on that call.
+    func testTheNotchShowsAnOutcomeOnlyForTheCallItIsOn() {
+        let call = OngoingCall(bundleID: "us.zoom.xos", appName: "Zoom", startedAt: start)
+        XCTAssertTrue(MeetingNotesFlow(previewing: .ready(folder: "a", call: call)).showsOutcome(of: "a"))
+        XCTAssertFalse(MeetingNotesFlow(previewing: .ready(folder: "b", call: call)).showsOutcome(of: "a"))
+        XCTAssertFalse(MeetingNotesFlow(previewing: .offering(call)).showsOutcome(of: "a"))
+        XCTAssertFalse(MeetingNotesFlow(previewing: .idle).showsOutcome(of: "a"))
+    }
+
+    /// Enough said and still no notes (Free, which has a title alone, or
+    /// the notes writer failed): the call is saved, never "Notes ready",
+    /// and the Mac posts nothing, since there is nothing new to read.
+    func testALongEnoughCallWithoutNotesIsSaved() {
+        XCTAssertEqual(CallNotesPanel.ready(words: MeetingNotes.minimumWords, notes: nil), .saved)
+        XCTAssertEqual(CallNotesPanel.ready(words: 500, notes: MeetingNotes()), .saved)
         XCTAssertEqual(CallNotesPanel.ready(words: 500, notes: MeetingNotes(summary: "We agreed.")), .notes)
+        XCTAssertEqual(CallNotesPanel.callSaved, "Transcript saved")
+        XCTAssertNil(CallNotesPanel.readyNotice(of: record([]), ready: .saved, todos: 0))
     }
 
     /// Notes that say something are ready however few words the transcript

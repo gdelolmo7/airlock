@@ -25,6 +25,10 @@ public enum ClipboardLimits {
     /// directory.
     public static let imageDirectoryBudget = 250 * 1024 * 1024
 
+    /// That budget as it is said: "250 MB". Not `describe`, which counts in
+    /// thousands the way Finder does and would say "262.1 MB".
+    public static var imageRoom: String { "\(imageDirectoryBudget / (1024 * 1024)) MB" }
+
     public static func acceptsText(byteCount: Int) -> Bool {
         byteCount <= maximumTextBytes
     }

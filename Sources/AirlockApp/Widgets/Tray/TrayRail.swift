@@ -1,3 +1,4 @@
+import AirlockCore
 import AppKit
 import Foundation
 
@@ -41,70 +42,28 @@ enum TrayRailDestination: String, Hashable, CaseIterable {
     var isDestructive: Bool { self != .airDrop }
 }
 
-/// The rail's measurements, in one place because the VIEW and the DROP ROUTER
-/// both read them.
-///
-/// Two transcriptions of "28" is how a drop aimed at Trash starts landing on
-/// Downloads, silently and only sometimes — the same reason
-/// `TrayDragOutLayer.removeAffordanceSide` is shared rather than repeated.
+/// The rail's measurements. The VIEW and the DROP ROUTER both read `spacing`:
+/// two transcriptions of a gap is how a drop aimed at Trash starts landing on
+/// Downloads, silently and only sometimes.
 @MainActor
 enum TrayRailMetrics {
-    /// Unchanged from the AirDrop box this replaces, and the same 104 the design
-    /// artboard uses. The rail is not a width change.
-    static let width: CGFloat = 104
-    static let rowHeight: CGFloat = 28
+    static var height: CGFloat { (40 * Theme.textScale).rounded() }
     static let spacing: CGFloat = 8
-    static let rowPadding: CGFloat = 8
-    static let rowIcon: CGFloat = 14
-    static let rowGap: CGFloat = 7
-    static let heroPadding: CGFloat = 7
-    static let heroSpacing: CGFloat = 7
-    /// The 19pt symbol's box, pinned here and applied as an explicit frame in the
-    /// view so this number is true rather than approximately true — a
-    /// `.system(size: 19)` glyph measures about 23.
-    static let heroGlyph: CGFloat = 22
-
-    /// What a row label has to fit in.
-    static var labelBudget: CGFloat { width - rowPadding * 2 - rowIcon - rowGap }
-
-    static func labelWidth(_ text: String) -> CGFloat {
-        (text as NSString).size(withAttributes: [
-            .font: NSFont.systemFont(ofSize: 10 * Theme.textScale, weight: .semibold)
-        ]).width.rounded(.up)
-    }
-
-    /// The tallest the rail insists on being: the hero, plus two rows and their
-    /// gaps. The shelf beside it is given this as a minimum so the cards cannot
-    /// draw outside their own rounded rect.
-    static var intrinsicHeight: CGFloat {
-        let line = NSFont.systemFont(ofSize: 12 * Theme.textScale, weight: .medium).boundingRectForFont.height
-        let hero = heroPadding * 2 + heroGlyph + heroSpacing + line.rounded(.up)
-        return hero + (rowHeight + spacing) * CGFloat(TrayRailDestination.allCases.count - 1)
-    }
-
-    /// What the shelf's inner stack must be given so its card grows to the rail.
-    /// Minus the shelf's own 8pt padding, twice.
-    ///
-    /// Without it a one-row shelf — the most common populated state — is about
-    /// 119pt against a 130pt rail, and the rail's `.frame(height:)` neither clips
-    /// nor grows: the Downloads and Trash cards simply draw OUTSIDE the rounded
-    /// rect they belong to. The cost is ~11pt of dead space under a one-row
-    /// shelf, which is the honest trade — the design's shelf carries a header row
-    /// this code does not have yet, and landing that is what closes the gap
-    /// properly rather than shrinking the rail to hide it.
-    static var shelfContentMinimum: CGFloat { intrinsicHeight - 16 }
 }
 
 /// Which destination a point lands on. Pure, so `swift test` can see the one
 /// part of this feature that a drag-and-drop path otherwise hides.
 @MainActor
 enum TrayRailLayout {
+    /// The cards drawn, left to right. An empty shelf has nothing to send
+    /// anywhere, so it is AirDrop alone, across the whole row.
+    static func shown(hasDestinations: Bool) -> [TrayRailDestination] {
+        hasDestinations ? TrayRailDestination.allCases : [.airDrop]
+    }
 
-    /// `point` is rail-local with a TOP-LEFT origin.
-    ///
-    /// Laid out from the bottom, because the two rows are fixed and the hero
-    /// takes what is left — which is also how the view stacks them, and the two
-    /// must agree or a drop lands on the wrong card.
+    /// `point` is rail-local with a TOP-LEFT origin. The cards share the width
+    /// equally, as the view lays them out, and the two must agree or a drop
+    /// lands on the wrong card.
     ///
     /// A point in a GAP between cards returns nil rather than the nearest card:
     /// aiming between Downloads and Trash is not a vote for either, and falling
@@ -114,19 +73,9 @@ enum TrayRailLayout {
                             hasDestinations: Bool) -> TrayRailDestination? {
         guard point.x >= 0, point.x <= size.width,
               point.y >= 0, point.y <= size.height else { return nil }
-        // An empty shelf has nothing to send anywhere, so the rail is the
-        // AirDrop box it has always been and the whole column is one target.
-        guard hasDestinations else { return .airDrop }
-
-        let trashTop = size.height - TrayRailMetrics.rowHeight
-        if point.y >= trashTop { return .trash }
-
-        let downloadsBottom = trashTop - TrayRailMetrics.spacing
-        let downloadsTop = downloadsBottom - TrayRailMetrics.rowHeight
-        if point.y >= downloadsTop { return point.y < downloadsBottom ? .downloads : nil }
-
-        let heroBottom = downloadsTop - TrayRailMetrics.spacing
-        return point.y < heroBottom ? .airDrop : nil
+        let cards = shown(hasDestinations: hasDestinations)
+        return PictureRowLayout.index(atX: point.x, rowWidth: size.width, count: cards.count,
+                                      spacing: TrayRailMetrics.spacing).map { cards[$0] }
     }
 
     /// `point` and `rail` are both in the panel's top-left space.
@@ -136,5 +85,45 @@ enum TrayRailLayout {
         destination(atRailLocal: CGPoint(x: point.x - rail.minX, y: point.y - rail.minY),
                     size: rail.size,
                     hasDestinations: hasDestinations)
+    }
+}
+
+/// The action boxes under the rail while files are dragged out of the shelf:
+/// a line saying what a drop would make, then the formats in one row and the
+/// actions in the next, as in the drop box. The view draws from these
+/// numbers and the drop router hit-tests with them.
+enum ShelfActionsLayout {
+    /// From the rail's bottom to the line: the shelf's own spacing.
+    static let gap: CGFloat = 8
+    static let lineHeight: CGFloat = 14
+    static let lineGap: CGFloat = 6
+    /// From the rail's bottom to the first row's top.
+    static let boxesTop = gap + lineHeight + lineGap
+    /// Between the two rows.
+    static let rowGap = PictureRowLayout.spacing
+
+    /// The rows drawn: formats, then actions, a missing one leaving no hole.
+    static func rows(_ offer: DropOffer) -> [[DropChoice]] {
+        [offer.formats, offer.actions].filter { !$0.isEmpty }
+    }
+
+    /// Everything under the rail: nothing when there is nothing to offer.
+    static func height(_ offer: DropOffer) -> CGFloat {
+        let count = CGFloat(rows(offer).count)
+        guard count > 0 else { return 0 }
+        return boxesTop + count * PictureRowLayout.height + (count - 1) * rowGap
+    }
+
+    /// The choice under `point`, in the rail's top-left space, the rows as
+    /// wide as the rail.
+    static func choice(atRailLocal point: CGPoint, rail: CGSize, offer: DropOffer) -> DropChoice? {
+        let pitch = PictureRowLayout.height + rowGap
+        let y = point.y - rail.height - boxesTop
+        let rows = rows(offer)
+        guard y >= 0 else { return nil }
+        let index = Int(y / pitch)
+        guard index < rows.count, y - CGFloat(index) * pitch <= PictureRowLayout.height else { return nil }
+        let row = rows[index]
+        return PictureRowLayout.index(atX: point.x, rowWidth: rail.width, count: row.count).map { row[$0] }
     }
 }

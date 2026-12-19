@@ -11,12 +11,10 @@ import Carbon.HIToolbox
 final class WindowLayoutsMenu: NSObject, NSMenuDelegate {
     private let model: WindowLayoutModel
     private let openSettings: () -> Void
-    private let openPlans: () -> Void
 
-    init(model: WindowLayoutModel, openSettings: @escaping () -> Void, openPlans: @escaping () -> Void) {
+    init(model: WindowLayoutModel, openSettings: @escaping () -> Void) {
         self.model = model
         self.openSettings = openSettings
-        self.openPlans = openPlans
     }
 
     /// The submenu, filled each time it opens. The menu holds its delegate
@@ -34,9 +32,7 @@ final class WindowLayoutsMenu: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let canMove = WindowMover.canMove
-        // On Free every row stays, tagged, and choosing one opens Plans.
-        let onPlan = model.movesWindows
-        if onPlan, !canMove {
+        if !canMove {
             menu.addItem(row(String(localized: "Allow Accessibility to Move Windows…"),
                              #selector(openAccessibility)))
             menu.addItem(.separator())
@@ -50,11 +46,10 @@ final class WindowLayoutsMenu: NSObject, NSMenuDelegate {
             let entry = row(action.name, #selector(choose(_:)))
             entry.representedObject = action.defaultsKey
             entry.image = Self.icon(for: action)
-            entry.isEnabled = canMove || !onPlan
-            if !onPlan { entry.badge = NSMenuItemBadge(string: AirlockPlan.plus.label) }
+            entry.isEnabled = canMove
             // The chord only while it really is one. A menu's key equivalent
             // also fires while the menu is open, which does the same thing.
-            if onPlan, model.shortcutsEnabled, let binding = model.shortcuts[action],
+            if model.shortcutsEnabled, let binding = model.shortcuts[action],
                let key = Self.keyEquivalent(binding.keyCode) {
                 entry.keyEquivalent = key
                 entry.keyEquivalentModifierMask = binding.cocoaModifiers
@@ -74,7 +69,6 @@ final class WindowLayoutsMenu: NSObject, NSMenuDelegate {
     /// The window in front is still the other app's: opening a menu bar menu
     /// does not change which app is frontmost.
     @objc private func choose(_ sender: NSMenuItem) {
-        guard model.movesWindows else { return openPlans() }
         guard let key = sender.representedObject as? String,
               let action = WindowLayoutAction.allCases.first(where: { $0.defaultsKey == key }) else { return }
         model.perform(action)

@@ -86,6 +86,17 @@ public struct MeetingStore: Sendable {
         }
     }
 
+    /// Both pages with the waiting line turned into the one that says the
+    /// tries are over (`MeetingFiles.withGaveUpLine`).
+    public func setGaveUpLine(in folder: URL) throws {
+        for name in [Self.notesAsWrittenName, MeetingFiles.notesName] {
+            let url = folder.appendingPathComponent(name)
+            guard let page = try? String(contentsOf: url, encoding: .utf8) else { continue }
+            let kept = MeetingFiles.withGaveUpLine(page)
+            if kept != page { try write(Data(kept.utf8), to: url) }
+        }
+    }
+
     /// Both pages without the line that says they will be written online.
     public func dropWaitingLine(in folder: URL) throws {
         try setWaitingLine(for: nil, in: folder)
@@ -277,6 +288,37 @@ public struct MeetingStore: Sendable {
             throw CocoaError(.fileWriteNoPermission)
         }
         try FileManager.default.removeItem(at: target)
+    }
+
+    /// How a call's folder went (`trash`).
+    public enum Removal: Equatable, Sendable {
+        /// In the Mac's Trash, where it can be put back.
+        case trashed
+        /// The Trash wouldn't take it (a disk without one), so it was removed.
+        case removed
+    }
+
+    /// Puts a call's folder in the Trash rather than deleting it: a short
+    /// call dropped by rule still holds words somebody said, and "Keep it"
+    /// is only offered for a couple of minutes. Removed outright only when
+    /// the Trash can't take it. The same folders as `remove`, and no others.
+    /// - `moveToTrash`: the Mac's Trash in the app, a stand-in in tests.
+    @discardableResult
+    public func trash(_ folder: URL,
+                      moveToTrash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) })
+        throws -> Removal {
+        let target = folder.standardizedFileURL.resolvingSymlinksInPath()
+        guard target.deletingLastPathComponent().path == root.standardizedFileURL.resolvingSymlinksInPath().path,
+              !target.lastPathComponent.hasPrefix(".") else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        do {
+            try moveToTrash(target)
+            return .trashed
+        } catch {
+            try FileManager.default.removeItem(at: target)
+            return .removed
+        }
     }
 
     /// Folders whose notes were never finished: the app quit or crashed with

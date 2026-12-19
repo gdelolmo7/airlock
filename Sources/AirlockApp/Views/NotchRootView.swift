@@ -193,8 +193,7 @@ struct NotchExpandedView: View {
                     // screen that used to lock the panel here.
                     if let card = license.freeCard {
                         MovedToFreeCard(card: card,
-                                        macWritesNotes: dictation.cleanupAvailability.isReady,
-                                        onSeePlus: { license.showPlans(from: "free_card") },
+                                        onSeePro: { license.showPlans(from: "free_card") },
                                         onGotIt: { withAnimation(Motion.close.animation(reduceMotion: reduceMotion)) { license.dismissFreeCard() } })
                             .transition(.opacity)
                     }
@@ -210,7 +209,7 @@ struct NotchExpandedView: View {
                     // is open, and never beside the two cards above.
                     if let reminder = license.reminders.card, license.freeCard == nil, license.welcomeCard == nil {
                         UpgradeReminderCard(reminder: reminder,
-                                            onSeePlus: { license.reminders.seePlus() },
+                                            onSeePro: { license.reminders.seePro() },
                                             onNotNow: { withAnimation(Motion.close.animation(reduceMotion: reduceMotion)) { license.reminders.notNow() } })
                             .transition(.opacity)
                             // Counted once drawn, not when picked: a panel
@@ -501,9 +500,9 @@ struct NotchExpandedView: View {
         .transformPreference(PanelStackLayoutKey.self) { layout in layout.claimYielding(for: side) }
     }
 
-    /// A lone card beside another column on Home fills the row, so Sound
-    /// ends level with the controls beside it rather than at half their
-    /// height (the owner's call, 2026-10-01).
+    /// A lone card beside another column on Home fills the row, so the two
+    /// end level (the owner's call, 2026-10-01). Only where a person has put
+    /// cards side by side in arrange mode: Home's own layout is full rows.
     ///
     /// **Home only, on purpose.** A filled column reports the row's height to
     /// `PanelStackLayout`, and beside the System card's list — whose room is
@@ -645,15 +644,19 @@ struct AgentSessionsSectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // First, and only while nothing waits on you. The top of this
-            // tab is a gate's place, and anything over one pushes it towards
-            // the bottom, which is where the panel clips; the rule suggestion
-            // goes under the sessions for the same reason. Inset to line up
-            // with what is written inside the cards.
-            if UsageReadout.showsLine(wanted: agents.wantsUsage(),
-                                      somethingWaits: onlyWaiting || model.attentionCount > 0) {
-                UsageLineView(usage: model.usage)
-                    .padding(.horizontal, 12)
+            // First, and one thin line while something waits on you: the top
+            // of this tab is a gate's place, and anything tall over one pushes
+            // it towards the bottom, which is where the panel clips (the
+            // owner's call, 2026-12-17; the figures used to go). Inset to line
+            // up with what is written inside the cards.
+            if agents.wantsUsage() {
+                if model.usageAccounts.isEmpty {
+                    UsageLineView(usage: model.usage)
+                        .padding(.horizontal, 12)
+                } else {
+                    UsageBarsView(accounts: model.usageAccounts,
+                                  isThin: onlyWaiting || model.attentionCount > 0)
+                }
             }
             // Under the figures it is about: they freeze when another tool
             // takes the link, and this is the only place that says why.
@@ -664,6 +667,14 @@ struct AgentSessionsSectionView: View {
                             button: UsageReadout.restoreButton,
                             action: { agents.restoreUsage() })
             }
+            // Over the list and the empty card alike: with the link down no
+            // new session will show, and "connected, nothing running" under
+            // it would be the calm lie this card exists to stop.
+            if model.agentLinkDown {
+                ProblemCard(sentence: AgentLink.downSentence, tone: .stopped,
+                            button: AgentLink.tryAgain,
+                            action: { model.retryAgentLink() })
+            }
             if model.sessions.isEmpty {
                 AgentsEmptyState(connection: agents.connection,
                                  onStart: { model.startClaudeSession() })
@@ -673,7 +684,10 @@ struct AgentSessionsSectionView: View {
         }
         // A conflict is fixed by hand, in a file, while the app runs — and
         // another tool takes the usage link the same way.
-        .onAppear { agents.refreshConnection() }
+        .onAppear {
+            agents.refreshConnection()
+            model.askForUsageIfDue(force: true)
+        }
     }
 }
 
@@ -724,54 +738,19 @@ struct AgentsEmptyState: View {
 
 /// The sessions themselves — values in, so a snapshot draws exactly this.
 ///
-/// Live sessions get a card each, at most three; finished ones share one
-/// compact card underneath. Gates sort first (`SessionState.ordered`), so the
-/// cap can never push one out of sight. The rest are one click away — the
-/// count under the list used to be plain text, naming sessions there was no
-/// way to see.
+/// The sessions are an inbox (`AgentInboxView`): who needs you first, a line
+/// each for the rest.
 struct AgentSessionsList: View {
     let sessions: [AgentSession]
     @Environment(AppModel.self) private var model
     @Environment(\.showsOnlyWaitingSessions) private var onlyWaiting
-    @State private var showsAll = false
-
-    private static let liveCap = 3
-    private static let finishedCap = 3
 
     var body: some View {
-        let shown = onlyWaiting ? sessions.filter(\.status.wantsAttention) : sessions
-        let live = shown.filter { !SessionRowView.isRetired($0) }
-        let finished = shown.filter(SessionRowView.isRetired)
-        let hidden = max(0, live.count - Self.liveCap) + max(0, finished.count - Self.finishedCap)
-        let liveCap = showsAll ? live.count : Self.liveCap
-        let finishedCap = showsAll ? finished.count : Self.finishedCap
-
         VStack(alignment: .leading, spacing: 8) {
             if let trouble = model.terminalTrouble {
                 TerminalTroubleCard(trouble: trouble)
             }
-            ForEach(live.prefix(liveCap)) { session in
-                SessionRowView(session: session)
-            }
-            if !finished.isEmpty {
-                FinishedSessionsCard(sessions: Array(finished.prefix(finishedCap)))
-            }
-            if hidden > 0 {
-                Button { showsAll.toggle() } label: {
-                    HStack(spacing: 3) {
-                        Text(showsAll ? "Show fewer"
-                             : hidden == 1 ? "Show 1 more session" : "Show \(hidden) more sessions")
-                        Image(systemName: showsAll ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 8, weight: .bold))
-                    }
-                    .font(Theme.chrome(10.5, .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-                    .padding(.horizontal, 6)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .clickable()
-            }
+            AgentInboxView(sessions: sessions)
 
             // BELOW the sessions, never above. It is an offer about work
             // already finished, and putting it over a session that is waiting
@@ -982,7 +961,9 @@ struct NotchCompactLeadingView: View {
 
     var body: some View {
         CompactLeadingGlyph(slot: slot, ambient: { ambient },
-                            artworkURL: { media.state?.artworkURL })
+                            artworkURL: { media.state?.artworkURL },
+                            lastFace: Binding(get: { ui.islandFace }, set: { ui.islandFace = $0 }),
+                            settling: ui.panelConverting)
         // Keyed off the RESOLVED slot, exactly like the trailing half below.
         // `ui.completionTick` covered only the tick arriving and leaving; every
         // other swap this slot makes — a paused track retiring into the meeting
@@ -1071,8 +1052,8 @@ struct NotchCompactTrailingView: View {
 
     var body: some View {
         let notesMark = model.meetings.pillMark
-        let limit = model.meetings.limitWord.flatMap { word in
-            model.meetings.limitWordAt.map { CallNotesLimit(word: word, since: $0) }
+        let limit = model.meetings.pillNotice.flatMap { notice in
+            model.meetings.pillNoticeAt.map { CallNotesLimit(notice: notice, since: $0) }
         }
         CompactTrailingGlyph(slot: slot,
                              meetingStart: { calendar.glanceEvent?.start },
@@ -1107,9 +1088,11 @@ struct NotchCompactTrailingView: View {
                 case .startingSoon:
                     model.meetings.skipCountdown()
                     return
-                case .ask, .offer:
+                case .ask, .offer, .off, .problem:
+                    // The panel is where the offer, the reason or the way
+                    // to put it right is.
                     break
-                case .none, .recording, .muted, .paused:
+                case .none, .recording, .muted, .paused, .sealed:
                     if model.calls.bringForward() { return }
                 }
             }
@@ -1132,8 +1115,13 @@ struct NotchCompactTrailingView: View {
         switch mark {
         case .none:
             return call
-        case .ask, .offer:
+        case .ask:
             return String(localized: "\(call), take notes?")
+        case .offer, .off, .sealed:
+            return mark.spokenLabel.map { String(localized: "\(call), \($0)") } ?? call
+        case .problem:
+            let said = model.meetings.pillNotice?.word ?? mark.spokenLabel
+            return said.map { String(localized: "\(call), \($0)") } ?? call
         case .startingSoon(let startsAt):
             let seconds = MeetingNotesBanner.secondsLeft(to: startsAt, at: Date())
             return seconds == 1
@@ -1152,8 +1140,8 @@ struct NotchCompactTrailingView: View {
         guard slot.isCall else { return String(localized: "Opens the panel") }
         switch mark {
         case .startingSoon: return String(localized: "Skips the notes for now")
-        case .ask, .offer: return String(localized: "Opens the panel")
-        case .none, .recording, .muted, .paused: return String(localized: "Shows the call")
+        case .ask, .offer, .off, .problem: return String(localized: "Opens the panel")
+        case .none, .recording, .muted, .paused, .sealed: return String(localized: "Shows the call")
         }
     }
 }
@@ -1175,6 +1163,10 @@ struct CompactLeadingGlyph: View {
     let slot: CompactSlot
     var ambient: () -> BloubFace.Ambient
     var artworkURL: () -> URL?
+    /// The face the island last drew, and whether the panel is converting.
+    /// See `IslandBloub`; the state gallery keeps neither.
+    var lastFace: Binding<BloubFace?> = .constant(nil)
+    var settling = false
 
     var body: some View {
         Group {
@@ -1255,7 +1247,8 @@ struct CompactLeadingGlyph: View {
                 // the one thing it does spend, and it is spent on the problem
                 // the rung exists for — a resting state nobody can see was
                 // reported as a crash four times.
-                bloub(for: slot, size: size)
+                IslandBloub(face: BloubFace.resolve(slot: slot, ambient: ambient()),
+                            size: size, lastFace: lastFace, settling: settling)
             } else {
                 switch slot {
                 case .artwork:
@@ -1291,20 +1284,60 @@ struct CompactLeadingGlyph: View {
         default: nil
         }
     }
+}
 
-    /// One face for every rung, so the resting island and the agent lamp cannot
-    /// drift apart — they were two separate sets of ternaries before, which is
-    /// how the resting one ended up unable to say anything at all.
-    private func bloub(for slot: CompactSlot, size: CGSize) -> some View {
-        let face = BloubFace.resolve(slot: slot, ambient: ambient())
-        return BloubView(expression: face.expression,
-                         motion: face.motion,
-                         tint: face.tint.color)
+/// The island's Bloub. It morphs on EVERY change of face or colour (the
+/// owner, 2026-12-17: "it should happen ALWAYS"), which takes two things the
+/// slot's own animation cannot give:
+/// - The kit drops the island's left side while the panel is open and builds
+///   a new one on the way back. So a fresh Bloub starts on the face the island
+///   last drew (`NotchUIState.islandFace`) and morphs from there: after a
+///   question or a dictation it comes back on the face it had, then turns
+///   blue.
+/// - While the panel converts, the slot's animation is off so no branch swap
+///   can strand (`NotchUIState.panelConverting`). A face change then is held
+///   and morphs once it settles: a morph only eases values inside one view,
+///   so it cannot strand.
+///
+/// One face for every rung, from `BloubFace.resolve`, so the resting island
+/// and the agent lamp cannot drift apart.
+private struct IslandBloub: View {
+    let face: BloubFace
+    let size: CGSize
+    @Binding var lastFace: BloubFace?
+    var settling: Bool
+
+    /// The face still on screen while a change waits to morph. Nil is `face`.
+    @State private var held: BloubFace?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(face: BloubFace, size: CGSize, lastFace: Binding<BloubFace?>, settling: Bool) {
+        self.face = face
+        self.size = size
+        _lastFace = lastFace
+        self.settling = settling
+        _held = State(initialValue: lastFace.wrappedValue)
+    }
+
+    var body: some View {
+        let drawn = held ?? face
+        BloubView(expression: drawn.expression,
+                  motion: drawn.motion,
+                  tint: drawn.tint.color)
             .frame(width: size.width, height: size.height)
-            .opacity(face.isDimmed ? 0.6 : 1)
+            .opacity(drawn.isDimmed ? 0.6 : 1)
             // A finished guide or an agent's ✓. Mostly squash: the cloud sits
             // against the top of the screen, so there is little room to rise.
-            .bloubHop(when: face.celebrates, lift: 2, onAppear: true)
+            .bloubHop(when: drawn.celebrates, lift: 2, onAppear: true)
+            .onChange(of: drawn, initial: true) { lastFace = $1 }
+            .onChange(of: face) { old, _ in
+                if settling, held == nil { held = old }
+            }
+            // Runs on arrival and again when the panel settles.
+            .task(id: settling) {
+                guard held != nil, !settling else { return }
+                withAnimation(Motion.swap.animation(reduceMotion: reduceMotion)) { held = nil }
+            }
     }
 }
 
@@ -1687,9 +1720,9 @@ struct CallPill: View {
                 if parts.logo { logo }
                 switch parts.timer {
                 case .full:
-                    timerView(timer.full, purple: timer.purple)
+                    timerView(timer.full, tone: timer.tone)
                 case .short:
-                    timerView(timer.short ?? timer.full, purple: timer.purple)
+                    timerView(timer.short ?? timer.full, tone: timer.tone)
                 case nil:
                     EmptyView()
                 }
@@ -1713,11 +1746,10 @@ struct CallPill: View {
                 notesWord(countdownWord(startsAt, at: context.date))
             }
         case .offer:
-            // Grey once the ask has settled: an offer still open, not
-            // something Airlock is doing.
-            Circle()
-                .fill(Theme.textSecondary)
-                .frame(width: 5, height: 5)
+            // Once the ask has settled: a small pencil in the notes' purple
+            // for the whole call, so a glance shows notes are on offer and
+            // not running. It was a grey dot, which said nothing.
+            markSymbol("pencil", Theme.assistant, mark: .offer)
         case .recording:
             NotesBreathingDot()
         case .muted:
@@ -1726,10 +1758,33 @@ struct CallPill: View {
         case .paused:
             // Grey: nothing is being written down.
             ring(Theme.textSecondary)
+        case .off:
+            // Grey and struck through: the call goes on without notes.
+            markSymbol("pencil.slash", Theme.textSecondary, mark: .off)
+        case .sealed:
+            // Past Free's limit: still heard, the rest kept shut.
+            markSymbol("lock.fill", Theme.assistant, mark: .sealed)
+        case .problem:
+            // Amber: something is being lost, and can be put right.
+            markSymbol("exclamationmark.triangle.fill", Theme.needs, mark: .problem)
         case .none:
             EmptyView()
         }
     }
+
+    /// A mark that is a small picture, said to VoiceOver in words: the
+    /// lasting notice's own when there is one, the mark's otherwise.
+    private func markSymbol(_ name: String, _ color: Color, mark: MeetingNotesFlow.PillMark) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 8.5, weight: .bold))
+            .foregroundStyle(color)
+            .frame(width: Self.symbolMark)
+            .accessibilityLabel(Text(mark == .problem ? limit?.notice.word ?? mark.spokenLabel ?? ""
+                                                      : mark.spokenLabel ?? ""))
+    }
+
+    /// The width a picture mark draws at; a dot or ring is 5.
+    private static let symbolMark: CGFloat = 10
 
     @ViewBuilder private var logo: some View {
         switch CallGlyph.kind(for: call) {
@@ -1755,15 +1810,16 @@ struct CallPill: View {
     }
 
     /// What goes in the timer's place, its short form if it has one, and
-    /// whether it is the notes' purple.
-    private func timerText(at now: Date) -> (full: String, short: String?, purple: Bool) {
+    /// the colour it is said in: the notes' purple, amber for something
+    /// going wrong, grey for the rest.
+    private func timerText(at now: Date) -> (full: String, short: String?, tone: CallPillNotice.Tone) {
         // Muted or paused, the word is the news and the timer can wait:
         // the island has no room for both.
         switch notesMark {
         case .muted:
-            return (String(localized: "Muted"), nil, false)
+            return (String(localized: "Muted"), nil, .quiet)
         case .paused:
-            return (String(localized: "Paused"), nil, false)
+            return (String(localized: "Paused"), nil, .quiet)
         default:
             break
         }
@@ -1771,19 +1827,22 @@ struct CallPill: View {
         // like Muted: the notes' purple before it (amber would say something
         // waits on you, and nothing does) and while the rest is still heard,
         // grey once they have stopped. The open card keeps saying it.
+        // The same for every other thing the pill has to say
+        // (`CallPillNotice`): why notes stopped or never started, a side
+        // not heard, the transcript not saving.
         if let limit, limit.shows(at: now) {
-            let purple = [.stopsSoon, .locksSoon, .stillListening].contains(limit.word)
-            return (limit.word.pillWord, nil, purple)
+            return (limit.notice.word, nil, limit.notice.tone)
         }
-        return (call.elapsedLabel(at: now), call.shortElapsedLabel(at: now), false)
+        return (call.elapsedLabel(at: now), call.shortElapsedLabel(at: now), .quiet)
     }
 
     /// The drawn width of each part, for `CallPillFit`.
-    private func widths(_ timer: (full: String, short: String?, purple: Bool)) -> CallPillFit.Widths {
+    private func widths(_ timer: (full: String, short: String?, tone: CallPillNotice.Tone)) -> CallPillFit.Widths {
         let mark: CGFloat? = switch notesMark {
         case .ask: Self.textWidth(String(localized: "Notes?"))
         case .startingSoon(let startsAt): Self.textWidth(countdownWord(startsAt, at: .now))
-        case .offer, .recording, .muted, .paused: 5
+        case .recording, .muted, .paused: 5
+        case .offer, .off, .sealed, .problem: Self.symbolMark
         case .none: nil
         }
         return CallPillFit.Widths(mark: mark, logo: 11,
@@ -1797,8 +1856,12 @@ struct CallPill: View {
         return ceil((text as NSString).size(withAttributes: [.font: font]).width)
     }
 
-    @ViewBuilder private func timerView(_ text: String, purple: Bool) -> some View {
-        if purple { notesWord(text) } else { timerWord(text) }
+    @ViewBuilder private func timerView(_ text: String, tone: CallPillNotice.Tone) -> some View {
+        switch tone {
+        case .notes: notesWord(text)
+        case .quiet: timerWord(text)
+        case .problem: notesWord(text).foregroundStyle(Theme.needs)
+        }
     }
 
     private func notesWord(_ text: String) -> some View {
@@ -1895,6 +1958,31 @@ struct CallNotesGlanceView: View {
                     .foregroundStyle(Theme.textTertiary)
                 Text("Notes later")
                     .font(Theme.fixed(11, .semibold))  // see the meeting countdown
+                    .foregroundStyle(Theme.textSecondary)
+            case .saved:
+                Image(systemName: "checkmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Theme.done)
+                Text(CallNotesPanel.callSaved)
+                    .font(Theme.fixed(11, .semibold))  // see the meeting countdown
+                    .foregroundStyle(Theme.textSecondary)
+            case .notKept:
+                // No tick: nothing was kept. The panel has "Keep it".
+                Image(systemName: "text.badge.xmark")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Theme.textTertiary)
+                Text(CallNotesPanel.shortCallNotKept)
+                    .font(Theme.fixed(11, .semibold))  // see the meeting countdown
+                    .foregroundStyle(Theme.textSecondary)
+            case .stopped(let reason):
+                // The pill's own mark and words for notes that are off,
+                // where there is no pill. The panel has the sentence.
+                Image(systemName: "pencil.slash")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Theme.textTertiary)
+                Text(CallPillNotice.off(reason).word)
+                    .font(Theme.fixed(11, .semibold))  // see the meeting countdown
+                    .monospacedDigit()
                     .foregroundStyle(Theme.textSecondary)
             }
         }

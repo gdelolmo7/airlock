@@ -94,12 +94,10 @@ struct AgentsWidget: NotchWidget {
     }
 }
 
-/// The system toggles, on Home beside the Sound card.
-///
-/// Leading, with Sound trailing (owner, 2026-10-01): both are "change the Mac
-/// right now", so they sit side by side under the track that is playing. At
-/// half width the six buttons wrap to two rows of three; given the full width
-/// they are still one rail (`SystemControlsSectionView`). Toggleable like everything else: a rail
+/// The system toggles: one row of round buttons across Home, under the music
+/// (the owner's pick, 2026-12-17; they were two rows of three beside Sound).
+/// Moved to half the panel in arrange mode, they wrap to two rows again
+/// (`ControlRail`). Toggleable like everything else: a rail
 /// of switches somebody never presses is exactly the clutter the widget
 /// registry exists to let them remove.
 @MainActor
@@ -110,7 +108,7 @@ struct SystemControlsWidget: NotchWidget {
     var displayName: String { String(localized: "System controls") }
     var tier: WidgetTier { .ambient }
     var isToggleable: Bool { true }
-    var column: WidgetColumn { .leading }
+    var column: WidgetColumn { .full }
     var hasButtonRow: Bool { true }
     var isEnabled: Bool {
         get { WidgetToggle(key: "widget.systemControls.enabled", defaultValue: true).value }
@@ -152,7 +150,9 @@ struct KeyMapWidget: NotchWidget {
     var displayName: String { String(localized: "Shortcut map") }
     var tier: WidgetTier { .ambient }
     var isToggleable: Bool { true }
-    var column: WidgetColumn { .leading }
+    /// The column Home's cards are in, or it would find a side of its own
+    /// empty and show under them every time.
+    var column: WidgetColumn { .full }
     var isFallback: Bool { true }
     var isEnabled: Bool {
         get { WidgetToggle(key: "widget.keymap.enabled", defaultValue: true).value }
@@ -218,12 +218,11 @@ struct SoundWidget: NotchWidget {
     let appVolume: AppVolumeModel
 
     var id: String { "sound" }
-    /// On Home, trailing, beside the system controls (owner, 2026-10-01): the
-    /// two cards you open the notch to change something. It spent one day on
-    /// the Dashboard above This Mac. `WidgetArrangement.applyHomeSoundLayoutOnce`
-    /// moves existing installs here.
+    /// On Home, one line across it, under the system controls (the owner's
+    /// pick, 2026-12-17). `WidgetArrangement.applyHomeRowsLayoutOnce` moves
+    /// existing installs to it.
     var tab: NotchTab { .home }
-    var column: WidgetColumn { .trailing }
+    var column: WidgetColumn { .full }
     var displayName: String { String(localized: "Sound (output & per-app volume)") }
     var tier: WidgetTier { .ambient }
     var isToggleable: Bool { true }
@@ -257,7 +256,6 @@ struct CalendarWidget: NotchWidget {
 
     var id: String { "calendar" }
     var tab: NotchTab { .dashboard }
-    /// Leading, on its own — see `SoundWidget.column`.
     var column: WidgetColumn { .leading }
     var displayName: String { String(localized: "Calendar") }
     var tier: WidgetTier { .glance }
@@ -271,6 +269,35 @@ struct CalendarWidget: NotchWidget {
         guard calendar.isEnabled else { return nil }
         // The section itself renders the grant CTA when access is missing.
         return AnyView(CalendarSectionView(onChooseCalendars: onChooseCalendars).environment(calendar))
+    }
+}
+
+/// The days ahead, across the whole Dashboard above the events and This Mac
+/// (the owner's pick, 2026-12-17; it was squeezed into the events' column).
+///
+/// A block of its own because the panel lays blocks out by column, and this
+/// one spans both. It is still part of the calendar: it follows that switch,
+/// has no row in Settings, and waits for the same permission.
+@MainActor
+struct WeekStripWidget: NotchWidget {
+    let calendar: CalendarWidgetModel
+
+    var id: String { "weekStrip" }
+    var tab: NotchTab { .dashboard }
+    var column: WidgetColumn { .full }
+    var displayName: String { String(localized: "Week") }
+    var tier: WidgetTier { .ambient }
+    var isToggleable: Bool { false }
+    var isEnabled: Bool {
+        get { calendar.isEnabled }
+        nonmutating set {}
+    }
+
+    /// Nothing to pick a day for until the events can be read; the calendar's
+    /// own card asks for that.
+    func panelSection() -> AnyView? {
+        guard calendar.isEnabled, calendar.accessCard == nil else { return nil }
+        return AnyView(WeekStripView().environment(calendar))
     }
 }
 
@@ -337,7 +364,7 @@ struct SystemStatsWidget: NotchWidget {
 
     var id: String { "system" }
     var tab: NotchTab { .dashboard }
-    /// Under Sound — see `SoundWidget.column`.
+    /// Beside the calendar.
     var column: WidgetColumn { .trailing }
     var displayName: String { String(localized: "System (CPU, GPU & Memory)") }
     var tier: WidgetTier { .ambient }

@@ -229,6 +229,30 @@ final class CallNotesLibrary {
         let redo: @MainActor (Call) async -> CloudNotesService.Redo
         /// The plan now, for what a redo that wasn't sent says.
         let plan: @MainActor () -> PlanSnapshot
+        /// "Try again" on a locked part a paid plan hasn't opened: asks the
+        /// server now rather than at the next hourly look.
+        var openLocked: @MainActor () async -> Void = {}
+    }
+
+    /// Whether the server is being asked to open a call's locked part now.
+    private(set) var openingLocked = false
+
+    /// "Try again" on a locked part that hasn't opened (`LockedCallWords.problem`).
+    func openLocked() {
+        guard let offering, !openingLocked else { return }
+        openingLocked = true
+        Task { @MainActor [weak self] in
+            await offering.openLocked()
+            self?.openingLocked = false
+            self?.reload(selecting: nil)
+        }
+    }
+
+    /// What to say of `call`'s locked part instead of "Pro opens them":
+    /// why a paid plan hasn't opened it, and the one button for it.
+    func lockedProblem(of call: Call) -> (line: String, button: LockedCallWords.ProblemButton?)? {
+        guard let offering else { return nil }
+        return LockedCallWords.problem(of: call.record, plan: offering.plan())
     }
 
     /// The call whose notes are being written again now.
@@ -279,7 +303,7 @@ final class CallNotesLibrary {
             let result = await offering.redo(call)
             guard let self else { return }
             redoing = nil
-            if let said = Self.said(result, plan: offering.plan()) {
+            if let said = Self.said(result) {
                 redone = Redone(call: call.id, said: said)
             }
             if result == .written {
@@ -295,12 +319,11 @@ final class CallNotesLibrary {
 
     /// What a redo says under its button, or nil once the new notes are on
     /// the page, which says it for itself.
-    static func said(_ redo: CloudNotesService.Redo, plan: PlanSnapshot, locale: Locale = .current,
+    static func said(_ redo: CloudNotesService.Redo, locale: Locale = .current,
                      timeZone: TimeZone = .current) -> String? {
         func usedUp(_ until: Date) -> String {
             String(localized: "This month's online notes are used up.") + " "
                 + String(localized: "Online notes are back on \(CloudNotesAllowance.day(until, locale: locale, timeZone: timeZone)).")
-                + (plan.plan == .plus ? " " + String(localized: "Pro has twice as many.") : "")
         }
         let offline = String(localized: "This Mac is offline. Try again once it's back online.")
         switch redo {
@@ -425,12 +448,12 @@ final class CallNotesLibrary {
          naming: Bool = false, renamingAt entry: Int? = nil,
          reading: RecordingImporter.Reading? = nil, dropping: Dropping? = nil, copied: Bool = false,
          live: Bool = false, hearing: [CallLive.Hearing] = [], offers: CallNotesOffers? = nil,
-         redone: String? = nil, soundsLike: [Int: VoiceBook.Match] = [:]) {
+         redone: String? = nil, soundsLike: [Int: VoiceBook.Match] = [:], plan previewPlan: PlanSnapshot = .free) {
         store = MeetingStore(root: URL(fileURLWithPath: "/var/empty"))
         previewSoundsLike = soundsLike
         if let offers {
             offering = Offering(offers: { _ in offers }, showPlans: {}, showComparison: {},
-                                redo: { _ in .written }, plan: { .free })
+                                redo: { _ in .written }, plan: { previewPlan })
         }
         if let redone, let call = calls.first { self.redone = Redone(call: call.id, said: redone) }
         self.calls = calls
@@ -2489,7 +2512,7 @@ private struct CallNotesTopicRow: View {
 
 /// The closing line under the cards: how the notes were made, under a lock,
 /// or a chip for notes the Mac wrote. Beside those, on a plan that doesn't
-/// write notes online, "See what Plus writes"; under them, "Redo with
+/// write notes online, "See what Pro writes"; under them, "Redo with
 /// better notes" (`CallNotesOffers`).
 private struct CallNotesClosing: View {
     @Environment(CallNotesLibrary.self) private var library
@@ -2507,8 +2530,8 @@ private struct CallNotesClosing: View {
                     ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                         if case .paragraph(let text) = line.block {
                             Group {
-                                if index == 0, offers.seePlus {
-                                    Text(CallNotesItem.inline(MeetingNotesShown.line(text))) + Text("  ") + seePlus
+                                if index == 0, offers.seePro {
+                                    Text(CallNotesItem.inline(MeetingNotesShown.line(text))) + Text("  ") + seePro
                                 } else {
                                     Text(CallNotesItem.inline(MeetingNotesShown.line(text)))
                                 }
@@ -2523,7 +2546,7 @@ private struct CallNotesClosing: View {
             .foregroundStyle(Theme.textTertiary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.openURL, OpenURLAction { url in
-                guard url == Self.seePlusLink else {
+                guard url == Self.seeProLink else {
                     return LinkPolicy.isAllowed(url) ? .systemAction : .discarded
                 }
                 library.offering?.showComparison()
@@ -2537,16 +2560,16 @@ private struct CallNotesClosing: View {
         .padding(.vertical, 4)
     }
 
-    /// "See what Plus writes ›", a link inside the line so it wraps with it.
-    private var seePlus: Text {
-        var link = AttributedString(localized: "See what Plus writes ›")
-        link.link = Self.seePlusLink
-        link.foregroundColor = PlanTag.plusText
+    /// "See what Pro writes ›", a link inside the line so it wraps with it.
+    private var seePro: Text {
+        var link = AttributedString(localized: "See what Pro writes ›")
+        link.link = Self.seeProLink
+        link.foregroundColor = PlanTag.pro
         link.font = Theme.chrome(11.5, .semibold)
         return Text(link)
     }
 
-    private static let seePlusLink = URL(string: "airlock-notes://see-what-plus-writes")!
+    private static let seeProLink = URL(string: "airlock-notes://see-what-pro-writes")!
 
     /// Whether the foot says the Mac wrote them.
     static func byTheMac(_ lines: [MeetingPage.Placed]) -> Bool {
@@ -2558,7 +2581,7 @@ private struct CallNotesClosing: View {
     }
 }
 
-/// "Redo with better notes": a Plus tag where it opens the plans, the
+/// "Redo with better notes": a Pro tag where it opens the plans, the
 /// words "Writing them again…" while it is asked, and what came of it below.
 private struct CallNotesRedoButton: View {
     @Environment(CallNotesLibrary.self) private var library
@@ -2584,7 +2607,7 @@ private struct CallNotesRedoButton: View {
                     }
                     Text(busy ? String(localized: "Writing them again…") : title)
                         .font(Theme.chrome(12, .medium))
-                    if offers.redoTagged { PlanTag(.plus) }
+                    if offers.redoTagged { PlanTag(.pro) }
                 }
                 .foregroundStyle(CallsLook.quietText)
                 .padding(.leading, 11)
@@ -2596,7 +2619,7 @@ private struct CallNotesRedoButton: View {
             }
             .buttonStyle(.plain)
             .disabled(library.redoing != nil)
-            .help(offers.redoTagged ? "Plus writes better notes online."
+            .help(offers.redoTagged ? "Pro writes better notes online."
                                     : "Writes these notes again online. Counts toward this month's online notes.")
             .confirmationDialog("Write these notes again?", isPresented: $asking) {
                 Button("Write them again") { library.redo(call) }
@@ -2687,6 +2710,9 @@ private struct CallNotesNoticeBanner: View {
             return Look(symbol: "wifi.slash", text: AttributedString(MeetingNotesShown.afterNoNotesYet(text)))
         case .improvedOnline(let text):
             return Look(symbol: "wifi.slash", text: AttributedString(MeetingNotesShown.line(text)))
+        case .gaveUp(let text):
+            return Look(symbol: "exclamationmark.triangle", text: AttributedString(MeetingNotesShown.line(text)),
+                        warning: true)
         case .noModel:
             return nil
         }
@@ -2696,13 +2722,10 @@ private struct CallNotesNoticeBanner: View {
     private var actions: some View {
         switch notice {
         case .allowanceUsed:
-            if offers.seePro { seePro }
+            EmptyView()
         case .waitingForAllowance:
-            HStack(spacing: 10) {
-                if offers.seePro { seePro }
-                CallNotesOfferButton("Read the transcript") { library.tab = .transcript }
-            }
-        case .waitingForService:
+            CallNotesOfferButton("Read the transcript") { library.tab = .transcript }
+        case .waitingForService, .gaveUp:
             if library.offering != nil {
                 if library.redoing == call.id {
                     ProgressView().controlSize(.small)
@@ -2713,7 +2736,24 @@ private struct CallNotesNoticeBanner: View {
             }
         case .cover:
             if let part = call.record.locked, part.removedAt == nil, library.offering != nil {
-                seePlan("See Plus")
+                // On a paid plan that hasn't opened it, the way on is not
+                // "See Pro": the person already has it.
+                if let problem = library.lockedProblem(of: call) {
+                    switch problem.button {
+                    case .tryAgain:
+                        if library.openingLocked {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            CallNotesOfferButton("Try again") { library.openLocked() }
+                        }
+                    case .plans:
+                        seePlan("See plans")
+                    case nil:
+                        EmptyView()
+                    }
+                } else {
+                    seePlan("See Pro")
+                }
             }
         case .waitingForNetwork, .improvedOnline, .noModel:
             EmptyView()
@@ -2728,10 +2768,11 @@ private struct CallNotesNoticeBanner: View {
             return Self.bold(LockedCallWords.removed(minutes: minutes, on: removed),
                              from: ["removed on ", "eliminaron el ", "eliminó el "], to: ["."])
         }
+        // A paid plan that hasn't opened it is told why, never "Pro opens
+        // them".
+        if let problem = library.lockedProblem(of: call) { return AttributedString(problem.line) }
         return Self.bold(LockedCallWords.kept(minutes: minutes, until: part.keptUntil), from: ["until ", "hasta el "], to: ["."])
     }
-
-    private var seePro: some View { seePlan("See Pro") }
 
     private func seePlan(_ said: LocalizedStringKey) -> some View {
         Button {
@@ -2742,7 +2783,7 @@ private struct CallNotesNoticeBanner: View {
                 Image(systemName: "chevron.right").font(.system(size: 9.5, weight: .bold))
             }
             .font(Theme.chrome(12.5, .semibold))
-            .foregroundStyle(PlanTag.plusText)
+            .foregroundStyle(PlanTag.pro)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -2766,8 +2807,9 @@ private struct CallNotesNoticeBanner: View {
     }
 }
 
-/// The card that stands in for notes the Mac had no model to write: turn
-/// Apple Intelligence on, or, on a Mac that can't run it, what Plus does.
+/// The card that stands in for notes nothing was to write: on Free, what
+/// Pro does; turn Apple Intelligence on; or, on a Mac that can't run it,
+/// what Pro does there.
 private struct CallNotesNoModel: View {
     @Environment(CallNotesLibrary.self) private var library
     let call: CallNotesLibrary.Call
@@ -2776,7 +2818,7 @@ private struct CallNotesNoModel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Image(systemName: "apple.intelligence")
+            Image(systemName: empty == .notesOnPro ? "text.bubble" : "apple.intelligence")
                 .font(.system(size: 24, weight: .regular))
                 .foregroundStyle(empty == .turnOnAppleIntelligence ? CallsLook.saidText : Theme.textSecondary)
                 .frame(width: 52, height: 52)
@@ -2798,7 +2840,7 @@ private struct CallNotesNoModel: View {
                 .frame(maxWidth: 440)
                 .padding(.bottom, 18)
             buttons
-            if empty == .cantWriteNotes, offers.seePlus {
+            if empty != .turnOnAppleIntelligence, offers.seePro {
                 Text("Your transcripts are always kept, on every plan.")
                     .font(Theme.chrome(11))
                     .foregroundStyle(Theme.textTertiary)
@@ -2813,6 +2855,7 @@ private struct CallNotesNoModel: View {
 
     private var title: String {
         switch empty {
+        case .notesOnPro: String(localized: "Notes and to-dos are on Pro")
         case .turnOnAppleIntelligence: String(localized: "Turn on Apple Intelligence to get notes and to-dos")
         case .cantWriteNotes: String(localized: "This Mac can't write notes itself")
         }
@@ -2820,10 +2863,12 @@ private struct CallNotesNoModel: View {
 
     private var detail: String {
         switch empty {
+        case .notesOnPro:
+            String(localized: "Airlock kept this call's transcript and gave it a title. Pro writes the notes and to-dos online, with the best model we've tested, on any Mac.")
         case .turnOnAppleIntelligence:
             String(localized: "Airlock writes call notes with Apple Intelligence, and it's switched off. The transcript of this call is ready.")
-        case .cantWriteNotes where offers.seePlus:
-            String(localized: "Apple Intelligence isn't available on this Mac, for example because of its region or language. Plus writes notes online, on any Mac. The transcript is ready.")
+        case .cantWriteNotes where offers.seePro:
+            String(localized: "Apple Intelligence isn't available on this Mac, for example because of its region or language. Pro writes notes online, on any Mac. The transcript is ready.")
         case .cantWriteNotes:
             String(localized: "Apple Intelligence isn't available on this Mac, for example because of its region or language. The transcript is ready.")
         }
@@ -2841,10 +2886,10 @@ private struct CallNotesNoModel: View {
                         }
                     }
                     CallNotesOfferButton("Read the transcript") { library.tab = .transcript }
-                case .cantWriteNotes:
-                    if offers.seePlus, let offering = library.offering {
-                        CallNotesOfferButton("See what Plus writes") { offering.showComparison() }
-                        CallNotesOfferButton("See Plus", tone: .plus) { offering.showPlans() }
+                case .cantWriteNotes, .notesOnPro:
+                    if offers.seePro, let offering = library.offering {
+                        CallNotesOfferButton("See what Pro writes") { offering.showComparison() }
+                        CallNotesOfferButton("See Pro", tone: .pro) { offering.showPlans() }
                     } else {
                         CallNotesOfferButton("Read the transcript") { library.tab = .transcript }
                     }
@@ -2859,9 +2904,9 @@ private struct CallNotesNoModel: View {
 }
 
 /// A button on the notes window's notices and cards: an outline, a light
-/// fill for the one thing to do, or Plus's blue.
+/// fill for the one thing to do, or Pro's gold.
 struct CallNotesOfferButton: View {
-    enum Tone { case outline, light, plus, pro }
+    enum Tone { case outline, light, pro }
 
     let title: LocalizedStringKey
     let tone: Tone
@@ -2895,8 +2940,7 @@ struct CallNotesOfferButton: View {
         switch tone {
         case .outline: CallsLook.quietText
         case .light: Color.black.opacity(0.85)
-        case .plus: .white
-        case .pro: PlanTag.pro
+        case .pro: PlanTag.onPro
         }
     }
 
@@ -2904,16 +2948,14 @@ struct CallNotesOfferButton: View {
         switch tone {
         case .outline: Color.white.opacity(hovered ? 0.08 : 0.03)
         case .light: Color.white.opacity(hovered ? 1 : 0.92)
-        case .plus: PlanTag.plus.opacity(hovered ? 1 : 0.9)
-        case .pro: PlanTag.pro.opacity(hovered ? 0.14 : 0.06)
+        case .pro: PlanTag.pro.opacity(hovered ? 1 : 0.9)
         }
     }
 
     private var stroke: Color {
         switch tone {
         case .outline: Color.white.opacity(0.14)
-        case .pro: PlanTag.pro.opacity(0.5)
-        case .light, .plus: .clear
+        case .light, .pro: .clear
         }
     }
 }
@@ -3075,7 +3117,8 @@ private struct CallNotesItem: View {
 /// A line of the notes the person can change: a pencil and a bin show
 /// beside it under the pointer; the pencil turns it into a field with its
 /// words. Enter keeps them, Esc leaves it as it was, nothing takes it off.
-/// Without a call, or while the notes are being written, it is the line.
+/// Without a call, while the notes are being written, or on "Check these
+/// words" (its own buttons change a word there), it is the line.
 private struct CallNotesEditableLine<Content: View>: View {
     let call: CallNotesLibrary.Call?
     let line: MeetingPage.Placed
@@ -3085,8 +3128,8 @@ private struct CallNotesEditableLine<Content: View>: View {
     @State private var hovered = false
 
     var body: some View {
-        if let library, let call, let lines = line.lines, let words = MeetingPageEdit.editable(line.block),
-           library.canEdit(call) {
+        if look.kind != .words, let library, let call, let lines = line.lines,
+           let words = MeetingPageEdit.editable(line.block), library.canEdit(call) {
             if library.editing == .line(call: call.id, lines: lines) {
                 CallNotesLineField(initial: words, prompt: String(localized: "Write the line, or leave it empty to take it off"),
                                    summary: look.kind == .summary) { text in
@@ -3327,21 +3370,12 @@ private struct CallTranscript: View {
             let ended = CallNotesLibrary.canName(call.record)
             let liveNaming = live ? library.live : nil
             let nameable: (Int) -> Bool = { voice in ended || (liveNaming?.canName(voice) ?? false) }
-            let offering = library.offering
-            let voicesHint = offering.flatMap { offering in
-                FreeVoicesHint.shows(for: call.record, plan: offering.plan())
-                    ? Self.firstThem(entries, headed: headed.entries) : nil
-            }
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
                     row(entry, index: index, people: people, newest: index == newest,
                         headed: headed.entries[index], nameable: nameable,
                         carryingOn: index == entries.count - 1 ? carried?.text : nil)
                         .id(index)
-                    if index == voicesHint, let offering {
-                        CallTranscriptVoicesHint(who: FreeVoicesHint.who(of: call.record),
-                                                 showPlans: offering.showPlans)
-                    }
                 }
                 ForEach(Array(others.enumerated()), id: \.element.speaker) { index, heard in
                     hearingRow(heard, people: people, headed: headed.hearing[index])
@@ -3351,7 +3385,10 @@ private struct CallTranscript: View {
                     CallTranscriptWaiting(minutes: minutes,
                                           from: call.record.startedAt.addingTimeInterval(part.from),
                                           to: endedAt, until: part.keptUntil,
-                                          showPlans: offering?.showPlans)
+                                          problem: library.lockedProblem(of: call),
+                                          opening: library.openingLocked,
+                                          tryAgain: { library.openLocked() },
+                                          showPlans: library.offering?.showPlans)
                 }
                 if live {
                     CallLiveListening(paused: library.isPaused, size: 12.5)
@@ -3386,17 +3423,6 @@ private struct CallTranscript: View {
 
     /// Where the words under a name start: past the face (24) and its gap.
     private static let underName: CGFloat = 35
-
-    /// The last line of the first "Them" turn, where the box saying Plus
-    /// tells voices apart goes: once a call, not under every line.
-    private static func firstThem(_ entries: [MeetingTimeline.Entry], headed: [Bool]) -> Int? {
-        func them(_ index: Int) -> Bool {
-            if case .speech(let turn, _) = entries[index] { turn.speaker == .them } else { false }
-        }
-        guard var last = entries.indices.first(where: them) else { return nil }
-        while last + 1 < entries.count, !headed[last + 1], them(last + 1) { last += 1 }
-        return last
-    }
 
     private func hearingTurn(_ hearing: CallLive.Hearing, name: String, seat: CallPeople.Seat) -> some View {
         HStack(alignment: .top, spacing: 11) {
@@ -3568,60 +3594,18 @@ private struct CallTranscript: View {
     }
 }
 
-/// On Free, under the first "Them" turn of a call the invite says had two
-/// or more others on it: who showed as "Them", and that Plus tells each
-/// voice apart (`FreeVoicesHint`). Quiet grey, like "Who's who" says it.
-private struct CallTranscriptVoicesHint: View {
-    let who: String
-    let showPlans: @MainActor () -> Void
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "person.2")
-                .font(.system(size: 11, weight: .medium))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(who)
-                Text(FreeVoicesHint.plusTells)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: showPlans) {
-                HStack(spacing: 3) {
-                    Text("See Plus")
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9.5, weight: .bold))
-                }
-                .font(Theme.chrome(12, .semibold))
-                .foregroundStyle(PlanTag.plusText)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .fixedSize()
-            .clickable()
-            .help("Opens Airlock's plans")
-        }
-        .font(Theme.chrome(12))
-        .foregroundStyle(Theme.textSecondary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(shape.fill(Color.white.opacity(0.025)))
-        .overlay(shape.strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
-        .padding(.leading, 35)
-        .padding(.top, 2)
-        .padding(.bottom, 6)
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// At the end of a Free call's transcript, where the part heard past its
-/// limit would be: how long it is, until when it is kept, and Plus.
+/// limit would be: how long it is, until when it is kept, and Pro.
 private struct CallTranscriptWaiting: View {
     let minutes: Int
     let from: Date
     let to: Date
     let until: Date
+    /// Why a paid plan hasn't opened them (`LockedCallWords.problem`): said
+    /// in place of "Pro opens them", with its own button.
+    var problem: (line: String, button: LockedCallWords.ProblemButton?)?
+    var opening = false
+    var tryAgain: @MainActor () -> Void = {}
     let showPlans: (@MainActor () -> Void)?
 
     var body: some View {
@@ -3629,31 +3613,64 @@ private struct CallTranscriptWaiting: View {
         HStack(alignment: .firstTextBaseline, spacing: 9) {
             Image(systemName: "lock.fill")
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(PlanTag.plusText)
+                .foregroundStyle(PlanTag.pro)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 7) {
                     Text(LockedCallWords.waitingTitle(minutes: minutes))
                         .font(Theme.chrome(13.5, .semibold))
                         .foregroundStyle(Theme.textPrimary)
-                    PlanTag(.plus)
+                    if problem == nil { PlanTag(.pro) }
                 }
-                Text(LockedCallWords.waitingDetail(from: from, to: to, until: until))
+                Text(problem?.line ?? LockedCallWords.waitingDetail(from: from, to: to, until: until))
                     .font(Theme.chrome(12.5))
                     .foregroundStyle(Theme.textSecondary)
                     .lineSpacing(2)
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let showPlans {
+            if let problem {
+                switch problem.button {
+                case .tryAgain:
+                    if opening {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button(action: tryAgain) {
+                            Text("Try again")
+                                .font(Theme.chrome(12.5, .semibold))
+                                .foregroundStyle(PlanTag.pro)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .fixedSize()
+                        .clickable()
+                        .help("Asks Airlock's server to open them now")
+                    }
+                case .plans:
+                    if let showPlans {
+                        Button(action: showPlans) {
+                            Text("See plans")
+                                .font(Theme.chrome(12.5, .semibold))
+                                .foregroundStyle(PlanTag.pro)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .fixedSize()
+                        .clickable()
+                        .help("Opens Airlock's plans")
+                    }
+                case nil:
+                    EmptyView()
+                }
+            } else if let showPlans {
                 Button(action: showPlans) {
                     HStack(spacing: 3) {
-                        Text("See Plus")
+                        Text("See Pro")
                         Image(systemName: "chevron.right")
                             .font(.system(size: 9.5, weight: .bold))
                     }
                     .font(Theme.chrome(12.5, .semibold))
-                    .foregroundStyle(PlanTag.plusText)
+                    .foregroundStyle(PlanTag.pro)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -3664,8 +3681,8 @@ private struct CallTranscriptWaiting: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
-        .background(shape.fill(PlanTag.plusText.opacity(0.06)))
-        .overlay(shape.strokeBorder(PlanTag.plusText.opacity(0.28), lineWidth: 1))
+        .background(shape.fill(PlanTag.pro.opacity(0.06)))
+        .overlay(shape.strokeBorder(PlanTag.pro.opacity(0.28), lineWidth: 1))
         .padding(.top, 14)
         .padding(.bottom, 6)
         .accessibilityElement(children: .combine)

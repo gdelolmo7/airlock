@@ -83,7 +83,7 @@ final class RecordingReader {
         let recorded = await Self.recordedAt(url)
         let startedAt = given ?? RecordingImport.startedAt(recorded: recorded, modified: modified,
                                                            seconds: seconds, now: Date())
-        let tellsVoices = CallVoiceModel.isOn(for: CloudNotesService.shared.plan(), in: settings)
+        let tellsVoices = CallVoiceModel.isOn(in: settings)
         progress = RecordingImport.Progress(fileName: name, seconds: seconds, tellsVoices: tellsVoices,
                                             speed: speed)
         onProgress(progress)
@@ -210,7 +210,7 @@ final class RecordingReader {
             return .failed(String(localized: "Airlock couldn't save the notes in your Meetings folder."))
         }
         do {
-            try store.saveTopic(written?.title, in: folder)
+            try store.saveTopic(page.title, in: folder)
         } catch {
             log("recording: title not saved: \(error.localizedDescription)")
         }

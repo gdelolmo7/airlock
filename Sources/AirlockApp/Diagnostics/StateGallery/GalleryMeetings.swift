@@ -22,12 +22,6 @@ enum GalleryMeetings {
             GalleryState("K2", area, "Window: the transcript", ground: .window, width: size.width) {
                 window(CallNotesLibrary(previewing: calls, tab: .transcript))
             },
-            // On Free, under the first "Them": the invite had Ana and Tom, so
-            // Plus would have told them apart.
-            GalleryState("K2a", area, "Window: the transcript on Free, Ana and Tom both \"Them\"",
-                         ground: .window, width: size.width) {
-                window(CallNotesLibrary(previewing: calls, tab: .transcript, offers: CallNotesOffers()))
-            },
             GalleryState("K3", area, "Window: notes still being written", ground: .window, width: size.width) {
                 window(CallNotesLibrary(previewing: [unsummarised] + calls, tab: .notes))
             },
@@ -85,13 +79,6 @@ enum GalleryMeetings {
                 window(CallNotesLibrary(previewing: [room(named: [MeetingVoiceName(voice: 1, name: "", isYou: true),
                                                                   MeetingVoiceName(voice: 2, name: "Marc")])] + calls,
                                         tab: .notes, naming: true))
-            },
-            // On Free the stand-up's other side is one voice, "Them":
-            // "Who's who" says Plus would have told them apart.
-            GalleryState("K44a", area, "Window: \"Who's who\" on Free, the other side one voice, See Plus",
-                         ground: .window, width: size.width) {
-                window(CallNotesLibrary(previewing: calls, tab: .notes, naming: true,
-                                        offers: CallNotesOffers(voicesOnPlus: true)))
             },
             GalleryState("K44b", area, "Window: \"Who's who\" asks once whether to remember voices",
                          ground: .window, width: size.width) {
@@ -184,7 +171,7 @@ enum GalleryMeetings {
                 wholePage(budget(on: .free, .mac(at: budgetEnd, why: .plan, plan: PlanSnapshot(plan: .free, isPaid: false)),
                               stopped: true))
             },
-            GalleryState("K80a", area, "Window: Free, heard past \(limit) minutes, the last 12 kept for Plus",
+            GalleryState("K80a", area, "Window: Free, heard past \(limit) minutes, the last 12 kept for Pro",
                          ground: .window, width: size.width) {
                 wholePage(budget(on: .free, .mac(at: budgetEnd, why: .plan, plan: PlanSnapshot(plan: .free, isPaid: false)),
                               stopped: true, locked: .kept))
@@ -199,18 +186,26 @@ enum GalleryMeetings {
                 wholePage(budget(on: .free, .mac(at: budgetEnd, why: .plan, plan: PlanSnapshot(plan: .free, isPaid: false)),
                               stopped: true, locked: .removed))
             },
-            GalleryState("K81", area, "Window: Plus, written online", ground: .window, width: size.width) {
-                wholePage(budget(on: .plus, .online(model: "google/gemini-3.8-flash", at: budgetEnd,
-                                                 plan: PlanSnapshot(plan: .plus, isPaid: true))))
+            // On a paid plan the kept minutes open by themselves; when they
+            // haven't, the page says why, never "Pro opens them".
+            GalleryState("K80d", area, "Window: Pro, the kept minutes not open yet, the server couldn't be reached",
+                         ground: .window, width: size.width) {
+                wholePage(budget(on: .pro, .mac(at: budgetEnd, why: .plan, plan: PlanSnapshot(plan: .free, isPaid: false)),
+                              stopped: true, locked: .kept, problem: .unreachable))
+            },
+            GalleryState("K80e", area, "Window: Pro, the transcript ends with minutes that can't be opened on this Mac",
+                         ground: .window, width: size.width) {
+                wholePage(budget(on: .pro, .mac(at: budgetEnd, why: .plan, plan: PlanSnapshot(plan: .free, isPaid: false)),
+                              stopped: true, locked: .kept, tab: .transcript, onlyFrom: 25 * 60, problem: .cantOpen))
             },
             GalleryState("K82", area, "Window: Pro, written online", ground: .window, width: size.width) {
                 wholePage(budget(on: .pro, .online(model: "openai/gpt-6.1-sol", at: budgetEnd,
                                                 plan: PlanSnapshot(plan: .pro, isPaid: true))))
             },
-            GalleryState("K83", area, "Window: Plus, this month's online notes used up, the Mac wrote these",
+            GalleryState("K83", area, "Window: Pro, this month's online notes used up, the Mac wrote these",
                          ground: .window, width: size.width) {
-                wholePage(budget(on: .plus, .mac(at: budgetEnd, why: .allowanceUsed,
-                                              plan: PlanSnapshot(plan: .plus, isPaid: true),
+                wholePage(budget(on: .pro, .mac(at: budgetEnd, why: .allowanceUsed,
+                                              plan: PlanSnapshot(plan: .pro, isPaid: true),
                                               backOn: monthAhead),
                               online: .init(exists: true, settingOn: true, blocked: true)))
             },
@@ -219,37 +214,47 @@ enum GalleryMeetings {
                 wholePage(budget(on: .pro, .mac(at: budgetEnd, why: .serviceDown,
                                              plan: PlanSnapshot(plan: .pro, isPaid: true))))
             },
-            GalleryState("K85", area, "Window: Free, Apple Intelligence switched off",
+            GalleryState("K85", area, "Window: Free, no notes, titled by Apple Intelligence",
                          ground: .window, width: size.width) {
                 wholePage(budget(on: .free, .mac(at: budgetEnd, why: .plan, plan: PlanSnapshot(plan: .free, isPaid: false)),
+                              written: false, titleOnly: "Marketing budget and offsite dates"))
+            },
+            GalleryState("K86", area, "Window: Free, no notes, no Apple Intelligence: titled by the day",
+                         ground: .window, width: size.width) {
+                wholePage(budget(on: .free, .mac(at: budgetEnd, why: .plan, plan: PlanSnapshot(plan: .free, isPaid: false)),
+                              written: false, titleOnly: ""))
+            },
+            GalleryState("K86a", area, "Window: Pro, notes online switched off, titled by Apple Intelligence",
+                         ground: .window, width: size.width) {
+                wholePage(budget(on: .pro, .mac(at: budgetEnd, why: .setting, plan: PlanSnapshot(plan: .pro, isPaid: true)),
+                              written: false, titleOnly: "Marketing budget and offsite dates"))
+            },
+            GalleryState("K86b", area, "Window: Lifetime, Apple Intelligence switched off",
+                         ground: .window, width: size.width) {
+                wholePage(budget(on: .lifetime, .mac(at: budgetEnd, why: .plan, plan: PlanSnapshot(plan: .lifetime, isPaid: true)),
                               written: false, noModel: .needsAppleIntelligence))
             },
-            GalleryState("K86", area, "Window: Free, a Mac that can't write notes",
+            GalleryState("K87", area, "Window: Pro, notes online were off, redo pressed while offline",
                          ground: .window, width: size.width) {
-                wholePage(budget(on: .free, .mac(at: budgetEnd, why: .plan, plan: PlanSnapshot(plan: .free, isPaid: false)),
-                              written: false, noModel: .deviceNotEligible))
-            },
-            GalleryState("K87", area, "Window: Plus, notes online were off, redo pressed while offline",
-                         ground: .window, width: size.width) {
-                wholePage(budget(on: .plus, .mac(at: budgetEnd, why: .setting, plan: PlanSnapshot(plan: .plus, isPaid: true)),
-                              redone: CallNotesLibrary.said(.offline, plan: PlanSnapshot(plan: .plus, isPaid: true))))
+                wholePage(budget(on: .pro, .mac(at: budgetEnd, why: .setting, plan: PlanSnapshot(plan: .pro, isPaid: true)),
+                              redone: CallNotesLibrary.said(.offline)))
             },
             // A Mac without Apple Intelligence can't write the notes itself,
             // so when the online service is down the page waits for it
             // (`CloudNotesRedo`). `--outage --no-apple-intelligence` shows
             // these live.
-            GalleryState("K94", area, "Window: Plus, no Apple Intelligence, the online service didn't answer, notes later",
+            GalleryState("K94", area, "Window: Pro, no Apple Intelligence, the online service didn't answer, notes later",
                          ground: .window, width: size.width) {
-                wholePage(budget(on: .plus, .noNotes(.failed, at: budgetEnd,
+                wholePage(budget(on: .pro, .noNotes(.failed, at: budgetEnd,
                                                      notBefore: budgetEnd.addingTimeInterval(CloudNotesRedo.retryWaits[0])),
                                  written: false, noModel: .needsAppleIntelligence))
             },
-            GalleryState("K95", area, "Window: Plus, no Apple Intelligence, offline when the call ended, notes later",
+            GalleryState("K95", area, "Window: Pro, no Apple Intelligence, offline when the call ended, notes later",
                          ground: .window, width: size.width) {
-                wholePage(budget(on: .plus, .noNotes(.offline, at: budgetEnd),
+                wholePage(budget(on: .pro, .noNotes(.offline, at: budgetEnd),
                                  written: false, noModel: .needsAppleIntelligence))
             },
-            GalleryState("K88", area, "What each plan writes: on Free, opens on Plus",
+            GalleryState("K88", area, "What each plan writes: on Free, opens on Pro",
                          ground: .window, width: NotesComparisonView.size.width) {
                 comparison(on: .free)
             },
@@ -261,13 +266,9 @@ enum GalleryMeetings {
                          ground: .window, width: NotesComparisonView.size.width) {
                 comparison(on: .pro)
             },
-            GalleryState("K88c", area, "What each plan writes: on Plus, Pro offered",
-                         ground: .window, width: NotesComparisonView.size.width) {
-                comparison(on: .plus)
-            },
 
             onCall("K5", "Compact: call starts, \"Notes?\" for 10 s") { .ask },
-            onCall("K6", "Compact: notes still on offer (grey dot)") { .offer },
+            onCall("K6", "Compact: notes still on offer (purple pencil)") { .offer },
             onCall("K7", "Compact: \"Always\" counting down to the notes") {
                 .startingSoon(Date().addingTimeInterval(MeetingNotesFlow.countdown))
             },
@@ -285,6 +286,14 @@ enum GalleryMeetings {
                                   CompactIslandInput(now: now, callNotes: .later,
                                                      callNotesAt: now.addingTimeInterval(-2)),
                                   area: area),
+            GalleryIsland.compact("K98a", "Compact: Free, transcript saved, no notes",
+                                  CompactIslandInput(now: now, callNotes: .saved,
+                                                     callNotesAt: now.addingTimeInterval(-2)),
+                                  area: area),
+            GalleryIsland.compact("K33a", "Compact: call over, under 5 minutes, not kept",
+                                  CompactIslandInput(now: now, callNotes: .notKept,
+                                                     callNotesAt: now.addingTimeInterval(-2)),
+                                  area: area),
             GalleryIsland.compact("K33", "Compact: call over, too little said for notes",
                                   CompactIslandInput(now: now, callNotes: .tooLittleSaid,
                                                      callNotesAt: now.addingTimeInterval(-2)),
@@ -299,7 +308,32 @@ enum GalleryMeetings {
             onCall("K89", "Compact: Free, \(limit - 5) min in, \"notes stop at \(limit) min\"", minutes: Double(limit - 5),
                    limit: { CallNotesLimit(word: .stopsSoon, since: Date()) }) { .recording },
             onCall("K90", "Compact: Free, \(limit) min in, \"notes stopped\"", minutes: Double(limit),
-                   limit: { CallNotesLimit(word: .stopped, since: Date()) }) { .none },
+                   limit: { CallNotesLimit(notice: .off(.limit), since: Date()) }) { .off },
+            // What stays once the 30 s of words are over: a mark for as
+            // long as it is true (`CallPillNotice`).
+            onCall("K90a", "Compact: notes off for the rest of the call (struck pencil)", minutes: Double(limit + 9),
+                   limit: { CallNotesLimit(notice: .off(.limit), since: Date().addingTimeInterval(-600)) }) { .off },
+            onCall("K103", "Compact: Free, this call follows one that used its \(limit) min", minutes: 1,
+                   limit: { CallNotesLimit(notice: .off(.usedUp), since: Date()) }) { .off },
+            onCall("K104", "Compact: notes stopped, nobody spoke for 15 min", minutes: 40,
+                   limit: { CallNotesLimit(notice: .off(.silence), since: Date()) }) { .off },
+            onCall("K105", "Compact: Free, \(limit - 5) min in, the rest will be kept", minutes: Double(limit - 5),
+                   limit: { CallNotesLimit(word: .locksSoon, since: Date()) }) { .recording },
+            onCall("K105a", "Compact: Free, past \(limit) min, still heard, the rest kept (lock)",
+                   minutes: Double(limit + 9),
+                   limit: { CallNotesLimit(word: .stillListening, since: Date().addingTimeInterval(-600)) }) { .sealed },
+            // A side that isn't heard: the words for 30 s, then the amber
+            // mark for as long as it is true.
+            onCall("K106", "Compact: \"Other side isn't heard\"", minutes: 6,
+                   limit: { CallNotesLimit(notice: .notHeard(.them), since: Date()) }) { .problem },
+            onCall("K106a", "Compact: a side still isn't heard (amber mark)", minutes: 9,
+                   limit: { CallNotesLimit(notice: .notHeard(.them), since: Date().addingTimeInterval(-180)) }) { .problem },
+            onCall("K107", "Compact: \"Notes aren't saving\"", minutes: 31,
+                   limit: { CallNotesLimit(notice: .notSaving, since: Date()) }) { .problem },
+            GalleryIsland.compact("K108", "Compact: room notes stopped at \(limit) min, no call pill to say it",
+                                  CompactIslandInput(now: now, callNotes: .stopped(.limit),
+                                                     callNotesAt: now.addingTimeInterval(-2)),
+                                  area: area),
         ]
     }
 
@@ -614,11 +648,14 @@ enum GalleryMeetings {
     /// `writer` wrote on `plan`; when `stopped`, as a Free call that ran 12
     /// minutes past Free's limit (`NotesComparisonSample.stoppedFreeRecord`);
     /// none when not `written`, and the offers the window would make.
+    /// `titleOnly`, as a call no calendar names, given a title alone: this
+    /// one, or the day's when it is empty (`MeetingFiles.whenTitle`).
     private static func budget(on plan: AirlockPlan, _ writer: MeetingNotesWriter, stopped: Bool = false,
                                written: Bool = true, noModel: ModelAvailability? = nil, redone: String? = nil,
+                               titleOnly: String? = nil,
                                online: CallNotesOffers.Online = .init(exists: true, settingOn: true, blocked: false),
                                locked: Locked? = nil, tab: CallNotesLibrary.Tab = .notes,
-                               onlyFrom: TimeInterval? = nil)
+                               onlyFrom: TimeInterval? = nil, problem: CallUnlock.Problem? = nil)
         -> CallNotesLibrary {
         var record = stopped ? NotesComparisonSample.stoppedFreeRecord : NotesComparisonSample.record
         // A picture of the transcript's end: the lines before are left out.
@@ -633,6 +670,10 @@ enum GalleryMeetings {
         record.endedAt = record.endedAt.map { budgetStart + $0.timeIntervalSince(record.startedAt) }
         record.startedAt = budgetStart
         record.event?.start = budgetStart
+        if let titleOnly {
+            record.event = nil
+            record.topic = titleOnly.isEmpty ? MeetingFiles.whenTitle(of: record) : titleOnly
+        }
         if let locked {
             // Sealed to a throwaway key: drawn, never opened.
             let until = CallLock.keptUntil(startedAt: budgetStart)
@@ -641,6 +682,7 @@ enum GalleryMeetings {
                                                             machine: nil, keptUntil: until,
                                                             from: PlanLimits.freeNotesListen).part.key)
             if locked == .removed { part.removeIfDue(at: until) }
+            part.problem = problem
             record.locked = part
         }
         record.notesWriter = writer
@@ -649,7 +691,8 @@ enum GalleryMeetings {
         let call = CallNotesLibrary.Call(folder: URL(fileURLWithPath: "/var/empty/budget"), record: record, page: page)
         let offers = CallNotesOffers.of(record, page: page, plan: PlanSnapshot(plan: plan, isPaid: plan != .free),
                                         online: online)
-        return CallNotesLibrary(previewing: [call] + calls, tab: tab, offers: offers, redone: redone)
+        return CallNotesLibrary(previewing: [call] + calls, tab: tab, offers: offers, redone: redone,
+                                plan: PlanSnapshot(plan: plan, isPaid: plan != .free))
     }
 
     /// A Free call's part past its limit, still kept or a week on.

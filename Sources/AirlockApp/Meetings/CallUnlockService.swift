@@ -1,7 +1,7 @@
 import AirlockCore
 import Foundation
 
-/// A Free call's locked part (`LockedPart`), looked after: on Plus or Pro
+/// A Free call's locked part (`LockedPart`), looked after: on Pro
 /// its key is asked of the licence server's `/unlock` and the call is opened
 /// on the Mac; on any plan, it is removed at the end of its week. What is
 /// done is `CallUnlock`'s; this only carries it out.
@@ -14,6 +14,13 @@ import Foundation
 /// It looks at launch, when the plan changes, and every hour, and never at a
 /// call the notes still hold (`MeetingNotesModel.isHolding`): those are the
 /// notes' to write, and the next look takes them.
+///
+/// **Nothing goes without a word.** The day before a part is removed the
+/// Mac says so, once (`CallUnlock.warns`, kept as `LockedPart.warnedAt`),
+/// and when one goes that was never warned about, it says that instead.
+/// On a paid plan a part that hasn't opened keeps why on its page
+/// (`LockedPart.problem`), and is kept past its week while the reason may
+/// still clear (`CallUnlock.step`).
 @MainActor
 final class CallUnlockService {
     static let shared = CallUnlockService()
@@ -31,6 +38,12 @@ final class CallUnlockService {
     /// Calls were opened or removed: what shows them reads them again.
     var onChanged: () -> Void = {}
     var now: () -> Date = { Date() }
+    /// Says a notice about the call in the folder of that name, which a
+    /// click on it opens.
+    var notify: (CallUnlock.Notice, String) -> Void = { notice, folder in
+        Notifications.post(title: notice.title, body: notice.body,
+                           identifier: Notifications.ID.callLock(folder), opensCall: folder)
+    }
 
     typealias Transport = @Sendable (_ body: Data, _ endpoint: URL) async -> CallUnlockWire.Reply
 
@@ -85,20 +98,41 @@ final class CallUnlockService {
         let calls = await Task.detached(priority: .utility) { store.calls() }.value
         var givenUp = Set(defaults.stringArray(forKey: Self.givenUpKey) ?? [])
         var changed = false
-        var asking = true
+        // Why the round stopped asking: the same is true of every call
+        // after it, and each one's page says so.
+        var stopped: CallUnlock.Problem?
         for (folder, found) in calls where found.locked != nil && !isHolding(folder) {
             var record = found
             let name = folder.lastPathComponent
+            // The day before it goes: said once, and kept that it was.
+            if CallUnlock.warns(record, plan: plan(), now: now()) {
+                record.locked?.warnedAt = now()
+                if save(record, in: folder, saying: "said it goes tomorrow") {
+                    notify(CallUnlock.goesTomorrow(record), name)
+                    changed = true
+                } else {
+                    record = found
+                }
+            }
             switch CallUnlock.step(for: record, plan: plan(), now: now(), givenUp: givenUp.contains(name)) {
             case .nothing:
                 continue
             case .remove:
+                let warned = record.locked?.warnedAt != nil
                 record.locked?.removeIfDue(at: now())
-                changed = save(record, in: folder, saying: "removed at the end of its week") || changed
+                if save(record, in: folder, saying: "removed at the end of its week") {
+                    changed = true
+                    // Never both: the day before, or now.
+                    if !warned { notify(CallUnlock.wasRemoved(record), name) }
+                }
                 givenUp.remove(name)
             case .ask:
-                guard asking, let access = access(),
-                      let part = record.locked,
+                guard let part = record.locked else { continue }
+                if let stopped {
+                    changed = keep(stopped, on: record, in: folder) || changed
+                    continue
+                }
+                guard let access = access(),
                       let body = CallUnlockWire.requestBody(token: access.token, part: part) else { continue }
                 let reply = await transport(body, access.endpoint)
                 MeetingDiagnostics.log("call lock: asked, \(reply.logName)")
@@ -106,15 +140,19 @@ final class CallUnlockService {
                 // answered, or the call taken up again.
                 guard !isHolding(folder), let fresh = store.loadRecord(in: folder), fresh.locked == part else { continue }
                 record = fresh
-                switch CallUnlock.apply(reply, to: &record) {
+                let outcome = CallUnlock.apply(reply, to: &record)
+                let problem = CallUnlock.problem(after: reply, outcome: outcome)
+                switch outcome {
                 case .opened(let minutes):
                     changed = save(record, in: folder, saying: "opened, \(minutes) min") || changed
                 case .removed:
                     changed = save(record, in: folder, saying: "removed, the server says its week is over") || changed
                 case .givenUp:
                     givenUp.insert(name)
+                    if let problem { changed = keep(problem, on: record, in: folder) || changed }
                 case .stop, .later:
-                    asking = false
+                    stopped = problem
+                    if let problem { changed = keep(problem, on: record, in: folder) || changed }
                 }
             }
         }
@@ -122,6 +160,15 @@ final class CallUnlockService {
         let names = Set(calls.map { $0.folder.lastPathComponent })
         defaults.set(givenUp.intersection(names).sorted(), forKey: Self.givenUpKey)
         if changed { onChanged() }
+    }
+
+    /// Keeps why the part didn't open, for the call's page. True when that
+    /// is news.
+    private func keep(_ problem: CallUnlock.Problem, on record: MeetingRecord, in folder: URL) -> Bool {
+        guard record.locked != nil, record.locked?.problem != problem else { return false }
+        var record = record
+        record.locked?.problem = problem
+        return save(record, in: folder, saying: "not opened (\(problem.rawValue)), said on its page")
     }
 
     private func save(_ record: MeetingRecord, in folder: URL, saying what: String) -> Bool {

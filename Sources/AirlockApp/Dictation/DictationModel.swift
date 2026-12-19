@@ -98,6 +98,9 @@ final class DictationModel {
     static let enabledKey = "dictation.enabled"
     /// Typing has been offered once in the notch (`DictationHoldNotice.offerTyping`).
     static let typingOfferedKey = "dictation.typingOffered"
+    /// The notch has said, once, that tidying up needs Apple Intelligence
+    /// (`DictationHoldNotice.tidyingNeedsAppleIntelligence`).
+    static let tidyingOutOfReachSaidKey = "dictation.tidyingOutOfReachSaid"
 
     var isEnabled: Bool = WidgetToggle.stored(DictationModel.enabledKey, default: false) {
         didSet {
@@ -462,6 +465,8 @@ final class DictationModel {
     /// Opens Settings › Voice at the language picker, for a language this
     /// Mac can't dictate in.
     @ObservationIgnored var onChooseLanguage: (() -> Void)?
+    /// Opens Settings › Dictation at "Tidy up what I said".
+    @ObservationIgnored var onShowTidySettings: (() -> Void)?
 
     func chooseInput() {
         dismissHeardNothing()
@@ -493,6 +498,8 @@ final class DictationModel {
             PermissionSwitch.allowAccessibility()
         case .rememberWord:
             if let learned = offeredWord { DictationWordsStore.keep(learned) }
+        case .openTidySettings:
+            onShowTidySettings?()
         }
         offeredWord = nil
     }
@@ -1403,11 +1410,33 @@ final class DictationModel {
         // The panel closes here as it always did — unless there is something
         // to say about this hold, which takes the panel's place instead of
         // closing it and opening it again a moment later.
+        //
+        // Tidying up that this Mac can't do is said here once, ever. It counts
+        // as said only if its card is the one that stays: another card taking
+        // its place below gives the turn back (`tidyNoticeReplaced`).
+        func tidyNotice(copied: Bool) -> DictationHoldNotice? {
+            guard !commands.isSavedText else { return nil }
+            return DictationHoldNotice.tidyingOutOfReach(
+                self.cleanupAvailability, wanted: self.cleansTranscript,
+                saidBefore: Defaults.bool(Self.tidyingOutOfReachSaidKey, default: false), copied: copied)
+        }
+        var saidTidying = false
+        func tidyNoticeReplaced() {
+            guard saidTidying else { return }
+            saidTidying = false
+            Defaults.set(false, Self.tidyingOutOfReachSaidKey)
+        }
+        let tidyingOutOfReach = tidyNotice(copied: false)
         if let notice = DictationHoldNotice.afterDelivery(copied: copies,
                                                           afterKeyOrClick: copyInstead,
                                                           reachedLimit: reason == .reachedLimit,
                                                           limitMinutes: finishedLimitMinutes,
-                                                          tidyingFailed: tidyingFailed) {
+                                                          tidyingFailed: tidyingFailed,
+                                                          tidyingOutOfReach: tidyingOutOfReach) {
+            if notice == tidyingOutOfReach {
+                saidTidying = true
+                Defaults.set(true, Self.tidyingOutOfReachSaidKey)
+            }
             self.showNotice(notice)
         } else {
             self.setIndicator(false)
@@ -1454,12 +1483,22 @@ final class DictationModel {
             // the first time, ever, offers typing. Only offers: macOS guards
             // it with a frightening warning, so dictation works by copying
             // until the person asks for more (the owner's call, 2026-12-16).
+            tidyNoticeReplaced()
             if trusted {
                 self.dismissHoldNotice()
             } else {
                 let offered = Defaults.bool(Self.typingOfferedKey, default: false)
                 if !offered { Defaults.set(true, Self.typingOfferedKey) }
-                self.showNotice(DictationHoldNotice.copiedWithoutTyping(typingOffered: offered))
+                // Copying is the everyday road without typing, so the tidy
+                // card would never get its turn if it waited for a typed
+                // dictation. It takes the plain clipboard card's place once,
+                // saying where the words are first. Never the typing offer's.
+                if offered, let tidy = tidyNotice(copied: true) {
+                    Defaults.set(true, Self.tidyingOutOfReachSaidKey)
+                    self.showNotice(tidy)
+                } else {
+                    self.showNotice(DictationHoldNotice.copiedWithoutTyping(typingOffered: offered))
+                }
             }
             self.onCopyTranscript?(text)
             finish(.copied)
@@ -1484,6 +1523,7 @@ final class DictationModel {
             dictationLog("  typed, but not seen landing (\(landing.rawValue), before=\(before.shortDescription), "
                          + "confirmed=\(targetWasConfirmed)) — copying too")
             self.onCopyTranscript?(text)
+            tidyNoticeReplaced()
             self.showNotice(.copiedNotSeenLanding)
             self.statusMessage = DictationHoldNotice.copiedNotSeenLanding.sentence
             guard landing == .cannotTell else {

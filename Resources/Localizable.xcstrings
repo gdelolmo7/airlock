@@ -81,6 +81,448 @@
         }
       }
     },
+    "%@ afternoon" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ por la tarde"
+          }
+        }
+      }
+    },
+    "%@ evening" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ por la noche"
+          }
+        }
+      }
+    },
+    "%@ morning" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ por la mañana"
+          }
+        }
+      }
+    },
+    "%@ night" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ por la noche"
+          }
+        }
+      }
+    },
+    "%@ stopped using the microphone %lld minutes ago, so the notes stopped." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ dejó de usar el micrófono hace %lld minutos, así que las notas se detuvieron."
+          }
+        }
+      }
+    },
+    "%@ to %@, kept on this Mac until %@. Pro opens them and writes notes of the whole call." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ to %2$@, kept on this Mac until %3$@. Pro opens them and writes notes of the whole call."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De %@ a %@, guardada en este Mac hasta el %@. Pro las abre y escribe notas de toda la llamada."
+          }
+        }
+      }
+    },
+    "%lld min of notes, rest kept" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld min de notas, el resto guardado"
+          }
+        }
+      }
+    },
+    "A title, no notes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un título, sin notas"
+          }
+        }
+      }
+    },
+    "Agents is an inbox: who needs you comes first. Click one to read its conversation." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agentes es una bandeja: primero, quien te necesita. Haz clic en uno para leer su conversación."
+          }
+        }
+      }
+    },
+    "Airlock can't save this call's notes right now. Check that your Mac has free space. Airlock keeps trying." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Airlock no puede guardar las notas de esta llamada ahora mismo. Comprueba que tu Mac tiene espacio libre. Airlock sigue intentándolo."
+          }
+        }
+      }
+    },
+    "Airlock can't save this call's notes right now. Everything said so far is saved." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Airlock no puede guardar las notas de esta llamada ahora mismo. Todo lo dicho hasta ahora está guardado."
+          }
+        }
+      }
+    },
+    "Airlock can't save this call's notes right now. The last %lld lines aren't saved yet." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Airlock no puede guardar las notas de esta llamada ahora mismo. Las últimas %lld líneas aún no están guardadas."
+          }
+        }
+      }
+    },
+    "Airlock can't save this call's notes right now. The last line isn't saved yet." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Airlock no puede guardar las notas de esta llamada ahora mismo. La última línea aún no está guardada."
+          }
+        }
+      }
+    },
+    "Airlock kept the transcript and gave the call a title. Pro writes notes and to-dos online, on any Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Airlock guardó la transcripción y le puso título a la llamada. Pro escribe notas y tareas online, en cualquier Mac."
+          }
+        }
+      }
+    },
+    "Airlock kept this call's transcript and gave it a title. Pro writes the notes and to-dos online, with the best model we've tested, on any Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Airlock guardó la transcripción de esta llamada y le puso título. Pro escribe las notas y tareas online, con el mejor modelo que hemos probado, en cualquier Mac."
+          }
+        }
+      }
+    },
+    "An inbox for your agents" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una bandeja para tus agentes"
+          }
+        }
+      }
+    },
+    "Apple Intelligence isn't available on this Mac, for example because of its region or language. Pro writes notes online, on any Mac. The transcript is ready." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence no está disponible en este Mac, por ejemplo por su región o idioma. Pro escribe las notas online, en cualquier Mac. La transcripción está lista."
+          }
+        }
+      }
+    },
+    "Asks Airlock's server to open them now" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pide ahora al servidor de Airlock que los abra"
+          }
+        }
+      }
+    },
+    "Call notes couldn't be saved" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron guardar las notas de la llamada"
+          }
+        }
+      }
+    },
+    "Call notes couldn't be written" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron escribir las notas de la llamada"
+          }
+        }
+      }
+    },
+    "Call notes remember voices you've named. On Free they now cover the first 60 minutes." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas de llamada recuerdan las voces que has nombrado. En Free cubren los primeros 60 minutos."
+          }
+        }
+      }
+    },
+    "Calls keep their transcript and a title. Notes and to-dos come with Pro." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las llamadas conservan su transcripción y un título. Las notas y tareas vienen con Pro."
+          }
+        }
+      }
+    },
+    "Change your card, or cancel, in your browser" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambia de tarjeta, o cancela, en tu navegador"
+          }
+        }
+      }
+    },
+    "Check that your Mac has free space. Airlock keeps trying." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprueba que tu Mac tiene espacio libre. Airlock sigue intentándolo."
+          }
+        }
+      }
+    },
+    "Claude usage for every account, as bars that show when you'd run out." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El uso de Claude de cada cuenta, en barras que muestran cuándo se acabaría."
+          }
+        }
+      }
+    },
+    "Couldn't save the notes, or the end of the transcript. What was saved before is in Calls." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron guardar las notas ni el final de la transcripción. Lo que se guardó antes está en Llamadas."
+          }
+        }
+      }
+    },
+    "Couldn't save this call. Check that your Mac has free space, then take notes again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo guardar esta llamada. Comprueba que tu Mac tiene espacio libre y vuelve a tomar notas."
+          }
+        }
+      }
+    },
+    "Dictation works without Accessibility: your words are copied, and ⌘V pastes them." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dictado funciona sin Accesibilidad: tus palabras se copian y ⌘V las pega."
+          }
+        }
+      }
+    },
+    "Edit words" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Editar palabras"
+          }
+        }
+      }
+    },
+    "Free covers every part of Airlock, with a transcript of the first 60 minutes of each call, and no card. Pro adds the whole call and its notes and to-dos, written online by the best model we've tested, on any Mac. Cancel whenever you like: it keeps working until the end of the period you paid for, then moves to Free, and nothing is deleted." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Free incluye todo Airlock, con la transcripción de los primeros 60 minutos de cada llamada, y sin tarjeta. Pro añade la llamada entera y sus notas y tareas, escritas online por el mejor modelo que hemos probado, en cualquier Mac. Cancela cuando quieras: sigue funcionando hasta el final del periodo pagado, luego pasa a Free y no se borra nada."
+          }
+        }
+      }
+    },
+    "Free has every part of Airlock. Pro, the one paid plan, adds whole calls and notes." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Free tiene todo Airlock. Pro, el único plan de pago, añade llamadas enteras y notas."
+          }
+        }
+      }
+    },
+    "Free keeps the transcript and gives the call a title, on your Mac. Pro writes the notes online, and no audio is kept." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Free guarda la transcripción y le pone título a la llamada, en tu Mac. Pro escribe las notas online, y no se guarda el audio."
+          }
+        }
+      }
+    },
+    "Free's notes cover the first %lld minutes. After that Airlock goes on listening and holds the rest %lld days, for Pro." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Free's notes cover the first %1$lld minutes. After that Airlock goes on listening and holds the rest %2$lld days, for Pro."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas de Free cubren los primeros %lld minutos. Después, Airlock sigue escuchando y guarda el resto %lld días, para Pro."
+          }
+        }
+      }
+    },
+    "Free's notes stop here, at %lld minutes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas de Free acaban aquí, a los %lld minutos"
+          }
+        }
+      }
+    },
+    "Free, Pro" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Free y Pro"
+          }
+        }
+      }
+    },
+    "From here on, kept %lld days for Pro" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desde aquí, guardado %lld días para Pro"
+          }
+        }
+      }
+    },
+    "Home, Dashboard, the Shelf and the drop box have new, roomier layouts." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicio, Panel, la Estantería y la caja de soltar tienen un diseño nuevo y más amplio."
+          }
+        }
+      }
+    },
+    "In person" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En persona"
+          }
+        }
+      }
+    },
+    "Make from it" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crear a partir de esto"
+          }
+        }
+      }
+    },
+    "Microphone isn't heard" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se oye el micrófono"
+          }
+        }
+      }
+    },
+    "Names and spellings for dictation and calls" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nombres y grafías para el dictado y las llamadas"
+          }
+        }
+      }
+    },
+    "Names and words you use. Dictation, call transcripts and notes spell them your way." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nombres y palabras que usas. El dictado, las transcripciones de llamadas y las notas los escriben a tu manera."
+          }
+        }
+      }
+    },
+    "Neither side is reaching Airlock. Nothing is being written down." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ninguno de los dos lados llega a Airlock. No se está escribiendo nada."
+          }
+        }
+      }
+    },
     "New desktop widgets: your next call, to-dos, the shelf, what you copied and your agents." : {
       "localizations" : {
         "es" : {
@@ -897,28 +1339,60 @@
         }
       }
     },
-    "%@ to %@, kept on this Mac until %@. Plus opens them and writes notes of the whole call." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ to %2$@, kept on this Mac until %3$@. Plus opens them and writes notes of the whole call."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De %@ a %@, guardada en este Mac hasta el %@. Plus las abre y escribe notas de toda la llamada."
-          }
-        }
-      }
-    },
     "%@ volume" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Volumen de %@"
+          }
+        }
+      }
+    },
+    "%@ waited %lld minutes for an answer in “%@”. It is now asking in its terminal." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ waited %2$lld minutes for an answer in “%3$@”. It is now asking in its terminal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ esperó %2$lld minutos una respuesta en «%3$@». Ahora pregunta en su terminal."
+          }
+        }
+      }
+    },
+    "%@ waited %lld seconds for an answer in “%@”. It is now asking in its terminal." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ waited %2$lld seconds for an answer in “%3$@”. It is now asking in its terminal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ esperó %2$lld segundos una respuesta en «%3$@». Ahora pregunta en su terminal."
+          }
+        }
+      }
+    },
+    "%@ waited 1 minute for an answer in “%@”. It is now asking in its terminal." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ waited 1 minute for an answer in “%2$@”. It is now asking in its terminal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ esperó 1 minuto una respuesta en «%2$@». Ahora pregunta en su terminal."
           }
         }
       }
@@ -1763,6 +2237,16 @@
         }
       }
     },
+    "%lld items on your shelf" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld elementos en tu estante"
+          }
+        }
+      }
+    },
     "%lld items couldn't be moved to %@. %@" : {
       "localizations" : {
         "en" : {
@@ -1849,16 +2333,6 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "%lld items · Plus" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld elementos · Plus"
           }
         }
       }
@@ -2465,6 +2939,16 @@
         }
       }
     },
+    "1 item on your shelf" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 elemento en tu estante"
+          }
+        }
+      }
+    },
     "1 match" : {
       "localizations" : {
         "es" : {
@@ -2645,6 +3129,16 @@
         }
       }
     },
+    "A file didn't reach the shelf" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un archivo no llegó al estante"
+          }
+        }
+      }
+    },
     "A folder on this Mac" : {
       "localizations" : {
         "es" : {
@@ -2767,6 +3261,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Una solicitud que espera tu respuesta siempre se muestra, diga lo que diga esto."
+          }
+        }
+      }
+    },
+    "A request wasn't answered in time" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una solicitud no se respondió a tiempo"
           }
         }
       }
@@ -3407,6 +3911,16 @@
         }
       }
     },
+    "Airlock can't hear from your coding agents right now, so they ask in their terminals. Try again, or quit Airlock and open it again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Airlock no recibe nada de tus agentes de código ahora mismo, así que preguntan en sus terminales. Vuelve a intentarlo, o sal de Airlock y ábrelo de nuevo."
+          }
+        }
+      }
+    },
     "Airlock can't read “%@” as sound. Try one saved as M4A, MP3 or WAV." : {
       "localizations" : {
         "es" : {
@@ -3493,6 +4007,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Airlock no ha podido confirmar tu último pago. Actualiza tu tarjeta en Gestionar suscripción; esto desaparece solo la próxima vez que Airlock contacte con el servidor de licencias. ¿No sabes cómo? Escribe a hello@useairlock.app."
+          }
+        }
+      }
+    },
+    "Airlock hasn't moved this window." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Airlock no ha movido esta ventana."
           }
         }
       }
@@ -4009,16 +4533,6 @@
         }
       }
     },
-    "Also yours, from Plus" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "También tuyo, desde Plus"
-          }
-        }
-      }
-    },
     "Always" : {
       "localizations" : {
         "es" : {
@@ -4151,26 +4665,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Responder a una pregunta"
-          }
-        }
-      }
-    },
-    "Answer all of them from the notch" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Responde a todos desde el notch"
-          }
-        }
-      }
-    },
-    "Answer every agent from the notch" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Responde a todos los agentes desde el notch"
           }
         }
       }
@@ -4341,16 +4835,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Todo lo copiado desde esta app"
-          }
-        }
-      }
-    },
-    "Apple Intelligence isn't available on this Mac, for example because of its region or language. Plus writes notes online, on any Mac. The transcript is ready." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Intelligence no está disponible en este Mac, por ejemplo por su región o idioma. Plus escribe las notas online, en cualquier Mac. La transcripción está lista."
           }
         }
       }
@@ -5163,16 +5647,6 @@
         }
       }
     },
-    "Both open your subscription page in your browser. Nothing you made is ever deleted." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ambos abren la página de tu suscripción en el navegador. Nada de lo que has creado se borra nunca."
-          }
-        }
-      }
-    },
     "Bottom half" : {
       "localizations" : {
         "es" : {
@@ -5403,26 +5877,6 @@
         }
       }
     },
-    "Call notes are written by the best model we've tested." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las notas de llamada las escribe el mejor modelo que hemos probado."
-          }
-        }
-      }
-    },
-    "Call notes are written on this Mac, not online." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las notas de llamada se escriben en este Mac, no online."
-          }
-        }
-      }
-    },
     "Call notes by topic" : {
       "localizations" : {
         "es" : {
@@ -5589,16 +6043,6 @@
         }
       }
     },
-    "Calls keep their transcript. Notes need Apple Intelligence, or Plus." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las llamadas conservan su transcripción. Las notas necesitan Apple Intelligence o Plus."
-          }
-        }
-      }
-    },
     "Calm, live" : {
       "localizations" : {
         "es" : {
@@ -5701,26 +6145,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cambiar o cancelar"
-          }
-        }
-      }
-    },
-    "Change plan or card, or cancel, in your browser" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cambia de plan o de tarjeta, o cancela, en tu navegador"
-          }
-        }
-      }
-    },
-    "Change to %@" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cambiar a %@"
           }
         }
       }
@@ -6231,6 +6655,16 @@
         }
       }
     },
+    "Click the window you want to move, then try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haz clic en la ventana que quieres mover y vuelve a intentarlo."
+          }
+        }
+      }
+    },
     "Click to jump to this session" : {
       "localizations" : {
         "es" : {
@@ -6267,16 +6701,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Historial del portapapeles"
-          }
-        }
-      }
-    },
-    "Clipboard keeps %@" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El portapapeles guarda %@"
           }
         }
       }
@@ -6577,6 +7001,746 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copiado, y guardado en el estante"
+          }
+        }
+      }
+    },
+    "No audio was kept." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se guardó audio."
+          }
+        }
+      }
+    },
+    "No notes. The online notes service couldn't write them, and Airlock has stopped trying." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin notas. El servicio de notas online no pudo escribirlas y Airlock ha dejado de intentarlo."
+          }
+        }
+      }
+    },
+    "No notes: %lld min used" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin notas: %lld min usados"
+          }
+        }
+      }
+    },
+    "No notes: Write notes online is switched off in Settings." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin notas: Escribir notas online está desactivado en Ajustes."
+          }
+        }
+      }
+    },
+    "Nobody spoke for %lld minutes, so the notes stopped." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nadie habló durante %lld minutos, así que las notas se detuvieron."
+          }
+        }
+      }
+    },
+    "Notes and to-dos are on Pro" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas y tareas son de Pro"
+          }
+        }
+      }
+    },
+    "Notes and to-dos are on Pro." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas y tareas son de Pro."
+          }
+        }
+      }
+    },
+    "Notes and to-dos written by the best model we've tested" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notas y tareas escritas por el mejor modelo que hemos probado"
+          }
+        }
+      }
+    },
+    "Notes and to-dos, by the best model we've tested" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notas y tareas, del mejor modelo que hemos probado"
+          }
+        }
+      }
+    },
+    "Notes are written online, and that's switched off in Settings." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas se escriben online, y eso está desactivado en Ajustes."
+          }
+        }
+      }
+    },
+    "Notes aren't being taken of this call" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se toman notas de esta llamada"
+          }
+        }
+      }
+    },
+    "Notes aren't saving" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas no se guardan"
+          }
+        }
+      }
+    },
+    "Notes cover the first %lld minutes. The last %lld are kept until %@, for Pro." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes cover the first %1$lld minutes. The last %2$lld are kept until %3$@, for Pro."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas cubren los primeros %lld minutos. Los últimos %lld se guardan hasta %@, para Pro."
+          }
+        }
+      }
+    },
+    "Notes cover the first %lld minutes. The last minute is kept until %@, for Pro." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes cover the first %1$lld minutes. The last minute is kept until %2$@, for Pro."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas cubren los primeros %lld minutos. El último minuto se guarda hasta %@, para Pro."
+          }
+        }
+      }
+    },
+    "Notes cover the first %lld minutes. The rest is kept %lld days, for Pro." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes cover the first %1$lld minutes. The rest is kept %2$lld days, for Pro."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas cubren los primeros %lld minutos. El resto se guarda %lld días, para Pro."
+          }
+        }
+      }
+    },
+    "Notes cover the first %lld minutes. The rest is kept." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas cubren los primeros %lld minutos. El resto se guarda."
+          }
+        }
+      }
+    },
+    "Notes of this call have stopped" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas de esta llamada se han detenido"
+          }
+        }
+      }
+    },
+    "Notes online, the best model" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notas online, el mejor modelo"
+          }
+        }
+      }
+    },
+    "Notes stopped at %lld minutes on Free. Nothing said since then is written down." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas se detuvieron a los %lld minutos en Free. Lo dicho desde entonces no se apunta."
+          }
+        }
+      }
+    },
+    "Notes stopped at %lld minutes on Free. The rest of this call couldn't be kept, so nothing said since then is written down." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas se detuvieron a los %lld minutos en Free. El resto de esta llamada no se pudo guardar, así que lo dicho desde entonces no se apunta."
+          }
+        }
+      }
+    },
+    "Notes stopped · %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notas detenidas · %@"
+          }
+        }
+      }
+    },
+    "Notes stopped: no one spoke" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notas detenidas: nadie habló"
+          }
+        }
+      }
+    },
+    "Nothing is heard" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se oye nada"
+          }
+        }
+      }
+    },
+    "On Pro, %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con Pro, %@."
+          }
+        }
+      }
+    },
+    "Or drop on one to make something from it" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O suéltalo en uno para crear algo a partir de él"
+          }
+        }
+      }
+    },
+    "Other side isn't heard" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se oye el otro lado"
+          }
+        }
+      }
+    },
+    "Pro covers whole calls and writes their notes and to-dos, from %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pro cubre llamadas enteras y escribe sus notas y tareas, desde %@."
+          }
+        }
+      }
+    },
+    "Pro for full notes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pro para notas completas"
+          }
+        }
+      }
+    },
+    "Pro is %@ or %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pro is %1$@ or %2$@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pro cuesta %@ o %@."
+          }
+        }
+      }
+    },
+    "Pro trial" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prueba de Pro"
+          }
+        }
+      }
+    },
+    "Pro would have kept all of it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pro lo habría guardado todo."
+          }
+        }
+      }
+    },
+    "Pro writes better notes online." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pro escribe mejores notas online."
+          }
+        }
+      }
+    },
+    "See what Pro writes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver lo que escribe Pro"
+          }
+        }
+      }
+    },
+    "See what Pro writes ›" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver lo que escribe Pro ›"
+          }
+        }
+      }
+    },
+    "Something isn't reaching the notes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algo no llega a las notas"
+          }
+        }
+      }
+    },
+    "Speak your second language and the live words switch to it within a few words." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Habla en tu segundo idioma y las palabras en directo cambian a él en pocas palabras."
+          }
+        }
+      }
+    },
+    "Start again" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empezar de nuevo"
+          }
+        }
+      }
+    },
+    "Switch on Write notes online in Settings › Voice to get notes and to-dos." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activa Escribir notas online en Ajustes › Voz para tener notas y tareas."
+          }
+        }
+      }
+    },
+    "Takes notes of this call again" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuelve a tomar notas de esta llamada"
+          }
+        }
+      }
+    },
+    "The first %lld minutes are saved. Pro takes notes of the whole call." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se guardan los primeros %lld minutos. Pro toma notas de toda la llamada."
+          }
+        }
+      }
+    },
+    "The last %lld minutes are kept on this Mac until %@. Pro opens them and writes notes of the whole call." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The last %1$lld minutes are kept on this Mac until %2$@. Pro opens them and writes notes of the whole call."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los últimos %lld minutos se guardan en este Mac hasta el %@. Pro los abre y escribe notas de toda la llamada."
+          }
+        }
+      }
+    },
+    "The last %lld minutes of your call on %@ are removed tomorrow. Pro opens them and writes notes of the whole call." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los últimos %lld minutos de tu llamada del %@ se eliminan mañana. Pro los abre y escribe las notas de toda la llamada."
+          }
+        }
+      }
+    },
+    "The last %lld minutes of your call on %@ were kept for %lld days and have been removed. Its notes and the first %lld minutes are still in Calls." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los últimos %lld minutos de tu llamada del %@ se guardaron %lld días y se han eliminado. Sus notas y los primeros %lld minutos siguen en Llamadas."
+          }
+        }
+      }
+    },
+    "The last minute is kept on this Mac until %@. Pro opens them and writes notes of the whole call." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El último minuto se guarda en este Mac hasta el %@. Pro lo abre y escribe notas de toda la llamada."
+          }
+        }
+      }
+    },
+    "The last minute of your call on %@ is removed tomorrow. Pro opens it and writes notes of the whole call." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El último minuto de tu llamada del %@ se elimina mañana. Pro lo abre y escribe las notas de toda la llamada."
+          }
+        }
+      }
+    },
+    "The last minute of your call on %@ was kept for %lld days and has been removed. Its notes and the first %lld minutes are still in Calls." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El último minuto de tu llamada del %@ se guardó %lld días y se ha eliminado. Sus notas y los primeros %lld minutos siguen en Llamadas."
+          }
+        }
+      }
+    },
+    "The notes couldn't be written online this time." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta vez las notas no se pudieron escribir online."
+          }
+        }
+      }
+    },
+    "The online notes service couldn't write the notes, and Airlock has stopped trying." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servicio de notas online no pudo escribir las notas y Airlock ha dejado de intentarlo."
+          }
+        }
+      }
+    },
+    "The rest of a call is kept until tomorrow" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El resto de una llamada se guarda hasta mañana"
+          }
+        }
+      }
+    },
+    "The rest of a call was removed" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se eliminó el resto de una llamada"
+          }
+        }
+      }
+    },
+    "The rest of this call (%lld min) can't be opened on this Mac. It is removed on %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El resto de esta llamada (%lld min) no se puede abrir en este Mac. Se elimina el %@."
+          }
+        }
+      }
+    },
+    "The rest of this call (%lld min) is kept on this Mac. Airlock couldn't reach its server to open it, and keeps trying." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El resto de esta llamada (%lld min) está guardado en este Mac. Airlock no pudo conectar con su servidor para abrirlo, y sigue intentándolo."
+          }
+        }
+      }
+    },
+    "The rest of this call (%lld min) is kept on this Mac. It opens once your subscription's payment has gone through." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El resto de esta llamada (%lld min) está guardado en este Mac. Se abrirá cuando se haya cobrado tu suscripción."
+          }
+        }
+      }
+    },
+    "The rest of this call (%lld min) is kept on this Mac. Your licence couldn't be checked, so it isn't open yet." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El resto de esta llamada (%lld min) está guardado en este Mac. No se pudo comprobar tu licencia, así que todavía no está abierto."
+          }
+        }
+      }
+    },
+    "The rest of this call (%lld min) is kept on this Mac. Your licence is set up on another Mac, so it can't be opened here yet." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El resto de esta llamada (%lld min) está guardado en este Mac. Tu licencia está activada en otro Mac, así que aquí todavía no se puede abrir."
+          }
+        }
+      }
+    },
+    "The same %lld-minute call on each plan. Pick one to see what it keeps. An example call, not one of yours." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La misma llamada de %lld minutos en cada plan. Elige uno para ver qué guarda. Es una llamada de ejemplo, no una tuya."
+          }
+        }
+      }
+    },
+    "The transcript is kept. Open the call to try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La transcripción está guardada. Abre la llamada para volver a intentarlo."
+          }
+        }
+      }
+    },
+    "The transcript so far is kept in Calls." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La transcripción hasta ahora está guardada en Llamadas."
+          }
+        }
+      }
+    },
+    "The whole call, with notes and to-dos written online by the best model we've tested. On Free: the transcript and a title for the first %lld minutes, on your Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La llamada entera, con notas y tareas escritas online por el mejor modelo que hemos probado. Con Free: la transcripción y un título de los primeros %lld minutos, en tu Mac."
+          }
+        }
+      }
+    },
+    "This call follows on from one that used its %lld minutes of notes on Free, so no notes are being taken." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta llamada sigue a otra que usó sus %lld minutos de notas en Free, así que no se toman notas."
+          }
+        }
+      }
+    },
+    "This Mac can't run it. On Free, calls get a transcript but no notes. Pro writes notes online on any Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac no puede ejecutarlo. Con Free, las llamadas tienen transcripción pero no notas. Pro escribe notas online en cualquier Mac."
+          }
+        }
+      }
+    },
+    "This Mac can't write notes itself. Pro writes them online, on any Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac no puede escribir notas por sí mismo. Pro las escribe online, en cualquier Mac."
+          }
+        }
+      }
+    },
+    "This Mac keeps the transcript; Pro also writes notes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac guarda la transcripción; Pro también escribe notas"
+          }
+        }
+      }
+    },
+    "This meeting follows on from one that used its %lld minutes of notes on Free, so no notes are being taken." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta reunión sigue a otra que usó sus %lld minutos de notas en Free, así que no se toman notas."
+          }
+        }
+      }
+    },
+    "Transcript saved" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transcripción guardada"
+          }
+        }
+      }
+    },
+    "Type “jon → Jon” to always write one word as another" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribe «jon → Jon» para escribir siempre una palabra como otra"
+          }
+        }
+      }
+    },
+    "Upgrade to Pro…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pasar a Pro…"
+          }
+        }
+      }
+    },
+    "What you are on, and what Pro adds. Nothing you made is ever removed." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu plan actual y lo que añade Pro. Nunca se elimina nada de lo que hiciste."
+          }
+        }
+      }
+    },
+    "When a call ends, its transcript goes through Airlock's server to OpenAI's GPT, run by Microsoft Azure, to write its notes and to-dos. Neither Airlock, OpenAI nor Microsoft keeps it, and it isn't used to train AI. Off, calls keep their transcript and a title." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al terminar una llamada, su transcripción pasa por el servidor de Airlock hasta GPT, de OpenAI, que funciona en Microsoft Azure, para escribir sus notas y tareas. Ni Airlock, ni OpenAI ni Microsoft la guardan, y no se usa para entrenar IA. Desactivado, las llamadas guardan su transcripción y un título."
+          }
+        }
+      }
+    },
+    "While you dictate" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mientras dictas"
+          }
+        }
+      }
+    },
+    "Words" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Palabras"
           }
         }
       }
@@ -7273,16 +8437,6 @@
         }
       }
     },
-    "Do it" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hacerlo"
-          }
-        }
-      }
-    },
     "Do you use AI coding tools like Claude Code?" : {
       "localizations" : {
         "es" : {
@@ -7389,6 +8543,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Doble clic para abrir"
+          }
+        }
+      }
+    },
+    "Download now" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descargar ahora"
           }
         }
       }
@@ -7523,16 +8687,6 @@
         }
       }
     },
-    "Drop box extras" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Extras del buzón"
-          }
-        }
-      }
-    },
     "Drop box: keep it on the shelf, AirDrop it, get a copy as %@, or choose %@" : {
       "localizations" : {
         "es" : {
@@ -7569,16 +8723,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Buzón: déjalo en el estante o envíalo por AirDrop"
-          }
-        }
-      }
-    },
-    "Drop box: remove backgrounds, make WebP copies" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Buzón: quita fondos y crea copias WebP"
           }
         }
       }
@@ -7633,6 +8777,26 @@
         }
       }
     },
+    "Drop to keep it here" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suelta para guardarlo aquí"
+          }
+        }
+      }
+    },
+    "Drop to keep them here" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suelta para guardarlos aquí"
+          }
+        }
+      }
+    },
     "Dropping a file moves it here. Hold Option while you drop to leave the original where it is." : {
       "localizations" : {
         "es" : {
@@ -7679,16 +8843,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cada proyecto puede tener sus propias reglas, guardadas en su carpeta. Se suman a las reglas de En todas partes, y un «Nunca se ejecuta» del proyecto siempre gana a un «Se ejecuta sin preguntar» de En todas partes. El botón Siempre del notch escribe en las reglas del proyecto cuando el agente se inició en una carpeta."
-          }
-        }
-      }
-    },
-    "Each voice on a call told apart" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cada voz de la llamada, por separado"
           }
         }
       }
@@ -7803,16 +8957,6 @@
         }
       }
     },
-    "Every agent" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todos los agentes"
-          }
-        }
-      }
-    },
     "Every call's notes and transcript, on this Mac" : {
       "localizations" : {
         "es" : {
@@ -7833,16 +8977,6 @@
         }
       }
     },
-    "Every coding agent can ask you here, not only one." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cualquier agente de programación puede preguntarte aquí, no solo uno."
-          }
-        }
-      }
-    },
     "Every item goes, pinned ones too, along with the images Airlock saved from them. This can't be undone." : {
       "localizations" : {
         "es" : {
@@ -7859,56 +8993,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Todos los widgets de esta pestaña están desactivados"
-          }
-        }
-      }
-    },
-    "Everyone else is “Them”" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Los demás son «Ellos»"
-          }
-        }
-      }
-    },
-    "Everyone else shows as “Them” on Free." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Con Free, los demás aparecen como «Ellos»."
-          }
-        }
-      }
-    },
-    "Everyone else was “Them” on Free." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Con Free, los demás eran «Ellos»."
-          }
-        }
-      }
-    },
-    "Everyone on the other side of a call is “Them”. Telling voices apart comes with Plus." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todos los del otro lado de la llamada son «Ellos». Distinguir las voces viene con Plus."
-          }
-        }
-      }
-    },
-    "Everything Plus has stays as it is." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todo lo que tiene Plus sigue igual."
           }
         }
       }
@@ -7983,26 +9067,6 @@
         }
       }
     },
-    "Everything in Plus, and:" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todo lo de Plus, y además:"
-          }
-        }
-      }
-    },
-    "Everything in Plus, with notes by the best model we've tested and twice as many online notes." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todo lo de Plus, con notas del mejor modelo que hemos probado y el doble de notas online."
-          }
-        }
-      }
-    },
     "Everything you copied, searchable" : {
       "localizations" : {
         "es" : {
@@ -8039,26 +9103,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Todo lo que copias, guardado en este Mac."
-          }
-        }
-      }
-    },
-    "Everything you have now, with notes by the best model we've tested and twice as many online notes." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todo lo que tienes ahora, con notas del mejor modelo que hemos probado y el doble de notas online."
-          }
-        }
-      }
-    },
-    "Everything you have, except the best model and the extra online notes. %@." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todo lo que tienes, menos el mejor modelo y las notas online extra. %@."
           }
         }
       }
@@ -8373,104 +9417,6 @@
         }
       }
     },
-    "Free answers one agent at a time, so %@'s question went to its terminal. On Plus, every agent can ask you here." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Free responde a un agente cada vez, así que la pregunta de %@ ha ido a su terminal. Con Plus, todos los agentes pueden preguntarte aquí."
-          }
-        }
-      }
-    },
-    "Free answers one agent at a time, so this one is asking in its terminal. Plus answers every agent here." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Free responde a un agente cada vez, así que este está preguntando en su terminal. Plus responde aquí a todos los agentes."
-          }
-        }
-      }
-    },
-    "Free covers dictation, the notch's widgets, and approving your coding agents one at a time, with no card. Plus adds notes for the whole call, written online on any Mac, even one without Apple Intelligence. Pro has them written by the best model we've tested. Already paying? Change plan on your subscription page, so you never pay twice. Cancel whenever you like: it keeps working until the end of the period you paid for, then moves to Free, and nothing is deleted." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Free incluye dictado, los widgets del notch y aprobar a tus agentes de programación de uno en uno, sin tarjeta. Plus añade notas de toda la llamada, escritas online en cualquier Mac, incluso sin Apple Intelligence. Pro las hace escribir con el mejor modelo que hemos probado. ¿Ya pagas? Cambia de plan en tu página de suscripción, para no pagar nunca dos veces. Cancela cuando quieras: sigue funcionando hasta el final del periodo pagado, luego pasa a Free y no se borra nada."
-          }
-        }
-      }
-    },
-    "Free covers the guide that helps with everyday tasks on screen, dictation, the notch's widgets, and approving your coding agents one at a time, with no card. Plus adds notes for the whole call, written online on any Mac, even one without Apple Intelligence. Pro has them written by the best model we've tested. Already paying? Change plan on your subscription page, so you never pay twice. Cancel whenever you like: it keeps working until the end of the period you paid for, then moves to Free, and nothing is deleted." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Free incluye la guía que te ayuda con tareas cotidianas en pantalla, dictado, los widgets del notch y aprobar a tus agentes de programación de uno en uno, sin tarjeta. Plus añade notas de toda la llamada, escritas online en cualquier Mac, incluso sin Apple Intelligence. Pro las hace escribir con el mejor modelo que hemos probado. ¿Ya pagas? Cambia de plan en tu página de suscripción, para no pagar nunca dos veces. Cancela cuando quieras: sigue funcionando hasta el final del periodo pagado, luego pasa a Free y no se borra nada."
-          }
-        }
-      }
-    },
-    "Free keeps your last %lld copies, so the oldest ones now make room for new ones. Plus keeps up to %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Free keeps your last %1$lld copies, so the oldest ones now make room for new ones. Plus keeps up to %2$@."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Free guarda tus últimas %lld copias, así que las más antiguas dejan sitio a las nuevas. Plus guarda hasta %@."
-          }
-        }
-      }
-    },
-    "Free keeps your last %lld, not counting pinned items. Plus keeps up to %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Free keeps your last %1$lld, not counting pinned items. Plus keeps up to %2$@."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Free guarda las últimas %lld, sin contar las fijadas. Plus guarda hasta %@."
-          }
-        }
-      }
-    },
-    "Free notes are written on your Mac and never leave it. Plus and Pro write them online, and no audio is kept." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Con Free, las notas se escriben en tu Mac y nunca salen de él. Plus y Pro las escriben online, y no se guarda el audio."
-          }
-        }
-      }
-    },
-    "Free's notes cover the first %lld minutes. After that Airlock goes on listening and holds the rest %lld days, for Plus." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Free's notes cover the first %1$lld minutes. After that Airlock goes on listening and holds the rest %2$lld days, for Plus."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las notas de Free cubren los primeros %lld minutos. Después, Airlock sigue escuchando y guarda el resto %lld días, para Plus."
-          }
-        }
-      }
-    },
     "Free's notes covered the first %lld minutes. The other %lld were kept on this Mac, and are open now." : {
       "localizations" : {
         "en" : {
@@ -8563,16 +9509,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Obtener notas"
-          }
-        }
-      }
-    },
-    "Get Plus" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Obtener Plus"
           }
         }
       }
@@ -8679,6 +9615,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pista anterior"
+          }
+        }
+      }
+    },
+    "Goes back to its terminal in %lld seconds" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuelve a su terminal en %lld segundos"
+          }
+        }
+      }
+    },
+    "Goes back to its terminal in 1 second" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuelve a su terminal en 1 segundo"
           }
         }
       }
@@ -9607,6 +10563,16 @@
         }
       }
     },
+    "It can't be placed until it leaves full screen." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede colocar hasta que salga de pantalla completa."
+          }
+        }
+      }
+    },
     "It couldn't tell what to keep. Try a photo of a person, a pet or a thing." : {
       "localizations" : {
         "es" : {
@@ -9763,6 +10729,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Está activado en Monitorización de los dispositivos de entrada, pero macOS no le pasa la tecla. Haz clic para arreglarlo."
+          }
+        }
+      }
+    },
+    "Its app doesn't let it be moved or resized." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su app no permite moverla ni cambiar su tamaño."
           }
         }
       }
@@ -10053,16 +11029,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mantenerlo — %@"
-          }
-        }
-      }
-    },
-    "Keep on the shelf" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dejar en el estante"
           }
         }
       }
@@ -10499,6 +11465,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cristal claro"
+          }
+        }
+      }
+    },
+    "Link to your coding agents" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conexión con tus agentes de código"
           }
         }
       }
@@ -11285,26 +12261,6 @@
         }
       }
     },
-    "More than one person in the room? Plus tells each voice apart: Person 1, Person 2…" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Hay más de una persona en la sala? Plus distingue cada voz: Persona 1, Persona 2…"
-          }
-        }
-      }
-    },
-    "More than one person on the other side? Plus tells each voice apart: Person 1, Person 2…" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Hay más de una persona al otro lado? Plus distingue cada voz: Persona 1, Persona 2…"
-          }
-        }
-      }
-    },
     "Motion" : {
       "localizations" : {
         "es" : {
@@ -11955,6 +12911,16 @@
         }
       }
     },
+    "No screen on that side" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay pantalla en ese lado"
+          }
+        }
+      }
+    },
     "No sound" : {
       "localizations" : {
         "es" : {
@@ -12023,6 +12989,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No hay widgets activados aquí."
+          }
+        }
+      }
+    },
+    "No window to place" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay ventana que colocar"
+          }
+        }
+      }
+    },
+    "No windows to arrange" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay ventanas que organizar"
           }
         }
       }
@@ -12207,6 +13193,16 @@
         }
       }
     },
+    "not working — quit Airlock and open it again" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no funciona — sal de Airlock y ábrelo de nuevo"
+          }
+        }
+      }
+    },
     "Notch" : {
       "localizations" : {
         "es" : {
@@ -12223,74 +13219,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Notas"
-          }
-        }
-      }
-    },
-    "Notes cover the first %lld minutes. The last %lld are kept until %@, for Plus." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notes cover the first %1$lld minutes. The last %2$lld are kept until %3$@, for Plus."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las notas cubren los primeros %lld minutos. Los últimos %lld se guardan hasta %@, para Plus."
-          }
-        }
-      }
-    },
-    "Notes cover the first %lld minutes. The last minute is kept until %@, for Plus." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notes cover the first %1$lld minutes. The last minute is kept until %2$@, for Plus."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las notas cubren los primeros %lld minutos. El último minuto se guarda hasta %@, para Plus."
-          }
-        }
-      }
-    },
-    "Notes cover the first %lld minutes. The rest is kept %lld days, for Plus." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notes cover the first %1$lld minutes. The rest is kept %2$lld days, for Plus."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las notas cubren los primeros %lld minutos. El resto se guarda %lld días, para Plus."
-          }
-        }
-      }
-    },
-    "Notes cover the whole call, written online by a better model." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las notas cubren toda la llamada, escritas online por un modelo mejor."
-          }
-        }
-      }
-    },
-    "Notes cover the whole call, written online by the best model we've tested." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las notas cubren toda la llamada, escritas online por el mejor modelo que hemos probado."
           }
         }
       }
@@ -12415,26 +13343,6 @@
         }
       }
     },
-    "Notes written by the best model we've tested" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notas escritas por el mejor modelo que hemos probado"
-          }
-        }
-      }
-    },
-    "Notes written online by a better model" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notas escritas online por un modelo mejor"
-          }
-        }
-      }
-    },
     "Notes?" : {
       "localizations" : {
         "es" : {
@@ -12471,6 +13379,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "¿No apareció nada?"
+          }
+        }
+      }
+    },
+    "Nothing could be made from that." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo crear nada a partir de eso."
           }
         }
       }
@@ -12711,6 +13629,16 @@
         }
       }
     },
+    "Nothing to put back" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada que devolver a su sitio"
+          }
+        }
+      }
+    },
     "Nothing to report" : {
       "localizations" : {
         "es" : {
@@ -12851,16 +13779,6 @@
         }
       }
     },
-    "Numbers the other side of a call Person 1, Person 2… by sound, on your Mac. On Free, everyone on the other side is “Them”." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Numera a los del otro lado de una llamada como Persona 1, Persona 2… por su voz, en tu Mac. En Free, todos los del otro lado son «Ellos»."
-          }
-        }
-      }
-    },
     "OK" : {
       "localizations" : {
         "es" : {
@@ -12981,42 +13899,6 @@
         }
       }
     },
-    "On Free, the clipboard shows your last %lld copies, the notch answers one coding agent at a time, and call notes cover the first %lld minutes of each call." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "On Free, the clipboard shows your last %1$lld copies, the notch answers one coding agent at a time, and call notes cover the first %2$lld minutes of each call."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En Free, el portapapeles muestra tus últimas %lld copias, el notch responde a un agente de programación a la vez y las notas de llamada cubren los primeros %lld minutos de cada llamada."
-          }
-        }
-      }
-    },
-    "On Free, the notch answers one coding agent at a time. Others ask in their own terminal." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En Free, el notch responde a un agente de programación a la vez. Los demás preguntan en su propio terminal."
-          }
-        }
-      }
-    },
-    "On Free, the other side stays “Them”. Settings › Voice shows what Plus adds." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En Free, el otro lado sigue siendo «Ellos». Ajustes › Voz muestra lo que añade Plus."
-          }
-        }
-      }
-    },
     "On Plus and Pro, call notes go topic by topic, with to-dos by person and words to check." : {
       "localizations" : {
         "es" : {
@@ -13033,16 +13915,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Con Plus y Pro, las notas de llamada distinguen las voces: Persona 1, Persona 2… Ponles nombre después."
-          }
-        }
-      }
-    },
-    "On Plus, %@." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Con Plus, %@."
           }
         }
       }
@@ -13183,26 +14055,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Las notas online no están disponibles en este Mac ahora mismo."
-          }
-        }
-      }
-    },
-    "Online, a better model" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Online, un modelo mejor"
-          }
-        }
-      }
-    },
-    "Online, the best model" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Online, el mejor modelo"
           }
         }
       }
@@ -13443,6 +14295,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Abrir en Llamadas"
+          }
+        }
+      }
+    },
+    "Send it with AirDrop" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviarlo por AirDrop"
+          }
+        }
+      }
+    },
+    "Send them with AirDrop" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviarlos por AirDrop"
           }
         }
       }
@@ -13837,16 +14709,6 @@
         }
       }
     },
-    "Opens your subscription page. You never pay twice." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abre tu página de suscripción. Nunca pagas dos veces."
-          }
-        }
-      }
-    },
     "Opens “%@” on useairlock.app, in your browser." : {
       "localizations" : {
         "es" : {
@@ -13883,16 +14745,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O suéltalo sobre un formato para obtener una copia en él"
-          }
-        }
-      }
-    },
-    "Or drop on one of these" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O suéltalo sobre una de estas opciones"
           }
         }
       }
@@ -14441,6 +15293,16 @@
         }
       }
     },
+    "Pictures are kept up to %@ in all. Past that, the oldest go first. Pinned ones are never removed." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las imágenes se guardan hasta %@ en total. Pasado ese límite, se van primero las más antiguas. Las fijadas nunca se eliminan."
+          }
+        }
+      }
+    },
     "Pin" : {
       "localizations" : {
         "es" : {
@@ -14567,72 +15429,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sonando por %@"
-          }
-        }
-      }
-    },
-    "Plus covers whole calls, writes the notes online, tells voices apart, puts windows in place and answers every agent, from %@." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plus cubre llamadas enteras, escribe las notas online, distingue voces, coloca ventanas y responde a cualquier agente, desde %@."
-          }
-        }
-      }
-    },
-    "Plus is %@ or %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plus is %1$@ or %2$@."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plus cuesta %@ o %@."
-          }
-        }
-      }
-    },
-    "Plus tells each voice apart: Person 1, Person 2…" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plus distingue cada voz: Persona 1, Persona 2…"
-          }
-        }
-      }
-    },
-    "Plus trial" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prueba de Plus"
-          }
-        }
-      }
-    },
-    "Plus would have kept all of it." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plus lo habría guardado todo."
-          }
-        }
-      }
-    },
-    "Plus writes better notes online." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plus escribe mejores notas online."
           }
         }
       }
@@ -14865,6 +15661,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Creando un zip en el estante"
+          }
+        }
+      }
+    },
+    "Putting it on the shelf" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poniéndolo en el estante"
+          }
+        }
+      }
+    },
+    "Putting them on the shelf" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poniéndolos en el estante"
           }
         }
       }
@@ -15171,22 +15987,6 @@
         }
       }
     },
-    "Redo the notes of “%@” (%@, %lld min) with the better model?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Redo the notes of “%1$@” (%2$@, %3$lld min) with the better model?"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Rehacer las notas de «%@» (%@, %lld min) con el modelo mejor?"
-          }
-        }
-      }
-    },
     "Redo with better notes" : {
       "localizations" : {
         "es" : {
@@ -15327,16 +16127,6 @@
         }
       }
     },
-    "Remove backgrounds, make WebP copies" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quita fondos y crea copias WebP"
-          }
-        }
-      }
-    },
     "Remove it" : {
       "localizations" : {
         "es" : {
@@ -15447,16 +16237,6 @@
         }
       }
     },
-    "Removing backgrounds comes with %@" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quitar fondos viene con %@"
-          }
-        }
-      }
-    },
     "Removing it doesn't touch your subscription" : {
       "localizations" : {
         "es" : {
@@ -15483,6 +16263,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Respuestas"
+          }
+        }
+      }
+    },
+    "Replies to this agent are typed in %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las respuestas a este agente se escriben en %@."
+          }
+        }
+      }
+    },
+    "Replies to this agent are typed in its terminal." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las respuestas a este agente se escriben en su terminal."
           }
         }
       }
@@ -15847,6 +16647,32 @@
         }
       }
     },
+    "Saved pictures passed %@, so the %lld oldest were let go to make room. Pinned pictures are never removed." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved pictures passed %1$@, so the %2$lld oldest were let go to make room. Pinned pictures are never removed."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las imágenes guardadas superaron %1$@, así que las %2$lld más antiguas se eliminaron para hacer sitio. Las fijadas nunca se eliminan."
+          }
+        }
+      }
+    },
+    "Saved pictures passed %@, so the oldest one was let go to make room. Pinned pictures are never removed." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las imágenes guardadas superaron %@, así que la más antigua se eliminó para hacer sitio. Las fijadas nunca se eliminan."
+          }
+        }
+      }
+    },
     "Say \"open\" or \"go to\" and the phrase. Yours override the built-in ones, and an app you have installed still wins over both." : {
       "localizations" : {
         "es" : {
@@ -16077,16 +16903,6 @@
         }
       }
     },
-    "See Plus" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ver Plus"
-          }
-        }
-      }
-    },
     "See Pro" : {
       "localizations" : {
         "es" : {
@@ -16113,26 +16929,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ver planes"
-          }
-        }
-      }
-    },
-    "See what Plus writes" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ver lo que escribe Plus"
-          }
-        }
-      }
-    },
-    "See what Plus writes ›" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ver lo que escribe Plus ›"
           }
         }
       }
@@ -17785,16 +18581,6 @@
         }
       }
     },
-    "Ten times what Free keeps" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diez veces lo que guarda Free"
-          }
-        }
-      }
-    },
     "Tested" : {
       "localizations" : {
         "es" : {
@@ -17845,16 +18631,6 @@
         }
       }
     },
-    "That chip isn't in this plan" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esa opción no está en este plan"
-          }
-        }
-      }
-    },
     "That couldn't be moved to the Trash." : {
       "localizations" : {
         "es" : {
@@ -17871,6 +18647,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se ha podido leer. Prueba a arrastrarlo otra vez."
+          }
+        }
+      }
+    },
+    "That couldn't be sent with AirDrop." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eso no se pudo enviar con AirDrop."
           }
         }
       }
@@ -18015,6 +18801,16 @@
         }
       }
     },
+    "That's already on the shelf." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eso ya está en el estante."
+          }
+        }
+      }
+    },
     "That's me" : {
       "localizations" : {
         "es" : {
@@ -18081,6 +18877,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "El notch se abre sin rebote y solo se oculta sobre vídeo a pantalla completa. El dictado no falla en M1."
+          }
+        }
+      }
+    },
+    "The original stays where it is" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El original se queda donde está"
+          }
+        }
+      }
+    },
+    "The originals stay where they are" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los originales se quedan donde están"
           }
         }
       }
@@ -18165,32 +18981,6 @@
         }
       }
     },
-    "The clipboard can keep up to %@. Choose how many in Settings › Clipboard." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El portapapeles puede guardar hasta %@. Elige cuántos en Ajustes › Portapapeles."
-          }
-        }
-      }
-    },
-    "The clipboard shows your last %lld copies. Older ones are kept out of sight for %lld days." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The clipboard shows your last %1$lld copies. Older ones are kept out of sight for %2$lld days."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El portapapeles muestra tus últimas %lld copias. Las anteriores se guardan ocultas durante %lld días."
-          }
-        }
-      }
-    },
     "The copy couldn't go on the Shelf." : {
       "localizations" : {
         "es" : {
@@ -18207,46 +18997,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La pantalla no ha entrado en reposo."
-          }
-        }
-      }
-    },
-    "The drop box makes no WebP copies and removes no backgrounds. Both come with Plus." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El buzón no crea copias WebP ni quita fondos. Las dos cosas vienen con Plus."
-          }
-        }
-      }
-    },
-    "The drop box removes backgrounds and makes WebP copies." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El buzón quita fondos y crea copias WebP."
-          }
-        }
-      }
-    },
-    "The first %lld minutes are saved. Plus takes notes of the whole call and tells each voice apart." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se guardan los primeros %lld minutos. Plus toma notas de toda la llamada y distingue cada voz."
-          }
-        }
-      }
-    },
-    "The first %lld minutes are saved. Plus takes notes of the whole call." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se guardan los primeros %lld minutos. Plus toma notas de toda la llamada."
           }
         }
       }
@@ -18301,38 +19051,12 @@
         }
       }
     },
-    "The last %lld minutes are kept on this Mac until %@. Plus opens them and writes notes of the whole call." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The last %1$lld minutes are kept on this Mac until %2$@. Plus opens them and writes notes of the whole call."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Los últimos %lld minutos se guardan en este Mac hasta el %@. Plus los abre y escribe notas de toda la llamada."
-          }
-        }
-      }
-    },
     "The last check didn't get through. Airlock tries again on its own." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "La última comprobación no se ha completado. Airlock lo volverá a intentar solo."
-          }
-        }
-      }
-    },
-    "The last minute is kept on this Mac until %@. Plus opens them and writes notes of the whole call." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El último minuto se guarda en este Mac hasta el %@. Plus lo abre y escribe notas de toda la llamada."
           }
         }
       }
@@ -18453,16 +19177,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "El notch"
-          }
-        }
-      }
-    },
-    "The notch answers one coding agent at a time. Others ask in their own terminal." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El notch atiende a un agente de código cada vez. Los demás preguntan en su propio terminal."
           }
         }
       }
@@ -18619,12 +19333,32 @@
         }
       }
     },
+    "the picture couldn't be saved" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "la imagen no se pudo guardar"
+          }
+        }
+      }
+    },
     "The picture couldn't go on the Shelf." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se ha podido añadir la imagen al estante."
+          }
+        }
+      }
+    },
+    "The picture you copied couldn't be saved to the history. It's still on the clipboard." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La imagen que copiaste no se pudo guardar en el historial. Sigue en el portapapeles."
           }
         }
       }
@@ -18665,16 +19399,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Todo lo demás"
-          }
-        }
-      }
-    },
-    "The same %lld-minute call, written by each plan. Pick one to read its notes. An example call, not one of yours." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La misma llamada de %lld minutos, escrita por cada plan. Elige uno para leer sus notas. Es una llamada de ejemplo, no tuya."
           }
         }
       }
@@ -18811,6 +19535,26 @@
         }
       }
     },
+    "The voice model is waiting for a network that isn't in Low Data Mode. Download now gets it anyway." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El modelo de voz espera a una red que no esté en modo de datos reducidos. Con «Descargar ahora» se descarga igualmente."
+          }
+        }
+      }
+    },
+    "The voice model is waiting for Wi-Fi, because this network may charge for data. Download now gets it anyway." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El modelo de voz espera a tener Wi-Fi, porque esta red puede cobrar por los datos. Con «Descargar ahora» se descarga igualmente."
+          }
+        }
+      }
+    },
     "The wave can't hear %@: macOS is keeping its sound from Airlock. Allow system audio recording in Privacy & Security." : {
       "localizations" : {
         "es" : {
@@ -18827,26 +19571,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Toda la llamada"
-          }
-        }
-      }
-    },
-    "The whole call, with notes written online by a better model. On Free: words and transcript for the first %lld minutes, on your Mac." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toda la llamada, con notas escritas online por un modelo mejor. Con Free: palabras y transcripción de los primeros %lld minutos, en tu Mac."
-          }
-        }
-      }
-    },
-    "The whole call, with notes written online by a better model. On Free: words, transcript and notes for the first %lld minutes, on your Mac." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toda la llamada, con notas escritas online por un modelo mejor. Con Free: palabras, transcripción y notas de los primeros %lld minutos, en tu Mac."
           }
         }
       }
@@ -18881,6 +19605,16 @@
         }
       }
     },
+    "There are no open windows on this screen." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay ventanas abiertas en esta pantalla."
+          }
+        }
+      }
+    },
     "There was nowhere to type, so your words are on the clipboard." : {
       "localizations" : {
         "es" : {
@@ -18897,6 +19631,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No había texto que copiar."
+          }
+        }
+      }
+    },
+    "There's no display that way, so the window stayed where it is." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay pantalla en esa dirección, así que la ventana se quedó donde está."
           }
         }
       }
@@ -19043,16 +19787,6 @@
         }
       }
     },
-    "This Mac can't run it. On Free, calls get a transcript but no notes. Plus writes notes online on any Mac." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este Mac no puede ejecutarlo. Con Free, las llamadas tienen transcripción pero no notas. Plus escribe notas online en cualquier Mac."
-          }
-        }
-      }
-    },
     "This Mac can't write notes itself" : {
       "localizations" : {
         "es" : {
@@ -19143,16 +19877,6 @@
         }
       }
     },
-    "This Mac keeps the transcript; Plus also writes notes" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este Mac guarda la transcripción; Plus también escribe notas"
-          }
-        }
-      }
-    },
     "This Mac keeps the transcript; switch on Write notes online for notes" : {
       "localizations" : {
         "es" : {
@@ -19199,16 +19923,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Esta llamada aparecerá aquí cuando se guarden sus notas."
-          }
-        }
-      }
-    },
-    "This comes with %@" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esto viene con %@"
           }
         }
       }
@@ -19329,6 +20043,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Se marca solo cuando el interruptor está activado. ¿Airlock no está en la lista? Añádelo con +."
+          }
+        }
+      }
+    },
+    "This window can't be placed" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta ventana no se puede colocar"
+          }
+        }
+      }
+    },
+    "This window is full screen" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta ventana está a pantalla completa"
+          }
+        }
+      }
+    },
+    "Those are already on the shelf." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esos ya están en el estante."
           }
         }
       }
@@ -19793,46 +20537,6 @@
         }
       }
     },
-    "Twice as many online notes each month" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El doble de notas online cada mes"
-          }
-        }
-      }
-    },
-    "Twice as many online notes each month." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El doble de notas online cada mes."
-          }
-        }
-      }
-    },
-    "Twice the online notes" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El doble de notas online"
-          }
-        }
-      }
-    },
-    "Twice what Plus gets each month" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El doble que Plus cada mes"
-          }
-        }
-      }
-    },
     "Two voices that are really one person? Give them the same name and their lines show as one person. Give one of them another name to split them again." : {
       "localizations" : {
         "es" : {
@@ -20073,16 +20777,6 @@
         }
       }
     },
-    "Upgrade to Plus…" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pasar a Plus…"
-          }
-        }
-      }
-    },
     "Usage counts" : {
       "localizations" : {
         "es" : {
@@ -20269,16 +20963,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Esperando una tarea en segundo plano"
-          }
-        }
-      }
-    },
-    "Want even better notes?" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Quieres notas aún mejores?"
           }
         }
       }
@@ -20523,16 +21207,6 @@
         }
       }
     },
-    "What you are on, and what Plus and Pro add. Nothing you made is ever removed." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu plan actual y lo que añaden Plus y Pro. Nunca se elimina nada de lo que hiciste."
-          }
-        }
-      }
-    },
     "What you copy from Airlock itself, like a call's notes, now shows in clipboard history." : {
       "localizations" : {
         "es" : {
@@ -20579,26 +21253,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cuando empieza una llamada, el notch ofrece tomar notas. Al terminar llegan un resumen y las tareas."
-          }
-        }
-      }
-    },
-    "When a meeting ends, its transcript goes through Airlock's server to Google's Gemini to write better notes. Neither Airlock nor Google keeps it, and it isn't used to train AI. Off, or without internet, notes are written on this Mac." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Al terminar una reunión, su transcripción pasa por el servidor de Airlock hasta Gemini, de Google, para escribir mejores notas. Ni Airlock ni Google la guardan, y no se usa para entrenar IA. Desactivado, o sin internet, las notas se escriben en este Mac."
-          }
-        }
-      }
-    },
-    "When a meeting ends, its transcript goes through Airlock's server to OpenAI's GPT, run by Microsoft Azure, to write better notes. Neither Airlock, OpenAI nor Microsoft keeps it, and it isn't used to train AI. Off, or without internet, notes are written on this Mac." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Al terminar una reunión, su transcripción pasa por el servidor de Airlock hasta GPT, de OpenAI, que funciona en Microsoft Azure, para escribir mejores notas. Ni Airlock, ni OpenAI ni Microsoft la guardan, y no se usa para entrenar IA. Desactivado, o sin internet, las notas se escriben en este Mac."
           }
         }
       }
@@ -20703,22 +21357,6 @@
         }
       }
     },
-    "While %@ was on the notch, %@'s question went to its terminal. On Plus, every agent can ask you here." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "While %1$@ was on the notch, %2$@'s question went to its terminal. On Plus, every agent can ask you here."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mientras %@ estaba en el notch, la pregunta de %@ fue a su terminal. Con Plus, todos los agentes pueden preguntarte aquí."
-          }
-        }
-      }
-    },
     "While Claude Code or Codex is busy, not while one waits for you" : {
       "localizations" : {
         "es" : {
@@ -20775,16 +21413,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quién dijo qué en las llamadas"
-          }
-        }
-      }
-    },
-    "Who said what: each voice told apart" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quién dijo qué: cada voz por separado"
           }
         }
       }
@@ -21049,12 +21677,12 @@
         }
       }
     },
-    "Words only, no audio kept. This Mac keeps the transcript; Plus also writes notes." : {
+    "Words only, no audio kept. This Mac keeps the transcript; Pro also writes notes." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Solo palabras, no se guarda audio. Este Mac guarda la transcripción; Plus también escribe notas."
+            "value" : "Solo palabras, no se guarda audio. Este Mac guarda la transcripción; Pro también escribe notas."
           }
         }
       }
@@ -21095,6 +21723,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Palabras que conviene saber"
+          }
+        }
+      }
+    },
+    "Words to know: %lld of your own, shared by dictation and calls" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Palabras que conocer: %lld tuyas, compartidas por el dictado y las llamadas"
           }
         }
       }
@@ -21381,16 +22019,6 @@
         }
       }
     },
-    "Written by the best model we've tested" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Escritas por el mejor modelo que hemos probado"
-          }
-        }
-      }
-    },
     "Written from a %@ version of the call, because Apple Intelligence can't read %@ yet." : {
       "localizations" : {
         "en" : {
@@ -21447,6 +22075,16 @@
         }
       }
     },
+    "Written on your Mac. No notes and no to-dos." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escrito en tu Mac. Sin notas y sin tareas."
+          }
+        }
+      }
+    },
     "Written online by Airlock, with %@." : {
       "localizations" : {
         "es" : {
@@ -21463,16 +22101,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Escritas online por Airlock."
-          }
-        }
-      }
-    },
-    "Written online, or on your Mac without internet" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Escritas online, o en tu Mac sin internet"
           }
         }
       }
@@ -21569,6 +22197,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Puedes cerrar esta ventana: Airlock sigue con ello, y el notch mostrará un ✓ cuando las notas estén listas."
+          }
+        }
+      }
+    },
+    "You copied %lld files, and the history keeps the first %lld of one copy. All %lld are still on the clipboard." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You copied %1$lld files, and the history keeps the first %2$lld of one copy. All %3$lld are still on the clipboard."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiaste %1$lld archivos, y el historial guarda los primeros %2$lld de una copia. Los %3$lld siguen en el portapapeles."
           }
         }
       }
@@ -21933,16 +22577,6 @@
         }
       }
     },
-    "Your clipboard is full" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu portapapeles está lleno"
-          }
-        }
-      }
-    },
     "Your coding agent couldn't be connected. %@" : {
       "localizations" : {
         "es" : {
@@ -22123,18 +22757,18 @@
         }
       }
     },
-    "Your notes cover the first %lld minutes. The rest is kept %lld days, for Plus." : {
+    "Your notes cover the first %lld minutes. The rest is kept %lld days, for Pro." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your notes cover the first %1$lld minutes. The rest is kept %2$lld days, for Plus."
+            "value" : "Your notes cover the first %1$lld minutes. The rest is kept %2$lld days, for Pro."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tus notas cubren los primeros %lld minutos. El resto se guarda %lld días, para Plus."
+            "value" : "Tus notas cubren los primeros %lld minutos. El resto se guarda %lld días, para Pro."
           }
         }
       }
@@ -22229,12 +22863,32 @@
         }
       }
     },
+    "Your shelf is empty" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu estante está vacío"
+          }
+        }
+      }
+    },
     "Your side isn't being written down: Airlock isn't allowed to use the microphone." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tu parte no se está escribiendo: Airlock no tiene permiso para usar el micrófono."
+          }
+        }
+      }
+    },
+    "Your side isn't heard" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se oye tu lado"
           }
         }
       }
@@ -22309,12 +22963,12 @@
         }
       }
     },
-    "Your trial started before Airlock had plans, so it runs to its end with everything Plus has. Afterwards you're on Free: Airlock keeps working, and nothing you made is deleted. No card, and nothing to cancel." : {
+    "Your trial started before Airlock had plans, so it runs to its end with everything Pro has. Afterwards you're on Free: Airlock keeps working, and nothing you made is deleted. No card, and nothing to cancel." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu prueba empezó antes de que Airlock tuviera planes, así que dura hasta el final con todo lo que tiene Plus. Después pasas a Free: Airlock sigue funcionando y no se borra nada de lo que hayas hecho. Sin tarjeta y sin nada que cancelar."
+            "value" : "Tu prueba empezó antes de que Airlock tuviera planes, así que dura hasta el final con todo lo que tiene Pro. Después pasas a Free: Airlock sigue funcionando y no se borra nada de lo que hayas hecho. Sin tarjeta y sin nada que cancelar."
           }
         }
       }
@@ -22325,6 +22979,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tu turno"
+          }
+        }
+      }
+    },
+    "Your words weren't tidied up. That needs Apple Intelligence, which is switched off on this Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus palabras no se han pulido. Para eso hace falta Apple Intelligence, que está desactivada en este Mac."
+          }
+        }
+      }
+    },
+    "Your words weren't tidied up. That needs Apple Intelligence, which this Mac can't run." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus palabras no se han pulido. Para eso hace falta Apple Intelligence, y este Mac no puede usarla."
           }
         }
       }
@@ -22499,26 +23173,6 @@
         }
       }
     },
-    "agent question went to the terminal" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "pregunta del agente que fue al terminal"
-          }
-        }
-      }
-    },
-    "agent questions went to the terminal" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "preguntas del agente que fueron al terminal"
-          }
-        }
-      }
-    },
     "almost 3 months free" : {
       "localizations" : {
         "es" : {
@@ -22639,16 +23293,6 @@
         }
       }
     },
-    "call notes would cover whole calls" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "las notas de llamada cubrirían llamadas enteras"
-          }
-        }
-      }
-    },
     "calls had notes stop at %lld minutes" : {
       "localizations" : {
         "es" : {
@@ -22695,32 +23339,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "limpio"
-          }
-        }
-      }
-    },
-    "clipboard keeps %lld, one coding agent at a time, notes for the first %lld minutes of a call, the drop box without WebP or background removal." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "el portapapeles guarda %lld, un agente de programación a la vez, notas de los primeros %lld minutos de una llamada, el buzón sin WebP ni quitar fondos."
-          }
-        }
-      }
-    },
-    "clipboard keeps %lld, one coding agent at a time, notes for the first %lld minutes of a call." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "clipboard keeps %1$lld, one coding agent at a time, notes for the first %2$lld minutes of a call."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "el portapapeles guarda %lld, un agente de programación a la vez, notas de los primeros %lld minutos de una llamada."
           }
         }
       }
@@ -22861,16 +23479,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "esc para parar"
-          }
-        }
-      }
-    },
-    "every coding agent could ask you here at the same time" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "todos los agentes de programación podrían preguntarte aquí a la vez"
           }
         }
       }
@@ -23715,26 +24323,6 @@
         }
       }
     },
-    "older copies let go from the clipboard" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "copias antiguas que salieron del portapapeles"
-          }
-        }
-      }
-    },
-    "older copy let go from the clipboard" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "copia antigua que salió del portapapeles"
-          }
-        }
-      }
-    },
     "on — %@ is hiding key presses, so a chord cannot cancel a hold" : {
       "localizations" : {
         "es" : {
@@ -24114,16 +24702,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "la tecla de preguntar"
-          }
-        }
-      }
-    },
-    "the clipboard would keep up to %@ copies" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "el portapapeles guardaría hasta %@ copias"
           }
         }
       }
@@ -25108,6 +25686,16 @@
         }
       }
     },
+    "…and the rest of the call, word for word." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "…y el resto de la llamada, palabra por palabra."
+          }
+        }
+      }
+    },
     "→" : {
       "localizations" : {
         "es" : {
@@ -25435,66 +26023,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Colocar ventanas"
-          }
-        }
-      }
-    },
-    "Windows aren't put in place from the notch or the keyboard. Window layouts come with Plus." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las ventanas no se colocan desde el notch ni con el teclado. Colocar ventanas viene con Plus."
-          }
-        }
-      }
-    },
-    "Drag a window to the notch to place it" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arrastra una ventana al notch para colocarla"
-          }
-        }
-      }
-    },
-    "Window layouts: halves, thirds or the whole screen" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Colocar ventanas: mitades, tercios o la pantalla entera"
-          }
-        }
-      }
-    },
-    "%@ · Comes with Plus" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ · Viene con Plus"
-          }
-        }
-      }
-    },
-    "Put windows in place" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Colocar ventanas"
-          }
-        }
-      }
-    },
-    "On Free, the strip shows where a window would go, and it stays put. Plus moves it, and adds the keyboard shortcuts." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En Free, la tira muestra dónde iría la ventana, pero no se mueve. Plus la mueve y añade los atajos de teclado."
           }
         }
       }
@@ -25905,16 +26433,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pide Accesibilidad"
-          }
-        }
-      }
-    },
-    "Plus for full notes" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plus para notas completas"
           }
         }
       }
@@ -26819,6 +27337,16 @@
         }
       }
     },
+    "Airlock can't move windows yet" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Airlock aún no puede mover ventanas"
+          }
+        }
+      }
+    },
     "To hear you, and to notice the key you hold." : {
       "localizations" : {
         "es" : {
@@ -26849,42 +27377,202 @@
         }
       }
     },
-    "Dictation works without Accessibility: your words are copied, and ⌘V pastes them." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El dictado funciona sin Accesibilidad: tus palabras se copian y ⌘V las pega."
-          }
-        }
-      }
-    },
-    "Speak your second language and the live words switch to it within a few words." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Habla en tu segundo idioma y las palabras en directo cambian a él en pocas palabras."
-          }
-        }
-      }
-    },
-    "Call notes remember voices you've named. On Free they now cover the first 60 minutes." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las notas de llamada recuerdan las voces que has nombrado. En Free cubren los primeros 60 minutos."
-          }
-        }
-      }
-    },
     "Open on hover can be turned off, and Bloub purrs and stays green when an agent finishes." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Abrir al pasar el cursor se puede desactivar, y Bloub ronronea y sigue verde al terminar un agente."
+          }
+        }
+      }
+    },
+    "On Free, every part of Airlock works. Call notes cover the first %lld minutes of each call, as a transcript and a title." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En Free, todo Airlock funciona. Las notas de llamada cubren los primeros %lld minutos de cada llamada, como transcripción y título."
+          }
+        }
+      }
+    },
+    "every part of Airlock, with call notes for the first %lld minutes of a call: the transcript and a title." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "todo Airlock, con notas de llamada de los primeros %lld minutos de cada llamada: la transcripción y un título."
+          }
+        }
+      }
+    },
+    "Calls of any length, start to end" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Llamadas de cualquier duración, de principio a fin"
+          }
+        }
+      }
+    },
+    "The whole call, however long" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toda la llamada, dure lo que dure"
+          }
+        }
+      }
+    },
+    "Notes and to-dos" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notas y tareas"
+          }
+        }
+      }
+    },
+    "Written on this Mac" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escritas en este Mac"
+          }
+        }
+      }
+    },
+    "Notes and to-dos, written on this Mac" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notas y tareas, escritas en este Mac"
+          }
+        }
+      }
+    },
+    "Paid once, through AppSumo. Whole calls, with notes and to-dos written on this Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pago único, a través de AppSumo. Llamadas enteras, con notas y tareas escritas en este Mac."
+          }
+        }
+      }
+    },
+    "call notes would cover whole calls, with notes and to-dos written for you" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "las notas de llamada cubrirían llamadas enteras, con notas y tareas escritas para ti"
+          }
+        }
+      }
+    },
+    "Calls are taken whole, however long they run." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las llamadas se recogen enteras, duren lo que duren."
+          }
+        }
+      }
+    },
+    "Keep this call" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar la llamada"
+          }
+        }
+      }
+    },
+    "Notes and to-dos are written on this Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas y las tareas se escriben en este Mac."
+          }
+        }
+      }
+    },
+    "Notes and to-dos are written online by the best model we've tested." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas y las tareas se escriben online con el mejor modelo que hemos probado."
+          }
+        }
+      }
+    },
+    "Past calls can have their notes written again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puedes volver a escribir las notas de llamadas anteriores."
+          }
+        }
+      }
+    },
+    "Short call, not kept" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Llamada corta, no guardada"
+          }
+        }
+      }
+    },
+    "That call had already been removed, so it couldn't be kept." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esa llamada ya se había borrado, así que no se pudo guardar."
+          }
+        }
+      }
+    },
+    "This call was under %lld minutes, so it wasn't kept." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta llamada duró menos de %lld minutos, así que no se guardó."
+          }
+        }
+      }
+    },
+    "Voices aren't told apart on this call: the voice model hasn't downloaded yet. Settings › Voice shows how it's going." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En esta llamada no se distinguen las voces: el modelo de voz aún no se ha descargado. En Ajustes › Voz puedes ver cómo va."
+          }
+        }
+      }
+    },
+    "Window layouts need Accessibility. Click to allow it in Settings." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La disposición de ventanas necesita Accesibilidad. Haz clic para permitirla en Ajustes."
           }
         }
       }

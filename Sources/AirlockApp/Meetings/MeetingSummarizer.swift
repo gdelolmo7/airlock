@@ -202,6 +202,33 @@ enum MeetingSummarizer {
         return .notes(notes)
     }
 
+    /// A title for a call that gets no notes (`MeetingNotesModel.titleOnly`),
+    /// from the first part of its transcript: Apple's model is good enough
+    /// to name a call, not to take its notes. Nil when too little was said,
+    /// the Mac has no model, or no title came back. Never the words in the
+    /// log.
+    static func title(for record: MeetingRecord, log: (String) -> Void) async -> String? {
+        guard CleanupService().availability.isReady else { return nil }
+        let transcript = NumberedTranscript(record)
+        guard transcript.wordCount >= MeetingNotes.minimumWords, let start = transcript.chunks().first else { return nil }
+        let language = CallLanguage.check(record).decision?.name
+        do {
+            let session = LanguageModelSession(instructions: CallNotesPrompts.titleInstructions)
+            let response = try await session.respond(
+                to: CallNotesPrompts.title(for: start, language: language, inPerson: record.isInPerson),
+                options: GenerationOptions(sampling: .greedy, maximumResponseTokens: titleAnswerTokens))
+            let title = MeetingNotes.title(response.content)
+            log("summary: title only, " + (title == nil ? "none came back" : "titled"))
+            return title
+        } catch {
+            log("summary: title only failed (\(kind(of: error)))")
+            return nil
+        }
+    }
+
+    /// Two to six words, with room for a longer language's.
+    private static let titleAnswerTokens = 40
+
     /// What reading the parts has gathered so far.
     private struct Reading {
         var ledger: MeetingLedger

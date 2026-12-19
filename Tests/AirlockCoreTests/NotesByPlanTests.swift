@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import AirlockCore
 
-/// Call notes by plan (Free, Plus, Pro, a trial from before plans) and by
+/// Call notes by plan (Free, Pro, Lifetime, a trial from before plans) and by
 /// what the Mac's own model can do (ready, Apple Intelligence switched off,
 /// a Mac that can't run it): what the page says, and what the notes window
 /// offers beside it (`CallNotesOffers`).
@@ -12,12 +12,12 @@ final class NotesByPlanTests: XCTestCase {
     private let online = CallNotesOffers.Online(exists: true, settingOn: true, blocked: false)
     private let firstOfNovember = ISO8601DateFormatter().date(from: "2026-11-01T00:00:00Z")!
 
-    private static let plus = PlanSnapshot(plan: .plus, isPaid: true)
     private static let pro = PlanSnapshot(plan: .pro, isPaid: true)
-    /// Everything Plus has but online notes, which need money flowing.
-    private static let trial = PlanSnapshot(plan: .plus, isPaid: false)
+    /// Everything Pro has but online notes, which need money flowing.
+    private static let trial = PlanSnapshot(plan: .pro, isPaid: false)
+    private static let lifetime = PlanSnapshot(plan: .lifetime, isPaid: true)
     private static let plans: [(name: String, plan: PlanSnapshot)] = [
-        ("Free", .free), ("Plus", plus), ("Pro", pro), ("a trial from before plans", trial),
+        ("Free", .free), ("Pro", pro), ("a trial from before plans", trial),
     ]
 
     private var ended: Date { NotesComparisonSample.record.endedAt! }
@@ -64,16 +64,16 @@ final class NotesByPlanTests: XCTestCase {
     // MARK: - Apple Intelligence on
 
     /// Notes the Mac wrote: Free (and an old trial) are offered a look at
-    /// what Plus writes and a redo that opens the plans, tagged Plus; a paid
+    /// what Pro writes and a redo that opens the plans, tagged Pro; a paid
     /// plan gets a redo that writes them online, untagged.
-    func testTheMacsNotesOfferPlusOnFreeAndARedoOnPaidPlans() {
+    func testTheMacsNotesOfferProOnFreeAndARedoOnPaidPlans() {
         for (name, plan) in Self.plans {
             let offered = offers(call(macWriter(plan)), on: plan)
             if plan.limits.writesNotesOnline {
                 XCTAssertEqual(offered, CallNotesOffers(redo: .rewritesOnline), name)
                 XCTAssertFalse(offered.redoTagged, name)
             } else {
-                XCTAssertEqual(offered, CallNotesOffers(seePlus: true, redo: .opensPlans), name)
+                XCTAssertEqual(offered, CallNotesOffers(seePro: true, redo: .opensPlans), name)
                 XCTAssertTrue(offered.redoTagged, name)
             }
             XCTAssertTrue(call(macWriter(plan)).page.contains("_\(MeetingFiles.basicModelFooter). "), name)
@@ -83,7 +83,7 @@ final class NotesByPlanTests: XCTestCase {
     /// Nothing is offered beside notes written online, on any plan now.
     func testNotesWrittenOnlineOfferNothing() {
         for (name, plan) in Self.plans {
-            let written = call(.online(model: "google/gemini-3.8-flash", at: ended, plan: Self.plus))
+            let written = call(.online(model: "google/gemini-3.8-flash", at: ended, plan: Self.pro))
             XCTAssertEqual(offers(written, on: plan), CallNotesOffers(), name)
             XCTAssertFalse(written.page.contains(MeetingFiles.basicModelFooter), name)
         }
@@ -103,7 +103,7 @@ final class NotesByPlanTests: XCTestCase {
     func testARedoThatCantBeAskedIsNotOffered() {
         let off = CallNotesOffers.Online(exists: true, settingOn: false, blocked: false)
         let blocked = CallNotesOffers.Online(exists: true, settingOn: true, blocked: true)
-        for plan in [Self.plus, Self.pro] {
+        for plan in [Self.pro] {
             XCTAssertNil(offers(call(macWriter(plan)), on: plan, online: off).redo)
             XCTAssertNil(offers(call(macWriter(plan)), on: plan, online: blocked).redo)
         }
@@ -113,10 +113,10 @@ final class NotesByPlanTests: XCTestCase {
     /// A call that hasn't ended, or where too little was said, has nothing
     /// to write again.
     func testOnlyAnEndedCallWithEnoughSaidCanBeRedone() {
-        var running = call(macWriter(Self.plus))
+        var running = call(macWriter(Self.pro))
         running.record.endedAt = nil
-        XCTAssertNil(offers(running, on: Self.plus).redo)
-        XCTAssertTrue(offers(running, on: .free).seePlus, "the look at Plus is still offered")
+        XCTAssertNil(offers(running, on: Self.pro).redo)
+        XCTAssertTrue(offers(running, on: .free).seePro, "the look at Pro is still offered")
 
         var short = MeetingRecord(bundleID: "us.zoom.xos", appName: "Zoom", startedAt: ended.addingTimeInterval(-60),
                                   endedAt: ended, segments: [MeetingSegment(speaker: .them, start: 1, end: 3,
@@ -128,42 +128,97 @@ final class NotesByPlanTests: XCTestCase {
 
     /// Notes from before plans (no writer kept) read as the Mac's.
     func testAPageFromBeforePlansGetsTheSameOffers() {
-        XCTAssertEqual(offers(call(nil), on: .free), CallNotesOffers(seePlus: true, redo: .opensPlans))
+        XCTAssertEqual(offers(call(nil), on: .free), CallNotesOffers(seePro: true, redo: .opensPlans))
         XCTAssertEqual(offers(call(nil), on: Self.pro), CallNotesOffers(redo: .rewritesOnline))
+    }
+
+    // MARK: - Free: a title, no notes
+
+    /// Free, on any Mac: no notes and no to-dos, because Apple's model
+    /// writes them too poorly to give. The page says they're on Pro and
+    /// the window offers the look at Pro, never Apple Intelligence.
+    func testFreeGetsNoNotesOnAnyMac() {
+        for (name, plan) in Self.plans where !plan.limits.writesNotesOnline {
+            for model: ModelAvailability in [.needsAppleIntelligence, .deviceNotEligible, .modelNotReady] {
+                let empty = call(macWriter(plan), model: model)
+                XCTAssertEqual(firstParagraph(empty), MeetingFiles.notesOnPro
+                               + " Airlock kept the transcript and gave the call a title. Pro writes notes and "
+                               + "to-dos online, on any Mac. " + MeetingFiles.transcriptLine, "\(name), \(model)")
+                XCTAssertFalse(MeetingFiles.hasNotes(empty.page), name)
+                XCTAssertFalse(empty.page.contains(MeetingFiles.turnOnAppleIntelligence), name)
+                XCTAssertEqual(offers(empty, on: plan), CallNotesOffers(seePro: true, empty: .notesOnPro), name)
+                XCTAssertEqual(CallNotesNotice.of(firstParagraph(empty) ?? ""), .noModel, "drawn as the card")
+            }
+        }
+    }
+
+    /// A page a test build wrote before Plus went says notes are on Plus:
+    /// it still gets the card and the look at Pro, and reads as Pro.
+    func testAnEarlierPlusPageReadsAsPro() {
+        let record = NotesComparisonSample.record
+        let page = "# Notes: call in Zoom\n\n" + MeetingFiles.header(of: record, timeZone: utc) + "\n\n"
+            + MeetingFiles.earlierNotesOnPlus + " " + MeetingFiles.earlierNotesOnPlusDetail + " "
+            + MeetingFiles.transcriptLine + "\n"
+        var call = record
+        call.notesWriter = macWriter(.free)
+        XCTAssertEqual(CallNotesOffers.of(call, page: page, plan: .free, online: online),
+                       CallNotesOffers(seePro: true, empty: .notesOnPro))
+        XCTAssertEqual(CallNotesNotice.of(MeetingFiles.earlierNotesOnPlus), .noModel)
+        XCTAssertEqual(MeetingNotesShown.line(MeetingFiles.earlierNotesOnPlus), "Notes and to-dos are on Pro.")
+        XCTAssertEqual(MeetingNotesShown.line(MeetingFiles.earlierNotesOnPlusDetail),
+                       MeetingFiles.notesOnProDetail)
+    }
+
+    /// The page of a call nothing else names is named by the title
+    /// written for it, as a name.
+    func testATitleOnlyPageIsNamedByItsTitle() {
+        var record = NotesComparisonSample.record
+        record.event = nil
+        record.topic = "Kitchen tiles and delivery dates"
+        let page = MeetingFiles.notesPage(for: record, notes: nil, writer: macWriter(.free), timeZone: utc)
+        XCTAssertTrue(page.hasPrefix("# Notes: Kitchen tiles and delivery dates\n"))
+    }
+
+    /// Once on Pro, a Free call without notes can have its first ones.
+    func testAFreeCallWithoutNotesCanBeWrittenOnceOnPro() {
+        let empty = call(macWriter(.free), model: .needsAppleIntelligence)
+        XCTAssertEqual(offers(empty, on: Self.pro), CallNotesOffers(redo: .rewritesOnline, empty: .notesOnPro))
     }
 
     // MARK: - Apple Intelligence switched off
 
-    /// Free, with Apple Intelligence off: no notes, and the page says to
-    /// turn it on (the window adds the button to System Settings). No look
-    /// at Plus and no redo: there are no notes to compare or redo.
+    /// Lifetime, whose Mac writes the notes, with Apple Intelligence off:
+    /// no notes, and the page says to turn it on (the window adds the
+    /// button to System Settings). No look at Pro and no redo: Lifetime is
+    /// never sold one.
     func testAppleIntelligenceSwitchedOffSaysToTurnItOn() {
-        for (name, plan) in Self.plans where !plan.limits.writesNotesOnline {
-            let empty = call(macWriter(plan), model: .needsAppleIntelligence)
-            XCTAssertEqual(firstParagraph(empty), MeetingFiles.turnOnAppleIntelligence
-                           + " Airlock writes call notes with Apple Intelligence, which is switched off. "
-                           + MeetingFiles.transcriptLine, name)
-            XCTAssertFalse(MeetingFiles.hasNotes(empty.page), name)
-            XCTAssertTrue(empty.page.contains(MeetingFiles.transcriptLine), name)
-            XCTAssertEqual(offers(empty, on: plan), CallNotesOffers(empty: .turnOnAppleIntelligence), name)
-        }
+        let empty = call(macWriter(Self.lifetime), model: .needsAppleIntelligence)
+        XCTAssertEqual(firstParagraph(empty), MeetingFiles.turnOnAppleIntelligence
+                       + " Airlock writes call notes with Apple Intelligence, which is switched off. "
+                       + MeetingFiles.transcriptLine)
+        XCTAssertFalse(MeetingFiles.hasNotes(empty.page))
+        XCTAssertTrue(empty.page.contains(MeetingFiles.transcriptLine))
+        XCTAssertEqual(offers(empty, on: Self.lifetime), CallNotesOffers(empty: .turnOnAppleIntelligence))
     }
 
     /// A paid plan with Apple Intelligence off gets its notes online: the
-    /// page is the online one. With notes online switched off it says to
-    /// turn Apple Intelligence on, and once notes online are back on, the
-    /// redo writes the first notes that call has.
+    /// page is the online one. With notes online switched off it has none
+    /// and says how to switch them on, and once they are back on, the redo
+    /// writes the first notes that call has.
     func testAPaidPlanWithAppleIntelligenceOffWritesOnline() {
-        for plan in [Self.plus, Self.pro] {
+        for plan in [Self.pro] {
             let written = call(.online(model: "openai/gpt-6.1-sol", at: ended, plan: plan),
                                model: .needsAppleIntelligence)
             XCTAssertTrue(MeetingFiles.hasNotes(written.page))
             XCTAssertFalse(written.page.contains(MeetingFiles.turnOnAppleIntelligence))
 
-            let settingOff = call(macWriter(plan, why: .setting), model: .needsAppleIntelligence)
-            XCTAssertTrue(firstParagraph(settingOff)?.hasPrefix(MeetingFiles.turnOnAppleIntelligence) == true)
-            XCTAssertEqual(offers(settingOff, on: plan),
-                           CallNotesOffers(redo: .rewritesOnline, empty: .turnOnAppleIntelligence))
+            for model: ModelAvailability in [.needsAppleIntelligence, .deviceNotEligible] {
+                let settingOff = call(macWriter(plan, why: .setting), model: model)
+                XCTAssertEqual(firstParagraph(settingOff), MeetingFiles.notesOnlineOff
+                               + " Switch on Write notes online in Settings › Voice to get notes and to-dos. "
+                               + MeetingFiles.transcriptLine)
+                XCTAssertEqual(offers(settingOff, on: plan), CallNotesOffers(redo: .rewritesOnline))
+            }
         }
     }
 
@@ -173,30 +228,34 @@ final class NotesByPlanTests: XCTestCase {
         let waiting = call(.noNotes(.failed, at: ended), model: .needsAppleIntelligence)
         XCTAssertEqual(firstParagraph(waiting), MeetingFiles.noNotesFailedLine)
         XCTAssertFalse(waiting.page.contains(MeetingFiles.turnOnAppleIntelligence))
-        XCTAssertEqual(offers(waiting, on: Self.plus), CallNotesOffers(), "the wait asks again by itself")
+        XCTAssertEqual(offers(waiting, on: Self.pro), CallNotesOffers(), "the wait asks again by itself")
     }
 
     // MARK: - A Mac that can't run Apple Intelligence
 
-    /// Free on a Mac that can't run Apple's model: the page says Plus writes
-    /// notes online on any Mac, and the window offers the look at Plus.
-    func testAMacThatCantRunAppleIntelligenceOffersPlus() {
-        for (name, plan) in Self.plans where !plan.limits.writesNotesOnline {
-            let empty = call(macWriter(plan), model: .deviceNotEligible)
-            XCTAssertEqual(firstParagraph(empty), MeetingFiles.macCantWriteNotes
-                           + " Your transcripts are always kept, on every plan. " + MeetingFiles.transcriptLine,
-                           name)
-            XCTAssertEqual(offers(empty, on: plan), CallNotesOffers(seePlus: true, empty: .cantWriteNotes), name)
-        }
+    /// A Free page written before Free's had a title alone, on a Mac that
+    /// can't run Apple's model: the window still draws its card and offers
+    /// the look at Pro.
+    func testAnEarlierCantWritePageStillOffersPro() {
+        let record = NotesComparisonSample.record
+        let page = "# Notes: call in Zoom\n\n" + MeetingFiles.header(of: record, timeZone: utc) + "\n\n"
+            + MeetingFiles.macCantWriteNotes + "\nYour transcripts are always kept, on every plan. "
+            + MeetingFiles.transcriptLine + "\n"
+        var call = record
+        call.notesWriter = macWriter(.free)
+        XCTAssertEqual(CallNotesOffers.of(call, page: page, plan: .free, online: online),
+                       CallNotesOffers(seePro: true, empty: .cantWriteNotes))
     }
 
     /// On a paid plan, or in a copy without online notes, the page doesn't
-    /// sell Plus: the plan already writes online, or nothing could.
-    func testTheCantWriteLineIsOnlyForAPlanThatCouldGetPlus() {
-        for plan in [Self.plus, Self.pro] {
+    /// sell Pro: the plan already writes online, or nothing could.
+    func testTheCantWriteLineIsOnlyForAPlanThatCouldGetPro() {
+        for plan in [Self.pro] {
             let page = call(macWriter(plan, why: .setting), model: .deviceNotEligible).page
             XCTAssertFalse(page.contains(MeetingFiles.macCantWriteNotes))
         }
+        XCTAssertFalse(call(macWriter(Self.lifetime), model: .deviceNotEligible).page
+            .contains(MeetingFiles.macCantWriteNotes), "Lifetime is never sold Pro")
         let noOnline = call(nil, model: .deviceNotEligible).page
         XCTAssertFalse(noOnline.contains(MeetingFiles.macCantWriteNotes))
         XCTAssertTrue(noOnline.contains("No summary this time"))
@@ -230,42 +289,34 @@ final class NotesByPlanTests: XCTestCase {
 
     // MARK: - This month's online notes used up
 
-    func testUsedUpNotesSayWhenTheyComeBackAndThatProHasMore() {
-        XCTAssertEqual(MeetingFiles.allowanceUsedMacLine(backOn: firstOfNovember, plan: Self.plus, locale: gb,
-                                                         timeZone: utc),
-                       "This month's online notes are used up, so these were written on your Mac. "
-                       + "Online notes are back on 1 November. Pro has twice as many.")
-        XCTAssertEqual(MeetingFiles.allowanceUsedMacLine(backOn: firstOfNovember, plan: Self.pro, locale: gb,
-                                                         timeZone: utc),
+    func testUsedUpNotesSayWhenTheyComeBack() {
+        XCTAssertEqual(MeetingFiles.allowanceUsedMacLine(backOn: firstOfNovember, locale: gb, timeZone: utc),
                        "This month's online notes are used up, so these were written on your Mac. "
                        + "Online notes are back on 1 November.")
-        XCTAssertEqual(MeetingFiles.allowanceUsedMacLine(backOn: nil, plan: Self.pro),
+        XCTAssertEqual(MeetingFiles.allowanceUsedMacLine(backOn: nil),
                        "This month's online notes are used up, so these were written on your Mac.")
-        XCTAssertEqual(MeetingFiles.noNotesAllowanceLine(until: firstOfNovember, plan: Self.plus, locale: gb,
-                                                         timeZone: utc),
+        XCTAssertEqual(MeetingFiles.noNotesAllowanceLine(until: firstOfNovember, locale: gb, timeZone: utc),
                        "No notes yet. This month's online notes are used up, so these will be written on "
-                       + "1 November. Pro has twice as many.")
+                       + "1 November.")
         XCTAssertEqual(MeetingFiles.noNotesAllowanceLine(until: nil),
                        "No notes yet. This month's online notes are used up, so these will be written once "
                        + "they're back.")
     }
 
-    /// Plus, used up: the Mac's notes say so under the date, and the window
-    /// offers Pro beside them, not a redo the server would refuse. Pro
-    /// isn't offered itself.
-    func testUsedUpOnPlusOffersPro() {
+    /// Pro, used up: the Mac's notes from before say so under the date, and
+    /// the window offers nothing beside them: no bigger plan to sell, and no
+    /// redo the server would refuse.
+    func testUsedUpOnProOffersNothing() {
         let blocked = CallNotesOffers.Online(exists: true, settingOn: true, blocked: true)
-        for plan in [Self.plus, Self.pro] {
-            let used = MeetingNotesWriter.mac(at: ended, why: .allowanceUsed, plan: plan, backOn: firstOfNovember)
-            let page = call(used)
-            XCTAssertEqual(firstParagraph(page).flatMap(CallNotesNotice.of),
-                           .allowanceUsed(MeetingFiles.allowanceUsedMacLine(backOn: firstOfNovember, plan: plan,
-                                                                            locale: gb, timeZone: utc)))
-            XCTAssertEqual(offers(page, on: plan, online: blocked), CallNotesOffers(seePro: plan == Self.plus))
-        }
+        let used = MeetingNotesWriter.mac(at: ended, why: .allowanceUsed, plan: Self.pro, backOn: firstOfNovember)
+        let page = call(used)
+        XCTAssertEqual(firstParagraph(page).flatMap(CallNotesNotice.of),
+                       .allowanceUsed(MeetingFiles.allowanceUsedMacLine(backOn: firstOfNovember,
+                                                                        locale: gb, timeZone: utc)))
+        XCTAssertEqual(offers(page, on: Self.pro, online: blocked), CallNotesOffers())
         let waiting = MeetingNotesWriter.noNotes(.allowanceUsed, at: ended, notBefore: firstOfNovember)
-        XCTAssertEqual(offers(call(waiting, model: .deviceNotEligible), on: Self.plus, online: blocked),
-                       CallNotesOffers(seePro: true), "a page waiting for them gets the same")
+        XCTAssertEqual(offers(call(waiting, model: .deviceNotEligible), on: Self.pro, online: blocked),
+                       CallNotesOffers(), "a page waiting for them gets the same")
     }
 
     // MARK: - The online service down
@@ -285,7 +336,7 @@ final class NotesByPlanTests: XCTestCase {
     func testEachLineUnderTheDateIsReadAsItsNotice() {
         XCTAssertEqual(CallNotesNotice.of("_These notes cover the first 30 minutes._"),
                        .cover("These notes cover the first 30 minutes."))
-        let used = MeetingFiles.allowanceUsedMacLine(backOn: nil, plan: Self.plus)
+        let used = MeetingFiles.allowanceUsedMacLine(backOn: nil)
         XCTAssertEqual(CallNotesNotice.of(used), .allowanceUsed(used))
         XCTAssertEqual(CallNotesNotice.of(MeetingFiles.offlineLine), .improvedOnline(MeetingFiles.offlineLine))
         XCTAssertEqual(CallNotesNotice.of(MeetingFiles.turnOnAppleIntelligence), .noModel)
@@ -309,7 +360,7 @@ final class NotesByPlanTests: XCTestCase {
     /// The notices come out of the cards, and the card above the first
     /// heading goes when they were all it held.
     func testTheNoticesAreTakenOutOfTheCards() {
-        let stopped = call(.mac(at: ended, why: .allowanceUsed, plan: Self.plus, backOn: firstOfNovember),
+        let stopped = call(.mac(at: ended, why: .allowanceUsed, plan: Self.pro, backOn: firstOfNovember),
                            stopped: true)
         let page = stopped.page
         let header = MeetingFiles.header(of: stopped.record, timeZone: utc)
@@ -317,8 +368,7 @@ final class NotesByPlanTests: XCTestCase {
         XCTAssertNil(sections.first?.heading)
         let split = CallNotesNotice.split(sections)
         XCTAssertEqual(split.notices, [
-            .allowanceUsed(MeetingFiles.allowanceUsedMacLine(backOn: firstOfNovember, plan: Self.plus,
-                                                             locale: gb, timeZone: utc)),
+            .allowanceUsed(MeetingFiles.allowanceUsedMacLine(backOn: firstOfNovember, locale: gb, timeZone: utc)),
             .cover("These notes cover the first 60 minutes of a 72-minute call."),
         ])
         XCTAssertEqual(split.sections.first?.heading, MeetingFiles.summaryHeading)
@@ -352,7 +402,7 @@ final class NotesByPlanTests: XCTestCase {
         encoder.dateEncodingStrategy = .iso8601
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let writer = MeetingNotesWriter.mac(at: firstOfNovember, why: .allowanceUsed, plan: Self.plus,
+        let writer = MeetingNotesWriter.mac(at: firstOfNovember, why: .allowanceUsed, plan: Self.pro,
                                             backOn: firstOfNovember)
         XCTAssertEqual(try decoder.decode(MeetingNotesWriter.self, from: encoder.encode(writer)), writer)
         let old = try decoder.decode(MeetingNotesWriter.self,
@@ -398,7 +448,7 @@ final class NotesByPlanTests: XCTestCase {
 
     /// Free's page is what the Mac's model wrote of the whole call, said at
     /// the foot, from a call whose other side is one "Them": telling voices
-    /// apart is Plus's, and Free's example never shows it.
+    /// apart is not in Free's example (Lifetime shows that page).
     func testFreesExamplePageIsTheMacsOfTheWholeCall() throws {
         let page = NotesComparisonSample.page(.free)
         XCTAssertFalse(page.contains("These notes cover"), "the call is shorter than Free's limit")
@@ -408,16 +458,16 @@ final class NotesByPlanTests: XCTestCase {
                       "Free hears the other side as one voice")
         XCTAssertTrue(NotesComparisonSample.freeRecord.names.isEmpty)
         XCTAssertTrue(NotesComparisonSample.record.segments.contains { $0.person != nil },
-                      "Plus and Pro tell Marta and Joan apart")
+                      "Pro's example tells Marta and Joan apart")
         try assertEverythingSaidBefore(PlanLimits.freeNotesListen, in: page)
         let sections = NotesComparisonSample.sections(.free)
         XCTAssertEqual(sections.first?.heading, MeetingFiles.summaryHeading)
         XCTAssertFalse(sections.contains { $0.heading == nil }, "the lines under the date are not cards")
     }
 
-    /// Plus's and Pro's pages were written online, of the whole call.
+    /// Pro's page was written online, of the whole call.
     func testThePaidPlansExamplePagesWereWrittenOnline() throws {
-        for plan in [AirlockPlan.plus, .pro] {
+        for plan in [AirlockPlan.pro] {
             let written = NotesComparisonSample.written(plan).trimmingCharacters(in: .whitespacesAndNewlines)
             try XCTSkipIf(written.isEmpty, "\(plan.label)'s example notes are not written yet: run "
                           + "NotesComparisonSampleMaker with an OpenRouter key that has credit.")
@@ -447,34 +497,9 @@ final class NotesByPlanTests: XCTestCase {
             event: MeetingEvent(title: "Stand-up", start: started, attendees: attendees))
     }
 
-    /// "Who's who" on Free says Plus would have told the other side apart,
-    /// where it is one voice and could be several people.
-    func testWhosWhoOnFreeOffersPlusForTellingVoicesApart() {
-        let call = heardAsOne()
-        let page = NotesComparisonSample.page(.free)
-        XCTAssertTrue(CallNotesOffers.of(call, page: page, plan: .free, online: online).voicesOnPlus)
-        XCTAssertTrue(CallNotesOffers.of(call, page: nil, plan: .free, online: .none).voicesOnPlus,
-                      "about the voices, not the notes: no page needed")
-        XCTAssertTrue(CallNotesOffers.voicesOnPlus(heardAsOne(bundleID: OngoingCall.inPersonBundleID), plan: .free),
-                      "a room heard as one voice too")
-        for (name, plan) in Self.plans where name != "Free" {
-            XCTAssertFalse(CallNotesOffers.voicesOnPlus(call, plan: plan), name)
-        }
-    }
-
-    func testNoPlusLineWhereItWouldNotHelp() {
-        XCTAssertFalse(CallNotesOffers.voicesOnPlus(heardAsOne(attendees: ["Mariana"]), plan: .free),
-                       "the calendar says it was one person")
-        XCTAssertFalse(CallNotesOffers.voicesOnPlus(heardAsOne(person: 1), plan: .free),
-                       "a call from a paid plan already told them apart")
-        XCTAssertFalse(CallNotesOffers.voicesOnPlus(heardAsOne(ended: false), plan: .free), "still going")
-        XCTAssertFalse(CallNotesOffers.voicesOnPlus(heardAsOne(theySpoke: false), plan: .free),
-                       "nobody on the other side spoke")
-    }
-
     // MARK: - The example pages
 
-    /// Plus's and Pro's pages are written by topic, as online notes are:
+    /// Pro's page is written by topic, as online notes are:
     /// one card of numbered topics, each with its time and its lines, and
     /// no "Decisions" or "Key points" of their own. Free's is the Mac's,
     /// with no topics.
@@ -486,7 +511,7 @@ final class NotesByPlanTests: XCTestCase {
             }
         }
         XCTAssertEqual(topics(.free).count, 0)
-        for plan in [AirlockPlan.plus, .pro] {
+        for plan in [AirlockPlan.pro] {
             try XCTSkipIf(NotesComparisonSample.written(plan).isEmpty, "\(plan.label)'s example is not written yet")
             let cards = topics(plan)
             XCTAssertEqual(cards.count, 1, plan.label)

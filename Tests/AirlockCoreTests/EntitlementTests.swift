@@ -40,12 +40,12 @@ final class EntitlementTests: XCTestCase {
 
     // MARK: - A trial from before plans
 
-    /// Honoured to its end, with everything Plus has. A trial has no token to
+    /// Honoured to its end, with everything Pro has. A trial has no token to
     /// ask the licence server with, so its notes are written on the Mac.
-    func testAnOldTrialCountsDownOnPlus() {
+    func testAnOldTrialCountsDownOnPro() {
         let entitlement = resolve(nil, trialStarted: day(-10))
         XCTAssertEqual(entitlement, .trialing(daysRemaining: 4))
-        XCTAssertEqual(entitlement.plan, .plus)
+        XCTAssertEqual(entitlement.plan, .pro)
         XCTAssertFalse(entitlement.isPaid)
         XCTAssertFalse(entitlement.limits.writesNotesOnline)
     }
@@ -68,10 +68,10 @@ final class EntitlementTests: XCTestCase {
         XCTAssertEqual(entitlement.snapshot, PlanSnapshot(plan: .pro, isPaid: true))
     }
 
-    func testAKeyFromBeforePlansIsPlus() {
+    func testAKeyFromBeforePlansIsPro() {
         let old = License(id: "lic_1", email: "a@b.com", product: "airlock", period: .monthly,
                           issued: now, renewsAt: day(20), checkBy: day(34))
-        XCTAssertEqual(resolve(.valid(old)).plan, .plus)
+        XCTAssertEqual(resolve(.valid(old)).plan, .pro, "bought as Plus, which is Pro now")
     }
 
     /// A licence outlives the trial: activating on day 30 works, and the trial

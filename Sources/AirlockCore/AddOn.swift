@@ -97,12 +97,12 @@ public enum AddOn: String, CaseIterable, Sendable, Identifiable {
 
     /// The small print beside the switch, when part of the add-on belongs to a
     /// paid plan. Meeting notes is the only one: the transcript works on Free,
-    /// the full notes are Plus and Pro. Saying so next to the switch keeps
+    /// the full notes are Pro. Saying so next to the switch keeps
     /// someone on Free from switching it on, finding no notes and deciding it
     /// is broken.
     public var planBadge: String? {
         switch self {
-        case .meetingNotes: return String(localized: "Plus for full notes")
+        case .meetingNotes: return String(localized: "Pro for full notes")
         default: return nil
         }
     }

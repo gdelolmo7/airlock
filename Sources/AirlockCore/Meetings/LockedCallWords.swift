@@ -33,12 +33,12 @@ public enum LockedCallWords {
     }
 
     /// The ready card's line: "Notes cover the first 60 minutes. The last
-    /// 12 are kept until Tuesday 27 October, for Plus."
+    /// 12 are kept until Tuesday 27 October, for Pro."
     public static func ready(minutes: Int, until: Date, timeZone: TimeZone = .current) -> String {
         let untilDay = day(until, timeZone: timeZone)
         return minutes == 1
-            ? String(localized: "Notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes. The last minute is kept until \(untilDay), for Plus.")
-            : String(localized: "Notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes. The last \(minutes) are kept until \(untilDay), for Plus.")
+            ? String(localized: "Notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes. The last minute is kept until \(untilDay), for Pro.")
+            : String(localized: "Notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes. The last \(minutes) are kept until \(untilDay), for Pro.")
     }
 
     /// Said after the window's "These notes cover the first 60 minutes…"
@@ -46,8 +46,8 @@ public enum LockedCallWords {
     public static func kept(minutes: Int, until: Date, timeZone: TimeZone = .current) -> String {
         let untilDay = day(until, timeZone: timeZone)
         return minutes == 1
-            ? String(localized: "The last minute is kept on this Mac until \(untilDay). Plus opens them and writes notes of the whole call.")
-            : String(localized: "The last \(minutes) minutes are kept on this Mac until \(untilDay). Plus opens them and writes notes of the whole call.")
+            ? String(localized: "The last minute is kept on this Mac until \(untilDay). Pro opens them and writes notes of the whole call.")
+            : String(localized: "The last \(minutes) minutes are kept on this Mac until \(untilDay). Pro opens them and writes notes of the whole call.")
     }
 
     /// The same once its week is over.
@@ -64,9 +64,53 @@ public enum LockedCallWords {
     }
 
     /// Under `waitingTitle`: "9:30 to 9:42, kept on this Mac until Tuesday
-    /// 27 October. Plus opens them and writes notes of the whole call."
+    /// 27 October. Pro opens them and writes notes of the whole call."
     public static func waitingDetail(from: Date, to: Date, until: Date, timeZone: TimeZone = .current) -> String {
-        String(localized: "\(clock(from, timeZone: timeZone)) to \(clock(to, timeZone: timeZone)), kept on this Mac until \(day(until, timeZone: timeZone)). Plus opens them and writes notes of the whole call.")
+        String(localized: "\(clock(from, timeZone: timeZone)) to \(clock(to, timeZone: timeZone)), kept on this Mac until \(day(until, timeZone: timeZone)). Pro opens them and writes notes of the whole call.")
+    }
+
+    /// On the call's page, on a plan that opens locked parts, when it has
+    /// not opened (`CallUnlock.Problem`): what happened, in place of "Pro
+    /// opens them", which would be telling a subscriber to subscribe.
+    public static func problem(_ problem: CallUnlock.Problem, minutes: Int, until: Date,
+                               timeZone: TimeZone = .current) -> String {
+        switch problem {
+        case .unreachable:
+            return String(localized: "The rest of this call (\(minutes) min) is kept on this Mac. Airlock couldn't reach its server to open it, and keeps trying.")
+        case .licence:
+            return String(localized: "The rest of this call (\(minutes) min) is kept on this Mac. Your licence couldn't be checked, so it isn't open yet.")
+        case .notPaid:
+            return String(localized: "The rest of this call (\(minutes) min) is kept on this Mac. It opens once your subscription's payment has gone through.")
+        case .otherMac:
+            return String(localized: "The rest of this call (\(minutes) min) is kept on this Mac. Your licence is set up on another Mac, so it can't be opened here yet.")
+        case .cantOpen:
+            return String(localized: "The rest of this call (\(minutes) min) can't be opened on this Mac. It is removed on \(day(until, timeZone: timeZone)).")
+        }
+    }
+
+    /// The one button beside `problem`, or nil when there is nothing to do.
+    public enum ProblemButton: Equatable, Sendable {
+        /// Ask the server again now.
+        case tryAgain
+        /// Settings › Plans, where the licence and the payment are.
+        case plans
+    }
+
+    public static func button(for problem: CallUnlock.Problem) -> ProblemButton? {
+        switch problem {
+        case .unreachable, .licence: .tryAgain
+        case .notPaid, .otherMac: .plans
+        case .cantOpen: nil
+        }
+    }
+
+    /// What to say of a part still kept, for a plan: the problem a paid plan
+    /// met, or nil for the usual "kept until… Pro opens them".
+    public static func problem(of record: MeetingRecord, plan: PlanSnapshot,
+                               timeZone: TimeZone = .current) -> (line: String, button: ProblemButton?)? {
+        guard let part = record.locked, part.removedAt == nil, CallUnlock.opens(on: plan),
+              let found = part.problem, let minutes = record.lockedMinutes else { return nil }
+        return (problem(found, minutes: minutes, until: part.keptUntil, timeZone: timeZone), button(for: found))
     }
 
     /// The welcome card's redo question, for a call a paid plan just opened.

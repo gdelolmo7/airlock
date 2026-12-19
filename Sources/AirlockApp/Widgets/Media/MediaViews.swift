@@ -144,13 +144,10 @@ struct HomeCardBackground: ViewModifier {
     }
 }
 
-/// A Dashboard card's title line: a glyph, a name, and whatever the card keeps
-/// on the right. Shared so Sound and This Mac read as two of a kind rather
-/// than two cards that each invented a caption (owner, 2026-10-01).
-struct CardHeader<Trailing: View>: View {
+/// A Dashboard card's title line: a glyph and a name.
+struct CardHeader: View {
     let symbol: String
     let title: LocalizedStringKey
-    @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
         HStack(spacing: 6) {
@@ -163,16 +160,9 @@ struct CardHeader<Trailing: View>: View {
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 6)
-            trailing()
+            Spacer(minLength: 0)
         }
         .frame(minHeight: 20)
-    }
-}
-
-extension CardHeader where Trailing == EmptyView {
-    init(symbol: String, title: LocalizedStringKey) {
-        self.init(symbol: symbol, title: title) { EmptyView() }
     }
 }
 

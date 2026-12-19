@@ -99,19 +99,20 @@ final class LevelsRowsSnapshot: XCTestCase {
         .background(Color(red: 0.06, green: 0.06, blue: 0.07))
     }
 
-    /// `SoundSectionView` from values: the header naming the device, the output
-    /// list when it is open, and the levels.
+    /// `SoundSectionView` from values: the volume and the device, the output list
+    /// when it is open, and the apps.
     private static func card(_ state: State) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            SoundCardHeader(device: state.device, canSwitch: state.devices.count > 1,
-                            isChoosing: state.choosing)
+            SoundLine(output: state.output, device: state.device,
+                      opens: state.devices.count > 1 || !state.apps.isEmpty,
+                      isOpen: state.choosing || !state.apps.isEmpty)
             if state.choosing {
                 OutputDeviceList(choices: state.devices.map {
                     OutputChoice(id: $0, name: $0, isCurrent: $0 == state.device)
                 })
             }
-            if state.output != nil || !state.apps.isEmpty {
-                LevelRows(output: state.output, apps: state.apps, hidden: state.hidden)
+            if !state.apps.isEmpty {
+                LevelRows(apps: state.apps, hidden: state.hidden)
             }
         }
         .modifier(HomeCardBackground())

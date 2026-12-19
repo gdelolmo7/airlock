@@ -49,9 +49,8 @@ enum CallVoiceModel {
         ("pre_encode_proj_t.bin", 2_097_152, "eb15b89e7af9813331a7d8db02e83e30bf97463d272c748e72086bafd4e81c60"),
     ]
 
-    /// The person's switch. Unset means on once the model is here, and it
-    /// only gets here on Plus or Pro, which download it by themselves
-    /// (`CallVoiceDownload`).
+    /// The person's switch. Unset means on once the model is here; it
+    /// downloads by itself on every plan (`CallVoiceDownload`).
     static let enabledKey = "meetings.voices.enabled"
 
     /// Every file present at its size. Cheap; the hashes are `verified`.
@@ -65,17 +64,12 @@ enum CallVoiceModel {
 
     static var isOn: Bool { isOn(in: .standard) }
 
+    /// On the notes card of a call that starts before the model has arrived.
+    static let notHereYetLine = String(localized: "Voices aren't told apart on this call: the voice model hasn't downloaded yet. Settings › Voice shows how it's going.")
+
     /// `isOn`, with the switch read from `settings`.
     static func isOn(in settings: UserDefaults) -> Bool {
         isSwitchedOn(in: settings) && isInstalled
-    }
-
-    /// `isOn`, for a call that runs under `plan` (`PlanSnapshot.kept`). On
-    /// Free the other side stays one "Them", even with the model here from
-    /// a plan before: the plan decides when it is used, never when it was
-    /// saved (`PlanLimits`).
-    static func isOn(for plan: PlanSnapshot, in settings: UserDefaults = .standard) -> Bool {
-        plan.limits.tellsVoicesApart && isOn(in: settings)
     }
 
     /// The person's switch alone, whether or not the model is here yet.

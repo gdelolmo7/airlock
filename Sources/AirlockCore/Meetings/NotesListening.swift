@@ -16,7 +16,7 @@ import Foundation
 /// another meeting and starts its own count.
 ///
 /// **The cap is the plan the count started on** (`startedOn`), never lowered
-/// on the way (`PlanSnapshot.kept`): a call started on Plus keeps full notes
+/// on the way (`PlanSnapshot.kept`): a call started on Pro keeps full notes
 /// if the subscription ends halfway, and one started on Free is let go of
 /// its cap the moment a bigger plan is bought.
 public struct NotesListening: Codable, Equatable, Sendable {

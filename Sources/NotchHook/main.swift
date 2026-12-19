@@ -17,19 +17,21 @@ func argument(_ name: String) -> String? {
 /// One `ps` snapshot yields both enrichments: our controlling TTY (inherited
 /// from the agent even though our stdio is piped) and the agent's PID, found
 /// by walking our parent chain for a process the integration recognizes.
-func processEnrichment(integration: (any AgentIntegration)?) -> (tty: String?, agentPID: Int32?) {
-    guard let snapshot = ProcessSnapshot.capture() else { return (nil, nil) }
+func processEnrichment(integration: (any AgentIntegration)?) -> (tty: String?, agentPID: Int32?, hostApp: String?) {
+    guard let snapshot = ProcessSnapshot.capture() else { return (nil, nil, nil) }
     let selfPID = Int32(ProcessInfo.processInfo.processIdentifier)
     let tty = snapshot.entry(selfPID)?.tty
     let agent = integration.flatMap { integration in
         snapshot.ancestor(of: selfPID) { integration.matchesProcess(command: $0.command) }
     }
-    return (tty ?? agent?.tty, agent?.pid)
+    return (tty ?? agent?.tty, agent?.pid, HostApp.name(above: selfPID, in: snapshot))
 }
 
-func detectTerminal(tty: String?) -> TerminalInfo {
+/// A terminal names itself; an app that hosts agents itself does not, so it
+/// is read from the processes above us (`HostApp`).
+func detectTerminal(tty: String?, hostApp: String?) -> TerminalInfo {
     let env = ProcessInfo.processInfo.environment
-    let app = env["TERM_PROGRAM"] ?? "terminal"
+    let app = env["TERM_PROGRAM"] ?? hostApp ?? HostApp.unknown
     return TerminalInfo(
         app: app,
         tty: tty ?? env["TTY"],
@@ -78,7 +80,7 @@ do {
         eventName: eventName,
         wantsDirective: wantsDirective,
         cwd: cwd,
-        terminal: detectTerminal(tty: enrichment.tty),
+        terminal: detectTerminal(tty: enrichment.tty, hostApp: enrichment.hostApp),
         agentPID: enrichment.agentPID,
         payload: payload,
         receivedAt: Date()

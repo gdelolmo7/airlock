@@ -184,11 +184,13 @@ public enum AppMix {
 
     /// Which running app a helper process belongs to, by name alone.
     ///
-    /// The last resort, after asking the OS. Resolution order in the caller is
+    /// After asking the process tree. Resolution order in the caller is
     /// (1) the pid IS an application, (2) walk up the parent chain until one is
     /// — which is what catches Chrome, whose helpers are children of the main
-    /// process — and only then this, for helpers that were reparented and no
-    /// longer have their app above them.
+    /// process — then this, for helpers that were reparented and no longer
+    /// have their app above them, and last (4) the app macOS holds
+    /// responsible for the process, which is what catches Safari
+    /// (`pickOwner`).
     ///
     /// Longest match wins, so `com.brave.Browser.helper` prefers
     /// `com.brave.Browser` over a hypothetical `com.brave`. Returns nil rather
@@ -221,15 +223,38 @@ public enum AppMix {
     /// order. Discord is why: its voice helper registers with macOS as a
     /// background app of its own, so taking the process's own entry at its
     /// word made every Discord call nobody's, with Discord itself right above
-    /// it. When none of them is a regular app the old answer stands — own
-    /// entry, then nearest ancestor, then by name — and the callers' own
-    /// regular-app test turns it away as before.
+    /// it.
+    ///
+    /// `responsible` is the app macOS itself holds responsible for the
+    /// process, and it is asked LAST, only when none of the others is a
+    /// regular app, so nothing that resolved before resolves differently.
+    /// Safari is why: its sound and microphone live in WebKit's helpers
+    /// (`com.apple.WebKit.GPU`), which macOS starts on Safari's behalf, so
+    /// they have no app above them and are not named after it. It counts only
+    /// when it is a regular app; anything else is no answer, never a guess.
+    ///
+    /// When none of them is a regular app the old answer stands — own entry,
+    /// then nearest ancestor, then by name — and the callers' own regular-app
+    /// test turns it away as before.
     public static func pickOwner<App>(own: App?, ancestors: [App], named: [App],
+                                      responsible: () -> App? = { nil },
                                       isRegular: (App) -> Bool) -> App? {
         if let own, isRegular(own) { return own }
         if let app = ancestors.first(where: isRegular) { return app }
         if let app = named.first(where: isRegular) { return app }
+        if let app = responsible(), isRegular(app) { return app }
         return own ?? ancestors.first ?? named.first
+    }
+
+    /// Whether macOS may be asked which app is responsible for a helper.
+    ///
+    /// Not for the system's own sound and speech processes
+    /// (`isSystemProcess`): they speak and listen for the whole Mac, and one
+    /// that macOS happened to start on an app's behalf must stay nobody's
+    /// rather than become that app's sound or that app's call.
+    public static func mayAskResponsible(forHelper bundleID: String?) -> Bool {
+        guard let bundleID, !bundleID.isEmpty else { return true }
+        return !isSystemProcess(bundleID: bundleID)
     }
 
     /// Processes that make sound but are not something a person would recognise

@@ -2,7 +2,7 @@ import CryptoKit
 import XCTest
 @testable import AirlockCore
 
-/// Which plan a key says was paid for: Plus or Pro.
+/// Which plan a key says was paid for: Plus (read as Pro since Plus went), Pro or Lifetime.
 ///
 /// The payloads below are written out by hand, byte for byte the shapes the
 /// licence server mints, rather than encoded from a `License`. A test that
@@ -82,17 +82,17 @@ final class LicensePlanTests: XCTestCase {
 
     // MARK: - Keys made by hand (LicenseTool)
 
-    /// A hand-made key that names no plan is Plus, and says so in the key
+    /// A hand-made key that names no plan is Pro, and says so in the key
     /// rather than leaving it out.
-    func testAHandMadeKeyIsPlusUnlessItNamesAPlan() {
+    func testAHandMadeKeyIsProUnlessItNamesAPlan() {
         let handMade = License(id: "lic_hand", email: "friend@example.com", product: "airlock",
                                period: .yearly, issued: Date(timeIntervalSince1970: 1_800_000_000),
                                renewsAt: Date(timeIntervalSince1970: 1_831_536_000),
                                checkBy: Date(timeIntervalSince1970: 1_832_745_600))
-        XCTAssertEqual(handMade.plan, .plus)
+        XCTAssertEqual(handMade.plan, .pro)
 
         let token = sign(handMade)
-        XCTAssertTrue(payload(of: token).contains(#""plan":"plus""#))
+        XCTAssertTrue(payload(of: token).contains(#""plan":"pro""#))
         XCTAssertEqual(verify(token), handMade)
     }
 
@@ -120,7 +120,7 @@ final class LicensePlanTests: XCTestCase {
     // MARK: - Labels
 
     func testThePlansAreNamedForPeople() {
-        XCTAssertEqual(License.Plan.plus.label, "Plus")
+        XCTAssertEqual(License.Plan.plus.label, "Pro", "Plus went, and its keys are Pro")
         XCTAssertEqual(License.Plan.pro.label, "Pro")
     }
 

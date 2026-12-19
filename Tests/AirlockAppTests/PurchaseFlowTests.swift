@@ -2,7 +2,7 @@ import XCTest
 @testable import AirlockApp
 @testable import AirlockCore
 
-/// The dead air between "Get Plus" and a working app.
+/// The dead air between "Get Pro" and a working app.
 ///
 /// The property that matters is that **closing the window cancels nothing**. A
 /// purchase abandoned by the app while the browser is still open is a payment
@@ -24,10 +24,10 @@ final class PurchaseFlowTests: XCTestCase {
         let flow = PurchaseFlow()
         var heard: [String] = []
         flow.onBegin = { plan, period in heard.append("\(plan.rawValue) \(period.rawValue)") }
-        flow.begin(.plus, .yearly, now: t0)
+        flow.begin(.pro, .yearly, now: t0)
         flow.cancel()
         flow.begin(.pro, .monthly, now: t0)
-        XCTAssertEqual(heard, ["plus yearly", "pro monthly"])
+        XCTAssertEqual(heard, ["pro yearly", "pro monthly"])
     }
 
     func testBeginningRemembersWhichPlanTheyLeftToBuy() {
@@ -43,13 +43,13 @@ final class PurchaseFlowTests: XCTestCase {
     /// and neither of those is the window closing.
     func testOnlySuccessOrCancelStopsTheWaiting() {
         let succeeded = PurchaseFlow()
-        succeeded.begin(.plus, .yearly, now: t0)
+        succeeded.begin(.pro, .yearly, now: t0)
         succeeded.succeed()
         XCTAssertEqual(succeeded.stage, .activated)
         XCTAssertFalse(succeeded.isWaiting)
 
         let cancelled = PurchaseFlow()
-        cancelled.begin(.plus, .yearly, now: t0)
+        cancelled.begin(.pro, .yearly, now: t0)
         cancelled.cancel()
         XCTAssertEqual(cancelled.stage, .idle)
         XCTAssertFalse(cancelled.isWaiting)
@@ -60,7 +60,7 @@ final class PurchaseFlowTests: XCTestCase {
     /// minutes.
     func testStalledIsStillWaiting() {
         let flow = PurchaseFlow()
-        flow.begin(.plus, .yearly, now: t0)
+        flow.begin(.pro, .yearly, now: t0)
         flow.stallForTesting()
         XCTAssertEqual(flow.stage, .stalled)
         XCTAssertTrue(flow.isWaiting, "three minutes is a fork, not an ending")
@@ -70,7 +70,7 @@ final class PurchaseFlowTests: XCTestCase {
     /// exit — and it must still land.
     func testAKeyArrivingAfterTheForkStillSucceeds() {
         let flow = PurchaseFlow()
-        flow.begin(.plus, .yearly, now: t0)
+        flow.begin(.pro, .yearly, now: t0)
         flow.stallForTesting()
         flow.succeed()
         XCTAssertEqual(flow.stage, .activated)
@@ -95,7 +95,7 @@ final class PurchaseFlowTests: XCTestCase {
         XCTAssertFalse(flow.isWaiting)
         flow.setStalled()
         XCTAssertEqual(flow.stage, .couldNotOpen, "a stall timer must not turn it into 'still waiting'")
-        flow.begin(.plus, .yearly, now: t0)
+        flow.begin(.pro, .yearly, now: t0)
         XCTAssertEqual(flow.stage, .waiting(since: t0), "Try again starts over cleanly")
     }
 }

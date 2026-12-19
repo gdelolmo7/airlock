@@ -46,15 +46,6 @@ final class WindowLayoutModel {
         }
     }
 
-    /// The plan's limits, asked each time a window would move. Nil before
-    /// launch has made the licence, and in tests: nothing to hold back.
-    @ObservationIgnored var plan: () -> PlanLimits? = { nil }
-
-    /// Whether this plan puts windows in place (`PlanLimits.movesWindows`).
-    /// Free still sees the strip and the menu's rows, with a Plus tag, and
-    /// nothing moves.
-    var movesWindows: Bool { plan()?.movesWindows ?? true }
-
     private(set) var shortcuts: [WindowLayoutAction: GlobalHotkey.Binding] = [:]
     /// Why a shortcut is not registered, by action — see `GlobalHotkey.lastError`.
     private(set) var shortcutErrors: [WindowLayoutAction: String] = [:]
@@ -77,11 +68,6 @@ final class WindowLayoutModel {
         applyShortcuts()
     }
 
-    /// A plan change takes the shortcuts' keys back, or gives them, at once.
-    func planDidChange() {
-        applyShortcuts()
-    }
-
     func setShortcut(_ binding: GlobalHotkey.Binding, for action: WindowLayoutAction) {
         guard shortcuts[action] != binding else { return }
         shortcuts[action] = binding
@@ -99,9 +85,7 @@ final class WindowLayoutModel {
     private func applyShortcuts() {
         registrations.values.forEach { $0.unregister() }
         shortcutErrors = [:]
-        // Not on Free: a shortcut that moves nothing would still take its
-        // keys from every other app.
-        guard isEnabled, shortcutsEnabled, movesWindows else { return }
+        guard isEnabled, shortcutsEnabled else { return }
         for action in WindowLayoutAction.allCases {
             guard let binding = shortcuts[action] else { continue }
             let registration = registrations[action] ?? GlobalHotkey()
@@ -127,14 +111,35 @@ final class WindowLayoutModel {
     private func pressed(_ action: WindowLayoutAction) {
         // The repeat press moves a window without going through `perform`.
         guard isEnabled else { return }
+        // Without Accessibility nothing can move, and the keys are still
+        // Airlock's: said every time, or the shortcut reads as broken. The
+        // one identifier keeps it to a single notification, never a pile.
+        guard WindowMover.canMove else {
+            Notifications.post(title: String(localized: "Airlock can't move windows yet"),
+                               body: String(localized: "Window layouts need Accessibility. Click to allow it in Settings."),
+                               identifier: Notifications.ID.windowLayoutsNeedAccess,
+                               opens: SettingsAnchor.windowLayouts)
+            return
+        }
         let run = presses.press(action, at: ProcessInfo.processInfo.systemUptime)
         guard run > 1, case .layout(let layout) = action, let direction = layout.direction else {
             return perform(action)
         }
-        guard movesWindows, let window = WindowMover.frontWindow(),
+        guard let window = WindowMover.frontWindow(),
               let frame = WindowMover.frame(of: window),
-              let screen = WindowMover.screen(of: frame) else { return }
-        send(window, toward: direction, as: layout, from: screen)
+              let screen = WindowMover.screen(of: frame) else { return say(.noWindow) }
+        say(send(window, toward: direction, as: layout, from: screen))
+    }
+
+    /// A layout that did nothing says why (`WindowLayoutProblem`), as one
+    /// Mac notification that the next one replaces. The keys and the menu
+    /// only: a window dragged to the notch or placed from its green button
+    /// is under the pointer, where staying put is seen.
+    private func say(_ problem: WindowLayoutProblem?) {
+        guard let problem else { return }
+        Notifications.post(title: problem.title, body: problem.body,
+                           identifier: Notifications.ID.windowLayoutDidNothing,
+                           opens: SettingsAnchor.windowLayouts)
     }
 
     /// A shortcut or a menu row: the front window, on the screen it is on.
@@ -144,31 +149,40 @@ final class WindowLayoutModel {
         // way in shares, so a path that forgot to check cannot move a window
         // for someone who said no.
         guard isEnabled else { return }
-        if case .tileAll = action { return tileAll() }
-        guard movesWindows, let window = WindowMover.frontWindow() else { return }
+        // Without Accessibility there is no window to find, and that has its
+        // own words: the shortcut says them in `pressed`, the menu shows the
+        // row that allows it.
+        guard WindowMover.canMove else { return }
+        if case .tileAll = action { return say(tileAll()) }
+        guard let window = WindowMover.frontWindow() else { return say(.noWindow) }
         switch action {
         case .layout(let layout):
             guard let frame = WindowMover.frame(of: window),
-                  let screen = WindowMover.screen(of: frame) else { return }
-            apply(layout, to: window, on: screen)
+                  let screen = WindowMover.screen(of: frame) else { return say(.noWindow) }
+            say(apply(layout, to: window, on: screen))
         case .centre:
             guard let frame = WindowMover.frame(of: window),
-                  let screen = WindowMover.screen(of: frame) else { return }
-            centre(window, on: screen)
+                  let screen = WindowMover.screen(of: frame) else { return say(.noWindow) }
+            say(centre(window, on: screen))
         case .restore:
-            restore(window)
+            if !restore(window) { say(.nothingToPutBack) }
         case .tileAll:
             break
         }
     }
 
     /// `window` in `layout` on the display on the `direction` side of
-    /// `screen`. Nothing that way, nothing moves.
-    func send(_ window: AXUIElement, toward direction: ScreenDirection, as layout: WindowLayout, from screen: NSScreen) {
+    /// `screen`. Nothing that way, nothing moves. Returns why nothing moved,
+    /// when that is worth saying.
+    @discardableResult
+    func send(_ window: AXUIElement, toward direction: ScreenDirection, as layout: WindowLayout,
+              from screen: NSScreen) -> WindowLayoutProblem? {
         let screens = NSScreen.screens
         guard let index = ScreenNeighbour.index(toward: direction, of: screen.frame,
-                                                among: screens.map(\.frame)) else { return }
-        apply(layout, to: window, on: screens[index])
+                                                among: screens.map(\.frame)) else {
+            return WindowLayoutProblem.noScreen(displays: screens.count)
+        }
+        return apply(layout, to: window, on: screens[index])
     }
 
     /// The windows of the last "tile all", so "Put it back" on any of them
@@ -180,18 +194,20 @@ final class WindowLayoutModel {
     /// (`WindowTiling`). The window in front gets the first, biggest place;
     /// the rest follow front to back. Minimised and hidden windows stay
     /// where they are.
-    func tileAll() {
-        guard movesWindows, WindowMover.canMove else { return }
+    /// Returns why nothing was arranged, when nothing was.
+    @discardableResult
+    func tileAll() -> WindowLayoutProblem? {
+        guard WindowMover.canMove else { return nil }
         let front = WindowMover.frontWindow()
         let mouse = NSEvent.mouseLocation
         guard let screen = front.flatMap(WindowMover.frame(of:)).flatMap(WindowMover.screen(of:))
                 ?? NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
-        else { return }
+        else { return .noWindowsToArrange }
         var windows = WindowMover.visibleWindows(on: screen)
         if let front, let index = windows.firstIndex(where: { CFEqual($0, front) }), index > 0 {
             windows.insert(windows.remove(at: index), at: 0)
         }
-        guard !windows.isEmpty else { return }
+        guard !windows.isEmpty else { return .noWindowsToArrange }
         let visible = screen.visibleFrame
         for (window, target) in zip(windows, WindowTiling.frames(count: windows.count, in: visible)) {
             guard let current = WindowMover.frame(of: window),
@@ -199,40 +215,52 @@ final class WindowLayoutModel {
             remember(window, was: current, now: placed)
         }
         lastTiling = windows
+        return nil
     }
 
     /// Puts `window` in `layout` on `screen`, keeping the menu bar and the
-    /// Dock in view.
-    func apply(_ layout: WindowLayout, to window: AXUIElement, on screen: NSScreen) {
-        guard movesWindows, !WindowMover.isFullScreen(window), let current = WindowMover.frame(of: window) else { return }
+    /// Dock in view. Returns why it did not move, when it did not.
+    @discardableResult
+    func apply(_ layout: WindowLayout, to window: AXUIElement, on screen: NSScreen) -> WindowLayoutProblem? {
         let visible = screen.visibleFrame
-        guard let placed = WindowMover.move(window, to: layout.frame(in: visible), within: visible) else { return }
-        remember(window, was: current, now: placed)
+        return place(window, at: { _ in layout.frame(in: visible) }, within: visible)
     }
 
     /// The middle of `screen`, at the size the window already is.
-    func centre(_ window: AXUIElement, on screen: NSScreen) {
-        guard movesWindows, !WindowMover.isFullScreen(window), let current = WindowMover.frame(of: window) else { return }
+    @discardableResult
+    func centre(_ window: AXUIElement, on screen: NSScreen) -> WindowLayoutProblem? {
         let visible = screen.visibleFrame
-        let target = WindowLayout.centred(current.size, in: visible)
-        guard let placed = WindowMover.move(window, to: target, within: visible) else { return }
-        remember(window, was: current, now: placed)
+        return place(window, at: { WindowLayout.centred($0.size, in: visible) }, within: visible)
+    }
+
+    /// Move `window` to the frame `target` gives for where it is now, and
+    /// remember where it was. A full-screen window is left alone.
+    private func place(_ window: AXUIElement, at target: (CGRect) -> CGRect,
+                       within visible: CGRect) -> WindowLayoutProblem? {
+        guard !WindowMover.isFullScreen(window) else { return .fullScreen }
+        guard let current = WindowMover.frame(of: window) else { return .wontMove }
+        let wanted = target(current)
+        let placed = WindowMover.move(window, to: wanted, within: visible)
+        if let placed { remember(window, was: current, now: placed) }
+        return WindowLayoutProblem.afterMove(from: current, to: wanted, endedAt: placed, within: visible)
     }
 
     /// Back to where it was before Airlock moved it. Nothing to go back to,
-    /// nothing happens.
-    func restore(_ window: AXUIElement) {
+    /// nothing happens, and the answer is false.
+    @discardableResult
+    func restore(_ window: AXUIElement) -> Bool {
         if lastTiling.contains(where: { CFEqual($0, window) }) {
             let tiled = lastTiling
             lastTiling = []
             // The others only while they are still where tiling put them:
             // one moved by hand since stays where it was put.
+            var any = false
             for other in tiled where CFEqual(other, window) || stillPlaced(other) {
-                restoreOne(other)
+                if restoreOne(other) { any = true }
             }
-            return
+            return any
         }
-        restoreOne(window)
+        return restoreOne(window)
     }
 
     private func stillPlaced(_ window: AXUIElement) -> Bool {
@@ -241,11 +269,13 @@ final class WindowLayoutModel {
         return Self.same(entry.placed, now)
     }
 
-    private func restoreOne(_ window: AXUIElement) {
-        guard let index = before.lastIndex(where: { CFEqual($0.window, window) }) else { return }
+    @discardableResult
+    private func restoreOne(_ window: AXUIElement) -> Bool {
+        guard let index = before.lastIndex(where: { CFEqual($0.window, window) }) else { return false }
         let entry = before.remove(at: index)
         let visible = (WindowMover.screen(of: entry.frame) ?? NSScreen.main)?.visibleFrame ?? entry.frame
         WindowMover.move(window, to: entry.frame, within: visible)
+        return true
     }
 
     /// The first move remembers where the window was. A second move keeps

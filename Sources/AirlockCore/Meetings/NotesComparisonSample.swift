@@ -25,7 +25,7 @@ public enum NotesComparisonSample {
     static let martaVoice = 1
     static let joanVoice = 2
 
-    /// The whole call, as Plus and Pro hear it.
+    /// The whole call, as Pro hears it.
     public static var record: MeetingRecord {
         call(lines.map { line in
             MeetingSegment(speaker: line.voice == nil ? .me : .them, start: line.at,
@@ -34,8 +34,9 @@ public enum NotesComparisonSample {
         })
     }
 
-    /// The call as Free hears it: Marta and Joan are one "Them", since
-    /// telling voices apart is Plus's.
+    /// The call with Marta and Joan as one "Them", as Free heard calls
+    /// before every plan told voices apart (2026-12-18). The Mac's example
+    /// page is written from it.
     public static var freeRecord: MeetingRecord {
         call(record.segments.map { line in
             var line = line
@@ -64,15 +65,30 @@ public enum NotesComparisonSample {
                       names: names)
     }
 
-    /// The page each plan wrote, as it was written: Plus's and Pro's
-    /// writers read "Person 2", never a name (`MeetingRecord.voiceLabel(for:)`),
-    /// and Free's read one "Them".
+    /// The page each plan wrote, as it was written: Pro's writer read
+    /// "Person 2", never a name (`MeetingRecord.voiceLabel(for:)`), and the
+    /// Mac's read one "Them". Free writes no notes since 2026-12-18; the
+    /// Mac's page is Lifetime's, and was Free's before then.
     public static func written(_ plan: AirlockPlan) -> String {
         switch plan {
-        // Lifetime's notes are written on the Mac, as Free's are.
         case .free, .lifetime: NotesComparisonPages.free
-        case .plus: NotesComparisonPages.plus
         case .pro: NotesComparisonPages.pro
+        }
+    }
+
+    /// The title Free gives the call: Apple's model names it, and writes
+    /// nothing else (`MeetingSummarizer.title`).
+    public static let freeTitle = "Marketing budget and offsite dates"
+
+    /// The call's first lines as Free keeps them, each with who said it.
+    public static func opening(_ count: Int) -> [(who: String, text: String)] {
+        lines.prefix(count).map { line in
+            let who = switch line.voice {
+            case nil: String(localized: "You")
+            case martaVoice: "Marta"
+            default: "Joan"
+            }
+            return (who, line.text)
         }
     }
 

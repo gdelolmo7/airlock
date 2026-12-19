@@ -103,6 +103,9 @@ final class MeetingNotesModel {
     private(set) var jotCount = 0
     /// The notes behind the "Notes ready" line, while it shows.
     private(set) var readyNotes: MeetingNotes?
+    /// The name that line gives the call: the notes', or the title written
+    /// for a call without them (`WrittenNotes.title`).
+    private(set) var readyName: String?
     /// Whether that line says the notes are ready or that too little was
     /// said for any. Set as the notes are saved, before the line goes up.
     private(set) var readyOutcome: CallNotesPanel.Ready = .notes
@@ -117,6 +120,9 @@ final class MeetingNotesModel {
     /// page says it, when that isn't this month's notes being used up
     /// (`readyAllowance` says that one, with the day).
     private(set) var readyWaiting: String?
+    /// Under "Transcript saved": why the call has no notes, when nothing was
+    /// going to write them (`CallNotesPanel.savedWhy`).
+    private(set) var readySavedWhy: CallNotesPanel.SavedWhy?
     /// Under "Notes ready" for a Free call locked past its limit: how many
     /// minutes are kept, and until when (`LockedCallWords.ready`).
     private(set) var readyLocked: ReadyLocked?
@@ -131,14 +137,6 @@ final class MeetingNotesModel {
     /// notes window does. The record stays the last call's until a new one
     /// begins.
     var readyStartedAt: Date? { record?.startedAt }
-    /// On Free, whether the finished call's other side was two or more
-    /// people heard as one "Them", so the card says Plus would have told
-    /// them apart (`FreeVoicesHint`). The plan now: a call that started on
-    /// a trial still says it once the trial has gone.
-    var voicesHint: Bool {
-        record.map { FreeVoicesHint.shows(for: $0, plan: CloudNotesService.shared.plan()) } ?? false
-    }
-
     /// The call pill's mark. Stored rather than read off the flow, because
     /// it also hangs on the clock (the ask's ten seconds) and on the call
     /// app's mute, and the pill should redraw when those change, not on every
@@ -148,7 +146,18 @@ final class MeetingNotesModel {
     /// started saying it: the closed notch shows it for
     /// `LimitWord.pillFor` from then.
     private(set) var limitWord: MeetingNotesFlow.LimitWord?
-    private(set) var limitWordAt: Date?
+    /// What the call pill says beyond the notes' mark (`CallPillNotice`),
+    /// and when it began: its words show for `CallPillNotice.wordFor` from
+    /// then, and its lasting mark for as long as it stays true.
+    private(set) var pillNotice: CallPillNotice?
+    private(set) var pillNoticeAt: Date?
+    /// The flow's `notesOff.since` the pill last said its word for, so a
+    /// press that changes nothing else says it again.
+    @ObservationIgnored private var pillNoticeFor: Date?
+    /// Until when the island says why notes stopped, or aren't taken, with
+    /// no call pill to say it on (`CallNotesGlance.stopped`).
+    @ObservationIgnored private var stoppedGlanceUntil: Date?
+    @ObservationIgnored private var stoppedGlanceEnds: Task<Void, Never>?
     /// The plan's limit stopped a call's notes: Free's reminders count it
     /// (`UpgradeReminders.notesStopped`).
     @ObservationIgnored var onNotesStopped: () -> Void = {}
@@ -188,7 +197,7 @@ final class MeetingNotesModel {
     var notesPlace: NotesPlace {
         if let previewNotesPlace { return previewNotesPlace }
         let service = CloudNotesService.shared
-        return NotesPlace.of(online: service.offering, planWritesOnline: service.plan().limits.writesNotesOnline,
+        return NotesPlace.of(online: service.offering, plan: service.plan().limits,
                              availability: CleanupService().availability)
     }
     /// What `notesPlace` says instead of asking, for the state gallery.
@@ -277,6 +286,10 @@ final class MeetingNotesModel {
     /// The voices are being told apart: from when the model starts until
     /// the call's lines are numbered for the last time.
     @ObservationIgnored private var splittingVoices = false
+    /// The call being noted would have its voices told apart, but the voice
+    /// model hasn't arrived on this Mac yet. Said on the card while notes
+    /// are taken, so "Them" for everyone is never a puzzle.
+    private(set) var voicesWaitForModel = false
     /// Each side's sound on its way to its track, measured as it passes.
     @ObservationIgnored private var mine: MeetingInput?
     @ObservationIgnored private var theirs: MeetingInput?
@@ -284,6 +297,9 @@ final class MeetingNotesModel {
     /// notes began, the call when its tap first started.
     @ObservationIgnored private var mineSince: Date?
     @ObservationIgnored private var theirsSince: Date?
+    /// When the other side's sound was first asked for, begun or not
+    /// (`CallChannelHealth.sinceAsked`).
+    @ObservationIgnored private var theirsAskedAt: Date?
     /// The microphone stream now running: when it started (nil when the last
     /// start failed), on which device, in which format. The start is also
     /// what tells a microphone with a noise gate from a dead one
@@ -311,9 +327,15 @@ final class MeetingNotesModel {
     @ObservationIgnored private var chain: Task<Void, Never>?
     @ObservationIgnored private var summaries: [URL: Task<Void, Never>] = [:]
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
+    /// Whether the transcript is reaching the disk (`saveNow`).
+    private(set) var saving = CallNotesSaving()
+    private var saveFailing: Bool { saving.isFailing }
+    /// The panel's sentence while the transcript can't be saved.
+    var savingLine: String? { saving.line(lines: record?.segments.count ?? 0) }
     @ObservationIgnored private var looking: Task<Void, Never>?
     @ObservationIgnored private var themRetry: Task<Void, Never>?
     @ObservationIgnored private var linger: Task<Void, Never>?
+    @ObservationIgnored private var shortCallEnds: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     /// The app whose call the Mac's sleep stopped notes on, until the Mac
     /// has woken and looked whether that call is still on. The call detector
@@ -347,6 +369,10 @@ final class MeetingNotesModel {
         recentCalls = RecentCalls(store: MeetingStore())
         recordings = RecordingImporter()
         live = CallNotesLive()
+        recentCalls.liveFolder = { [weak self] in
+            guard let self, flow.phase.isRecording else { return nil }
+            return folder?.lastPathComponent
+        }
         recordings.onFolder = { [weak self] folder in
             guard let self else { return }
             callsPage.show(folder: folder)
@@ -368,25 +394,34 @@ final class MeetingNotesModel {
     init(previewing flow: MeetingNotesFlow, record: MeetingRecord? = nil,
          notes: MeetingNotes? = nil, event: MeetingEvent? = nil, reading: RecordingImporter.Reading? = nil,
          allowanceUntil: Date? = nil, locks: Bool = false,
-         hearing: [CallLive.Hearing] = [], startCheck: CallStartCheck? = nil) {
+         hearing: [CallLive.Hearing] = [], startCheck: CallStartCheck? = nil,
+         health: CallChannelHealth = CallChannelHealth(), saving: CallNotesSaving = CallNotesSaving()) {
         self.flow = flow
+        self.saving = saving
         self.startCheck = startCheck
+        self.health = health
         self.record = record
         readyNotes = notes
+        readyName = notes?.title ?? record?.topic
         readyAllowance = allowanceUntil
-        readyOutcome = record.map { CallNotesPanel.ready(of: $0, notes: notes, writer: $0.notesWriter) } ?? .notes
+        let outcome = record.map { CallNotesPanel.ready(of: $0, notes: notes, writer: $0.notesWriter) } ?? .notes
+        readyOutcome = outcome
+        readySavedWhy = CallNotesPanel.savedWhy(outcome, writer: record?.notesWriter)
         jotCount = record?.jots.count ?? 0
         if let event, let call = flow.phase.call {
             eventCall = call
             callEvent = event
         }
-        pillMark = flow.pillMark(now: Date(), muted: false)
         let word = flow.limitWord(running: RunningTime.now(), plan: .free, locks: locks)
+        let notice = CallPillNotice.current(flow: flow, limit: word, health: health, saveFailing: saving.isFailing)
+        pillNotice = notice
+        pillNoticeAt = notice.map { _ in Date() }
+        let mark = flow.pillMark(now: Date(), muted: false)
+        pillMark = notice?.mark(over: mark) ?? mark
         if let record, let part = record.locked, let minutes = record.lockedMinutes {
             readyLocked = ReadyLocked(minutes: minutes, until: part.keptUntil)
         }
         limitWord = word
-        limitWordAt = word.map { _ in Date() }
         recentCalls = RecentCalls(previewing: [])
         recordings = RecordingImporter(previewing: reading)
         live = CallNotesLive(previewing: record, hearing: hearing)
@@ -421,17 +456,33 @@ final class MeetingNotesModel {
         // Notes the Mac wrote offline, written online later: the window and
         // the Calls tab show the new ones. On a Mac that can't write notes,
         // these are the call's first, and the Mac says they are ready.
+        // Notes that were promised and are no longer tried: the line that
+        // said "notes later" must not go on saying it.
+        CloudNotesService.shared.onGaveUp = { [weak self] folder in
+            guard let self else { return }
+            if case let .ready(name, _) = flow.phase, name == folder.lastPathComponent {
+                readyOutcome = .saved
+                readyWaiting = CallNotesPanel.gaveUpLine
+                readyAllowance = nil
+                readyAllowanceMacWrites = true
+            }
+            live.settle(folder, as: .saved(.saved, todos: 0), title: nil)
+            madeCallsPage?.refreshIfOpen()
+            recentCalls.refresh()
+        }
         CloudNotesService.shared.onRedone = { [weak self] folder, notes, first in
             guard let self else { return }
             answerRemembered(in: folder)
             // Still under the "Notes ready" line: it counts the new to-dos.
             if case let .ready(name, _) = flow.phase, name == folder.lastPathComponent {
                 readyNotes = notes.isEmpty ? nil : notes
+                readyName = notes.title ?? readyName
                 if first {
                     // "Call saved, notes later" becomes "Notes ready".
                     readyOutcome = .notes
                     savedTodos = notes.todos.count
                     readyWaiting = nil
+                    readySavedWhy = nil
                     readyAllowance = nil
                     readyAllowanceMacWrites = true
                 }
@@ -450,7 +501,9 @@ final class MeetingNotesModel {
                                    opensCall: folder.lastPathComponent)
             }
         }
-        guard isEnabled else { return }
+        // Calls the app quit during get their end whether or not notes are
+        // on now, so none is left off the Calls tab; only the writing up
+        // waits for notes to be on.
         let unfinished = store.unfinishedFolders()
         guard !unfinished.isEmpty else { return }
         log("launch: \(unfinished.count) unfinished call(s) to finish")
@@ -475,12 +528,11 @@ final class MeetingNotesModel {
             }
             var changed = MeetingKnownWords.forMeeting(record, typed: Self.typedWords()).respell(&record) > 0
             if record.endedAt == nil {
-                let lastWord = record.segments.map(\.end).max() ?? 0
-                record.endedAt = record.startedAt.addingTimeInterval(lastWord)
+                record.endedAt = record.lastHeard
                 changed = true
             }
             if changed { try? store.saveTranscript(record, in: folder) }
-            summarise(record, in: folder, announce: false)
+            if isEnabled { summarise(record, in: folder, announce: false) }
         }
     }
 
@@ -513,6 +565,10 @@ final class MeetingNotesModel {
     func notNow() { send(.decline) }
     func stop() { send(.stop) }
     func dismiss() { send(.dismiss) }
+    /// "Start again" on notes that stopped while the call goes on.
+    func takeNotesAgain() { send(.takeNotesAgain(at: Date())) }
+    /// "Keep it" on the word about a call too short to keep.
+    func keepShort() { send(.keepShortCall) }
 
     /// "Take notes" with no call: of the app playing sound, if one is (a
     /// webinar you only listen to, heard straight from the app, so on
@@ -589,7 +645,7 @@ final class MeetingNotesModel {
         onNavigateAway?()
     }
 
-    /// "See Plus" and "Get Plus" in the notes window, the comparison window's
+    /// "See Pro" and "Get Pro" in the notes window, the comparison window's
     /// buttons and "Upgrade" under the notes once this month's online notes
     /// are used: Settings › Plans, where paying starts.
     func showPlans() {
@@ -606,7 +662,7 @@ final class MeetingNotesModel {
         onNavigateAway?()
     }
 
-    /// The call "Welcome to Plus" offers to write again, read off the main
+    /// The call "Welcome to Pro" offers to write again, read off the main
     /// thread: the last one, when the notes window would offer the same redo
     /// (`WelcomeCard.redoCall`). Nil when there is none.
     func welcomeRedo(plan: PlanSnapshot) async -> (folder: URL, record: MeetingRecord)? {
@@ -684,6 +740,7 @@ final class MeetingNotesModel {
                 self?.liveWindow?.close()
             },
             close: { [weak self] in self?.liveWindow?.close() },
+            startAgain: { [weak self] in self?.takeNotesAgain() },
             canName: { [weak self] voice in self?.canNameLive(voice) ?? true },
             name: { [weak self] names in self?.nameLiveCall(names) }))
         liveWindow = shown
@@ -729,7 +786,8 @@ final class MeetingNotesModel {
                 self?.recentCalls.refresh()
                 return result
             },
-            plan: { notes.plan() }))
+            plan: { notes.plan() },
+            openLocked: { await CallUnlockService.shared.look() }))
         madeCallsPage = made
         return made
     }
@@ -854,10 +912,11 @@ final class MeetingNotesModel {
                            topic: readyTitle(for: call))
     }
 
-    /// The name the notes gave the call, while "Notes ready" is about them.
+    /// The name the notes gave the call, or the title written for it,
+    /// while "Notes ready" or "Call saved" is about it.
     private func readyTitle(for call: OngoingCall) -> String? {
         guard case let .ready(_, ready) = flow.phase, ready.bundleID == call.bundleID else { return nil }
-        return readyNotes?.title
+        return readyName
     }
 
     /// The notes' own event once they have started (they keep the one they
@@ -961,11 +1020,27 @@ final class MeetingNotesModel {
         if next.listening != before.listening { keepCount(next.listening) }
         if next.stoppedAtLimit, !before.stoppedAtLimit {
             log("notes: stopped, the plan's listening time is used up")
-            onNotesStopped()
+            // Counted already when the rest was locked, if sealing it failed.
+            if !before.locked { onNotesStopped() }
         }
         if event.asksToStart, !effects.contains(where: \.startsNotes),
            next.listening?.isSpent(at: running, plan: plan) == true {
             log("notes: not started, this meeting's listening time is used up")
+        }
+        if before.shortCall != next.shortCall {
+            followShortCall()
+            // The phase may not have changed (a word closed while idle).
+            if before.phase == next.phase { followGlance() }
+        }
+        if before.notesOff != next.notesOff {
+            if let off = next.notesOff {
+                log("notes: off while the call goes on (\(off.reason))")
+                stoppedGlanceUntil = Date().addingTimeInterval(CompactIsland.notesReadyDuration)
+            } else {
+                stoppedGlanceUntil = nil
+            }
+            live.stopped(next.notesOff)
+            if before.phase == next.phase { followGlance() }
         }
         if before.isWaitingForCallBack != next.isWaitingForCallBack, case .recording = next.phase {
             log(next.isWaitingForCallBack ? "notes: waiting to be sure the call ended" : "notes: the call is back")
@@ -992,6 +1067,8 @@ final class MeetingNotesModel {
                 enqueue { await self.finish(stoppedAtLimit: cut) }
             case .dropNotes:
                 enqueue { await self.finish(keeping: false) }
+            case .keepNotes:
+                enqueue { await self.keepShortCall() }
             case .pauseNotes:
                 // The listening carries on; what is heard meanwhile is left
                 // out as it arrives (`heard`).
@@ -1013,8 +1090,10 @@ final class MeetingNotesModel {
             if case let .failed(reason) = next.phase, recordIsLive { live.failed(reason) }
             if case .ready = next.phase {} else {
                 if readyNotes != nil { readyNotes = nil }
+                if readyName != nil { readyName = nil }
                 if readyAllowance != nil { readyAllowance = nil }
                 if readyWaiting != nil { readyWaiting = nil }
+                if readySavedWhy != nil { readySavedWhy = nil }
                 if readyLocked != nil { readyLocked = nil }
             }
             if !next.phase.isRecording, isMuted { isMuted = false }
@@ -1047,14 +1126,19 @@ final class MeetingNotesModel {
     }
 
     private func refreshPillMark() {
-        let mark = flow.pillMark(now: Date(), muted: isMuted)
-        if mark != pillMark { pillMark = mark }
         let word = flow.limitWord(running: RunningTime.now(), plan: CloudNotesService.shared.plan(),
                                   locks: Self.locks)
-        if word != limitWord {
-            limitWord = word
-            limitWordAt = word == nil ? nil : Date()
+        if word != limitWord { limitWord = word }
+        let notice = CallPillNotice.current(flow: flow, limit: word, health: health, saveFailing: saveFailing)
+        if notice != pillNotice || flow.notesOff?.since != pillNoticeFor {
+            pillNoticeFor = flow.notesOff?.since
+            pillNotice = notice
+            pillNoticeAt = notice == nil ? nil : Date()
         }
+        live.trouble(notice)
+        let flowMark = flow.pillMark(now: Date(), muted: isMuted)
+        let mark = notice?.mark(over: flowMark) ?? flowMark
+        if mark != pillMark { pillMark = mark }
     }
 
     /// "Notes?" settles to a dot after `askWiden`: one wake to redraw it,
@@ -1095,12 +1179,32 @@ final class MeetingNotesModel {
     /// The island's few words after the call. Stamped when they change, so
     /// "Notes ready" is shown for its eight seconds from the moment it was.
     private func followGlance() {
-        let glance: CallNotesGlance?
+        var glance: CallNotesGlance?
         switch flow.phase {
         case .writing: glance = .writing
         case .ready:
             glance = Self.glance(readyOutcome, todos: savedTodos)
+        case .idle where flow.shortCall != nil: glance = .notKept
         default: glance = nil
+        }
+        // Why the notes stopped, or aren't being taken, comes first and has
+        // its eight seconds: with a call on the pill says it, and without
+        // one (a meeting in the room) nothing else would.
+        stoppedGlanceEnds?.cancel()
+        stoppedGlanceEnds = nil
+        if let off = flow.notesOff, let until = stoppedGlanceUntil, until > Date() {
+            switch flow.phase {
+            case .idle, .writing, .ready:
+                glance = .stopped(off.reason)
+                stoppedGlanceEnds = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(max(0, until.timeIntervalSinceNow)))
+                    guard !Task.isCancelled, let self else { return }
+                    self.stoppedGlanceEnds = nil
+                    self.followGlance()
+                }
+            default:
+                break
+            }
         }
         guard glance != self.glance else { return }
         self.glance = glance
@@ -1114,6 +1218,7 @@ final class MeetingNotesModel {
         case .notes: .ready(todos: todos)
         case .tooLittleSaid: .tooLittleSaid
         case .later: .later
+        case .saved: .saved
         }
     }
 
@@ -1169,6 +1274,20 @@ final class MeetingNotesModel {
         chain = Task {
             await previous?.value
             await work()
+        }
+    }
+
+    /// Takes the word about a short call down when what was saved can no
+    /// longer be kept: the folder goes a few seconds after that
+    /// (`discardSoon`), and "Keep it" must not outlive it.
+    private func followShortCall() {
+        shortCallEnds?.cancel()
+        shortCallEnds = nil
+        guard let short = flow.shortCall else { return }
+        shortCallEnds = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, short.keepableUntil.timeIntervalSinceNow)))
+            guard !Task.isCancelled, let self, self.flow.shortCall == short else { return }
+            self.send(.dismiss)
         }
     }
 
@@ -1242,8 +1361,11 @@ final class MeetingNotesModel {
         } else {
             health.update(
                 yours: yourSide,
-                theirs: .init(since: theirsSince, lastInput: theirs.lastBuffer,
-                              lastSpeech: theirSpeech, heardAnything: theirs.heardAnything),
+                theirs: .init(since: CallChannelHealth.sinceAsked(began: theirsSince, firstAsked: theirsAskedAt,
+                                                                  now: now),
+                              lastInput: theirs.lastBuffer,
+                              lastSpeech: theirSpeech, heardAnything: theirs.heardAnything,
+                              neverBegan: theirsSince == nil),
                 youAreMuted: muted,
                 now: now)
         }
@@ -1251,6 +1373,8 @@ final class MeetingNotesModel {
             log("reaching: yours missing \(health.yoursMissing), theirs missing \(health.theirsMissing), "
                 + "theirs not allowed \(health.theirsNotAllowed)")
             self.health = health
+            // The pill's lasting mark, and the window beside the call.
+            refreshPillMark()
         }
         if muted != isMuted { isMuted = muted }
         checkStart(call, yours: yours, theirs: theirs, health: health, now: now)
@@ -1384,6 +1508,7 @@ final class MeetingNotesModel {
                 return
             }
             self.record = record
+            saving = CallNotesSaving()
             log("notes: new \(folder?.lastPathComponent ?? "?")")
         }
         // A pause made while this waited its turn belongs to these notes.
@@ -1433,6 +1558,7 @@ final class MeetingNotesModel {
         // Their side, once a sleeping Bluetooth headset is awake.
         theirs = MeetingInput()
         theirsSince = nil
+        theirsAskedAt = nil
         tapWatch = CallTapWatch(silentBetweenWords: CallTapWatch.silentBetweenWords(call.bundleID))
         callTapStartedAt = nil
         theirFormat = format
@@ -1670,6 +1796,7 @@ final class MeetingNotesModel {
         themRetry?.cancel()
         themRetry = nil
         guard case .recording = flow.phase, let theirs else { return }
+        theirsAskedAt = theirsAskedAt ?? Date()
         do {
             let tap = tap ?? CallAudioTap(log: { MeetingDiagnostics.log($0) })
             self.tap = tap
@@ -1687,9 +1814,13 @@ final class MeetingNotesModel {
             }
         } catch {
             log("call tap attempt \(attempt + 1): \(error.localizedDescription)")
-            guard attempt < 40 else { return }
+            // Never given up while the notes are on: a call whose sound
+            // starts late is still heard from then. Slower after two
+            // minutes, and by then the pill and the panel say the other
+            // side isn't heard (`CallChannelHealth.sinceAsked`).
+            let wait: Duration = attempt < 40 ? .seconds(3) : .seconds(15)
             themRetry = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(3))
+                try? await Task.sleep(for: wait)
                 guard !Task.isCancelled else { return }
                 self?.startThem(call, picked: picked, listeners: listeners, format: format, attempt: attempt + 1)
             }
@@ -1698,14 +1829,18 @@ final class MeetingNotesModel {
 
     /// Starts the voice model on the other side's audio, unless this call
     /// is a one-to-one with a known name or the other side was named as one
-    /// person (nothing to tell apart), the model is off or not here, or the
-    /// call runs on Free (`PlanLimits.tellsVoicesApart`).
+    /// person (nothing to tell apart), or the model is off or not here.
     private func listenForVoices(on track: MeetingTrack) {
         guard voices == nil, let record else { return }
-        let plan = PlanSnapshot.kept(startedOn: record.startedOn, now: CloudNotesService.shared.plan())
-        guard CallVoiceModel.isOn(for: plan), record.otherName == nil, !CallVoices.isNamedAsOne(record) else { return }
+        let wanted = record.otherName == nil && !CallVoices.isNamedAsOne(record)
+        // Wanted, switched on, and the model isn't on this Mac yet (it comes
+        // by itself after launch, and not on a metered network): everyone
+        // on the other side will be "Them", so the card says why.
+        voicesWaitForModel = wanted && CallVoiceModel.isSwitchedOn() && !CallVoiceModel.isInstalled
+        if voicesWaitForModel { log("voices: not told apart, the model isn't here yet") }
+        guard CallVoiceModel.isOn, wanted else { return }
         let (stream, offset) = track.voiceInput()
-        let listener = CallVoiceListener(offset: offset, takesPrints: VoicePrintModel.isOn(for: plan))
+        let listener = CallVoiceListener(offset: offset, takesPrints: VoicePrintModel.isOn())
         voices = listener
         voicesFrom = offset
         voicesNumbering = CallVoices.Numbering()
@@ -1907,8 +2042,10 @@ final class MeetingNotesModel {
         } catch {
             // Nothing past the limit can be kept unsealed: the notes stop
             // there, as they would without the key.
-            log("notes: lock FAILED (\(error.localizedDescription)), stopping")
-            Task { @MainActor [weak self] in self?.send(.stop) }
+            // Said as that (`Event.lockFailed`): a plain stop left the
+            // panel and the page saying the rest was kept for 7 days.
+            log("notes: lock FAILED (\(error.localizedDescription)), stopping; the rest is not kept")
+            Task { @MainActor [weak self] in self?.send(.lockFailed(at: Date())) }
         }
     }
 
@@ -1927,11 +2064,24 @@ final class MeetingNotesModel {
         pendingSave?.cancel()
         pendingSave = nil
         guard let folder, let record else { return }
+        let before = saving
         do {
             try store.saveTranscript(record, in: folder)
+            saving.saved(lines: record.segments.count)
+            if before.isFailing { log("save: working again, \(record.segments.count) line(s) kept") }
         } catch {
+            saving.failed(at: Date())
             log("save FAILED: \(error.localizedDescription)")
+            // Tried again whether or not anybody speaks: the words on
+            // screen are not kept until one works.
+            pendingSave = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(CallNotesSaving.retryEvery))
+                guard !Task.isCancelled else { return }
+                self?.saveNow()
+            }
         }
+        // The pill, the panel and the window beside the call say it.
+        if before.isFailing != saving.isFailing { refreshPillMark() }
     }
 
     /// `keeping` false: the call ended too short to keep. Nothing is
@@ -1960,6 +2110,7 @@ final class MeetingNotesModel {
         self.voices = nil
         mineSince = nil
         theirsSince = nil
+        theirsAskedAt = nil
         callTapStartedAt = nil
         theirFormat = nil
         sidesLoggedAt = nil
@@ -1988,6 +2139,7 @@ final class MeetingNotesModel {
         mute?.stop()
         let languages = (me?.languages ?? []) + (them?.languages ?? [])
 
+        voicesWaitForModel = false
         guard let folder, var record else {
             splittingVoices = false
             live.learning(false)
@@ -2035,6 +2187,28 @@ final class MeetingNotesModel {
         summarise(record, in: folder, announce: true)
     }
 
+    /// "Keep it" on a call that was dropped for being short: its folder is
+    /// still here until `discardSoon` runs, so the drop is taken back and
+    /// the call is written up like any other. The voices were let go when
+    /// it was dropped, so the other side stays one voice.
+    private func keepShortCall() async {
+        guard let folder, var record, record.droppedAt != nil else {
+            log("notes: short call was already gone, nothing to keep")
+            send(.failed(CallNotesPanel.shortCallGone))
+            return
+        }
+        summaries[folder]?.cancel()
+        summaries[folder] = nil
+        record.droppedAt = nil
+        await Self.respell(&record, store: store, log: log)
+        self.record = record
+        saveNow()
+        log("notes: short call (\(Int(record.duration(at: Date())))s) kept by hand")
+        madeCallsPage?.refreshIfOpen()
+        recentCalls.refresh()
+        summarise(record, in: folder, announce: true)
+    }
+
     /// The names the call in `folder` holds in memory now, given while it
     /// was being ended.
     private func named(in folder: URL) -> [MeetingVoiceName]? {
@@ -2067,10 +2241,13 @@ final class MeetingNotesModel {
         remove(folder)
     }
 
+    /// A short call that wasn't kept goes to the Trash, so its words can
+    /// still be got back after "Keep it" has gone.
     private func remove(_ folder: URL) {
         do {
-            try store.remove(folder)
-            log("notes: short call removed")
+            let went = try store.trash(folder)
+            log(went == .trashed ? "notes: short call moved to the Trash"
+                                 : "notes: short call removed, the Trash wouldn't take it")
         } catch {
             log("notes: short call remove FAILED: \(error.localizedDescription)")
         }
@@ -2117,7 +2294,7 @@ final class MeetingNotesModel {
                     }
                 }
                 do {
-                    try store.saveTopic(written?.title, in: folder)
+                    try store.saveTopic(page.title, in: folder)
                 } catch {
                     log("summary: title not saved: \(error.localizedDescription)")
                 }
@@ -2130,14 +2307,14 @@ final class MeetingNotesModel {
                     let notesWritten: UsageEvent.NotesWritten = switch self.readyOutcome {
                     case .notes: page.writer?.place == .online ? .online : .mac
                     case .later: .later
-                    case .tooLittleSaid: .none
+                    case .tooLittleSaid, .saved: .none
                     }
                     let seconds = (record.endedAt ?? Date()).timeIntervalSince(record.startedAt)
                     UsageCounts.shared.record(.callEnded(minutes: Int((seconds / 60).rounded()),
                                                          notes: notesWritten,
                                                          inPerson: record.isInPerson))
                     self.live.settle(folder, as: .saved(self.readyOutcome, todos: self.savedTodos),
-                                     title: written?.title)
+                                     title: page.title)
                     self.send(.saved(folder: folder.lastPathComponent))
                     // The notch says so for a few seconds; the Mac's own
                     // notification stays in its list, since nobody watches
@@ -2147,12 +2324,24 @@ final class MeetingNotesModel {
                         Notifications.post(title: notice.title, body: notice.body,
                                            identifier: Notifications.ID.notesReady(folder.lastPathComponent),
                                            opensCall: folder.lastPathComponent)
+                    } else if !self.flow.showsOutcome(of: folder.lastPathComponent) {
+                        // A new call was already on, so the notch never
+                        // said how this one came out: the Mac does.
+                        let notice = CallNotesPanel.outcomeNotice(
+                            of: record, ready: self.readyOutcome, todos: self.savedTodos,
+                            why: CallNotesPanel.savedWhy(self.readyOutcome, writer: page.writer))
+                        log("summary: outcome said by the Mac, the notch is on another call")
+                        Notifications.post(title: notice.title, body: notice.body,
+                                           identifier: Notifications.ID.notesOutcome(folder.lastPathComponent),
+                                           opensCall: folder.lastPathComponent)
                     }
                     if case let .ready(name, _) = self.flow.phase, name == folder.lastPathComponent {
                         self.readyNotes = written
+                        self.readyName = page.title
                         self.readyLocked = record.locked.flatMap { part in
                             record.lockedMinutes.map { ReadyLocked(minutes: $0, until: part.keptUntil) }
                         }
+                        self.readySavedWhy = CallNotesPanel.savedWhy(self.readyOutcome, writer: page.writer)
                         self.readyWaiting = page.writer.flatMap { writer in
                             writer.noNotesYet == nil || writer.noNotesYet == .allowanceUsed
                                 ? nil : MeetingFiles.waitingLine(for: writer)
@@ -2170,11 +2359,35 @@ final class MeetingNotesModel {
                         }
                     }
                 }
+                if !announce {
+                    // A call finished at launch, after a quit or a crash:
+                    // the notch has nothing to say it with, so the Mac does.
+                    let ready = CallNotesPanel.ready(of: record, notes: written, writer: page.writer)
+                    let notice = CallNotesPanel.outcomeNotice(
+                        of: record, ready: ready, todos: written?.todos.count ?? 0,
+                        why: CallNotesPanel.savedWhy(ready, writer: page.writer))
+                    let name = folder.lastPathComponent
+                    Notifications.post(title: notice.title, body: notice.body,
+                                       identifier: ready == .notes ? Notifications.ID.notesReady(name)
+                                                                   : Notifications.ID.notesOutcome(name),
+                                       opensCall: name)
+                }
                 self?.madeCallsPage?.refreshIfOpen()
                 self?.recentCalls.refresh()
             } catch {
                 log("summary: save FAILED: \(error.localizedDescription)")
-                if announce { self?.send(.failed(CallLive.Stopped.notSaved)) }
+                if announce, let self {
+                    self.send(.failed(self.saving.stoppedLine(lines: record.segments.count)))
+                }
+                // The panel says a failure only while it is on that call.
+                var said = false
+                if announce, let self, case .failed = self.flow.phase { said = true }
+                if !said {
+                    let notice = CallNotesPanel.notSavedNotice(of: record)
+                    Notifications.post(title: notice.title, body: notice.body,
+                                       identifier: Notifications.ID.notesOutcome(folder.lastPathComponent),
+                                       opensCall: folder.lastPathComponent)
+                }
             }
             self?.summaries[folder] = nil
         }
@@ -2211,15 +2424,17 @@ final class MeetingNotesModel {
     ///
     /// Written by Claude first, when the person saved their own Anthropic
     /// key (`OwnKeyNotesService`), on any plan. Then online, for a
-    /// subscriber who has notes online (`CloudNotesService`), and by the Mac
-    /// whenever they aren't, a failure included, without a word. When the
+    /// subscriber who has notes online (`CloudNotesService`). When the
     /// person's key was asked and didn't work, the page says why
     /// (`MeetingNotesWriter.ownKeyProblem`).
     ///
-    /// A Mac that can't write notes (no Apple Intelligence) keeps the call
-    /// waiting instead, when waiting can bring notes: offline, a failure, or
-    /// this month's online notes used. They are written online later
-    /// (`CloudNotesRedo`), and the page says when.
+    /// Only Lifetime, and a copy with no online notes, have the Mac write
+    /// them when they aren't written online (`PlanLimits.writesNotesOnMac`):
+    /// Apple's model writes notes too poor to give. Every other call gets
+    /// its transcript and a title alone (`titleOnly`), and waits for notes
+    /// online when waiting can bring them: offline, a failure, or this
+    /// month's online notes used (`CloudNotesRedo`). So does a Lifetime
+    /// Mac that can't write notes; the page says when.
     static func notesPage(for record: MeetingRecord, log: @escaping (String) -> Void) async -> WrittenNotes {
         var writer: MeetingNotesWriter?
         var allowanceUntil: Date?
@@ -2255,7 +2470,7 @@ final class MeetingNotesModel {
             writer = nil
             missed = .mac(.hiddenSwitchOff)
         case .mac(.offline):
-            writer = .mac(at: Date(), waitsForOnline: true, why: .offline, plan: plan)
+            writer = .mac(at: Date(), why: .offline, plan: plan)
             missed = .mac(.offline)
         case .mac(.allowanceUsed(let until)):
             writer = .mac(at: Date(), why: .allowanceUsed, plan: plan, backOn: until)
@@ -2269,6 +2484,16 @@ final class MeetingNotesModel {
             missed = .failed
         }
 
+        guard missed == .mac(.hiddenSwitchOff) || plan.limits.writesNotesOnMac else {
+            // Kept waiting for notes online, when waiting can bring them.
+            if var waiting = CloudNotesRedo.withoutNotes(missed, now: Date()) {
+                waiting.plan = plan
+                writer = waiting
+                log("notes online: waiting, \(waiting.noNotesYet?.rawValue ?? "")"
+                    + (waiting.notBefore.map { " until \($0.formatted(.iso8601))" } ?? ""))
+            }
+            return await titleOnly(record, writer: marked(writer), allowanceUntil: allowanceUntil, log: log)
+        }
         let source = MeetingNotesSource(record, canRead: CallNotesWriter.canRead)
         if source.record.languages != record.languages || !source.unreadable.isEmpty {
             log("summary: written in \(source.record.languages.joined(separator: " + "))"
@@ -2289,17 +2514,27 @@ final class MeetingNotesModel {
         case .noModel(let availability):
             let reason = MeetingSummarizer.noModelReason(availability)
             log("summary: none — \(reason)")
-            if var waiting = writer.flatMap({ _ in CloudNotesRedo.withoutNotes(missed, now: Date()) }) {
-                waiting.plan = plan
-                writer = waiting
-                log("notes online: waiting, \(waiting.noNotesYet?.rawValue ?? "")"
-                    + (waiting.notBefore.map { " until \($0.formatted(.iso8601))" } ?? ""))
-            }
             writer = marked(writer)
             return WrittenNotes(page: MeetingFiles.notesPage(for: record, notes: nil, unavailableReason: reason,
                                                              writer: writer, noModel: availability),
                                 notes: nil, writer: writer, allowanceUntil: allowanceUntil)
         }
+    }
+
+    /// The page of a call that gets no notes from the Mac: its transcript,
+    /// named by Apple's model from its first words when nothing names it
+    /// already, or by the day and time when the model can't
+    /// (`MeetingFiles.whenTitle`). Every such call used to be "Call in
+    /// WhatsApp", the same as the one before.
+    private static func titleOnly(_ record: MeetingRecord, writer: MeetingNotesWriter?, allowanceUntil: Date?,
+                                  log: @escaping (String) -> Void) async -> WrittenNotes {
+        var named = record
+        if !MeetingFiles.titleIsAName(record) {
+            let source = MeetingNotesSource(record, canRead: CallNotesWriter.canRead).record
+            named.topic = await MeetingSummarizer.title(for: source, log: log) ?? MeetingFiles.whenTitle(of: record)
+        }
+        return WrittenNotes(page: MeetingFiles.notesPage(for: named, notes: nil, writer: writer), notes: nil,
+                            writer: writer, allowanceUntil: allowanceUntil, titleOnly: named.topic)
     }
 
     /// A meeting's notes page, and what came with it.
@@ -2313,6 +2548,12 @@ final class MeetingNotesModel {
         /// Until when this month's online notes are used, when the Mac wrote
         /// them for that reason.
         var allowanceUntil: Date?
+        /// The call's name, written for a call that gets no notes.
+        var titleOnly: String?
+
+        /// The call's name: the one its notes gave it, or the one written
+        /// for it alone.
+        var title: String? { notes?.title ?? titleOnly }
     }
 
     // MARK: - Speech

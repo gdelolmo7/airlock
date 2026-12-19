@@ -2,14 +2,15 @@ import AppKit
 import AirlockCore
 import SwiftUI
 
-/// "What each plan writes": the same made-up call, written by Free, Plus
-/// and Pro (`NotesComparisonSample`). Opened by "See what Plus writes"
-/// beside notes the Mac wrote, on a Mac that can't write notes, and from
-/// Settings › Plans.
+/// "What each plan writes": the same made-up call on Free and on Pro
+/// (`NotesComparisonSample`). Free keeps its transcript and a title; Pro
+/// writes its notes. Opened by "See what Pro writes" beside a call without
+/// notes, and from Settings › Plans. Lifetime is not shown: the app never
+/// offers it.
 ///
-/// What it shows was written once, by each plan's own model, and ships with
-/// the app: opening it asks nothing of the network or of the Mac's model,
-/// and none of the person's own calls is in it.
+/// What it shows was written once, by Pro's own model, and ships with the
+/// app: opening it asks nothing of the network or of the Mac's model, and
+/// none of the person's own calls is in it.
 @MainActor
 final class NotesComparisonWindowController {
     static let shared = NotesComparisonWindowController()
@@ -18,8 +19,8 @@ final class NotesComparisonWindowController {
     private var hosting: NSHostingController<NotesComparisonView>?
     private var showPlans: @MainActor () -> Void = {}
 
-    /// `plan` is the one this Mac is on: its tile says "Yours", the page
-    /// opens on the plan above it, and the foot offers only what is above it.
+    /// `plan` is the one this Mac is on: its tile says "Yours", and the foot
+    /// offers Pro only to Free.
     func show(plan: AirlockPlan, showPlans: @escaping @MainActor () -> Void) {
         self.showPlans = showPlans
         let view = NotesComparisonView(plan: plan,
@@ -57,11 +58,9 @@ final class NotesComparisonWindowController {
     }
 }
 
-/// Three plan tiles across the top, each saying where its notes are written,
-/// how much of the call they heard, how many to-dos they found and whether
-/// they told the voices apart; under
-/// them, the notes of the one picked, as one readable page. The foot offers
-/// only plans above the one this Mac is on.
+/// Two plan tiles across the top, each saying what it keeps of a call, how
+/// much of it, and whether the voices were told apart; under them, what the
+/// one picked keeps, as one readable page. The foot offers Pro to Free.
 struct NotesComparisonView: View {
     static let size = NSSize(width: 840, height: 800)
 
@@ -70,14 +69,13 @@ struct NotesComparisonView: View {
     let showPlans: @MainActor () -> Void
     @State private var picked: AirlockPlan
 
-    /// `picked` is the state gallery's; the window opens on the plan above
-    /// the one this Mac is on, or on Pro for Pro.
+    /// `picked` is the state gallery's; the window opens on Pro.
     init(plan: AirlockPlan, picked: AirlockPlan? = nil,
          close: @escaping @MainActor () -> Void, showPlans: @escaping @MainActor () -> Void) {
         self.plan = plan
         self.close = close
         self.showPlans = showPlans
-        _picked = State(initialValue: picked ?? (plan == .free ? .plus : .pro))
+        _picked = State(initialValue: picked ?? .pro)
     }
 
     var body: some View {
@@ -86,7 +84,7 @@ struct NotesComparisonView: View {
                 .padding(.horizontal, 28)
                 .padding(.top, 34)
             HStack(alignment: .top, spacing: 10) {
-                ForEach(AirlockPlan.allCases, id: \.self) { tile in
+                ForEach(AirlockPlan.offered, id: \.self) { tile in
                     NotesComparisonTile(plan: tile, picked: picked == tile, yours: plan == tile) {
                         picked = tile
                     }
@@ -99,7 +97,13 @@ struct NotesComparisonView: View {
                 .frame(height: 1)
                 .padding(.top, 18)
             ScrollView {
-                NotesComparisonPage(plan: picked)
+                Group {
+                    if picked == .free {
+                        NotesComparisonFreePage()
+                    } else {
+                        NotesComparisonPage(plan: picked)
+                    }
+                }
                     .frame(maxWidth: 640)
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 28)
@@ -125,7 +129,7 @@ struct NotesComparisonView: View {
                     .font(Theme.chrome(19, .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .accessibilityAddTraits(.isHeader)
-                Text("The same \(NotesComparisonSample.minutes)-minute call, written by each plan. Pick one to read its notes. An example call, not one of yours.")
+                Text("The same \(NotesComparisonSample.minutes)-minute call on each plan. Pick one to see what it keeps. An example call, not one of yours.")
                     .font(Theme.chrome(13))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -142,27 +146,24 @@ struct NotesComparisonView: View {
         }
     }
 
-    /// Where the notes are written, and only the plans above this Mac's.
+    /// Where each plan's words are kept and written, and Pro for Free.
     private var foot: some View {
         HStack(spacing: 10) {
-            Text("Free notes are written on your Mac and never leave it. Plus and Pro write them online, and no audio is kept.")
+            Text("Free keeps the transcript and gives the call a title, on your Mac. Pro writes the notes online, and no audio is kept.")
                 .font(Theme.chrome(12))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 12)
             if plan == .free {
-                CallNotesOfferButton("Get Plus", tone: .plus, action: showPlans)
-            }
-            if plan != .pro {
                 CallNotesOfferButton("Get Pro", tone: .pro, action: showPlans)
             }
         }
     }
 }
 
-/// One plan, as a tile to pick: its name and tag, where its notes are
-/// written and by what, how much of the call they heard, how many to-dos
-/// they found, and whether each voice was told apart. The picked one takes
+/// One plan, as a tile to pick: its name and tag, what it keeps of a call
+/// and where, how much of the call it heard, and whether each voice was
+/// told apart. The picked one takes
 /// its plan's colour.
 private struct NotesComparisonTile: View {
     let plan: AirlockPlan
@@ -191,7 +192,7 @@ private struct NotesComparisonTile: View {
                             .background(Capsule().fill(Color.white.opacity(0.08)))
                     }
                 }
-                fact(written, symbol: plan == .free ? "laptopcomputer" : "cloud")
+                fact(written, symbol: plan.notesOnline ? "cloud" : "laptopcomputer")
                     .padding(.top, 10)
                 fact(heard, symbol: "waveform")
                     .padding(.top, 5)
@@ -234,21 +235,68 @@ private struct NotesComparisonTile: View {
 
     private var written: String {
         switch plan {
-        case .free, .lifetime: String(localized: "On your Mac, basic model")
-        case .plus: String(localized: "Online, a better model")
-        case .pro: String(localized: "Online, the best model")
+        case .free: String(localized: "A title, no notes")
+        case .lifetime: String(localized: "On your Mac, basic model")
+        case .pro: String(localized: "Notes online, the best model")
         }
     }
 
     /// Every plan heard the whole example: it is shorter than Free's limit.
     private var heard: String { String(localized: "The whole call") }
 
-    /// Who said what: `PlanLimits.tellsVoicesApart`, said as the transcript
-    /// shows it.
-    private var voices: String {
-        PlanSnapshot(plan: plan, isPaid: plan != .free).limits.tellsVoicesApart
-            ? String(localized: "Each voice told apart")
-            : String(localized: "Everyone else is \u{201C}Them\u{201D}")
+    /// Who said what, the same on every plan.
+    private var voices: String { String(localized: "Each voice told apart") }
+}
+
+/// What Free keeps of the example call: a title and the transcript, and no
+/// notes.
+private struct NotesComparisonFreePage: View {
+    private static let shown = 8
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            box {
+                head("Title", symbol: "textformat")
+                Text(NotesComparisonSample.freeTitle)
+                    .font(Theme.chrome(17, .bold))
+                    .foregroundStyle(Theme.textPrimary)
+                Text("Written on your Mac. No notes and no to-dos.")
+                    .font(Theme.chrome(12))
+                    .foregroundStyle(Theme.textTertiary)
+            }
+            box {
+                head("Transcript", symbol: "text.quote")
+                ForEach(Array(NotesComparisonSample.opening(Self.shown).enumerated()), id: \.offset) { _, line in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(line.who)
+                            .font(Theme.chrome(12, .semibold))
+                            .foregroundStyle(Theme.textTertiary)
+                            .frame(width: 48, alignment: .leading)
+                        Text(line.text)
+                            .font(Theme.chrome(13))
+                            .foregroundStyle(Theme.textPrimary.opacity(0.88))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Text("…and the rest of the call, word for word.")
+                    .font(Theme.chrome(12))
+                    .foregroundStyle(Theme.textTertiary)
+            }
+        }
+    }
+
+    private func box(@ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 10, content: content)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.03)))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
+    }
+
+    private func head(_ title: LocalizedStringKey, symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .font(Theme.chrome(13, .semibold))
+            .foregroundStyle(Theme.textSecondary)
     }
 }
 

@@ -85,8 +85,8 @@ public struct CalendarAccessCard: Equatable, Sendable {
 
 /// How wide one day of the week strip is, so the strip shows only whole days.
 ///
-/// A fixed 30pt cell in a column whose width is the person's own setting left
-/// a sliver of a tenth day at the right edge, which reads as a rendering
+/// A fixed cell in a panel whose width is the person's own setting left a
+/// sliver of one more day at the right edge, which reads as a rendering
 /// mistake. Instead the cells share the width out: as many whole days as fit at
 /// the minimum, each widened a little to fill the rest.
 public enum DayStripFit {

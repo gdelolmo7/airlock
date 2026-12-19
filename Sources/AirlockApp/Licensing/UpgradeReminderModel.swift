@@ -12,7 +12,7 @@ import os
 /// pure: the preferences, the clock, and when the panel opens and closes.
 ///
 /// **Shown when the panel opens, gone when it closes, and back at every open
-/// until it is answered** with "Not now" or "See Plus". It never opens the
+/// until it is answered** with "Not now" or "See Pro". It never opens the
 /// notch by itself (only a gate or a question may), never plays a sound, and
 /// is never drawn instead of the widgets.
 @MainActor
@@ -35,7 +35,7 @@ final class UpgradeReminderModel {
     /// The parts of Airlock this Mac uses now, for the week's card.
     @ObservationIgnored var uses: () -> Set<UpgradeReminder.Use> = { [] }
     /// Opens Settings › Plans.
-    @ObservationIgnored var onSeePlus: () -> Void = {}
+    @ObservationIgnored var onSeePro: () -> Void = {}
     /// A card came on screen (once, not at each open it comes back at), and
     /// "Not now" on one, for usage counts. The gallery's model never calls them.
     @ObservationIgnored var onShown: (UpgradeReminder.Kind) -> Void = { _ in }
@@ -73,17 +73,6 @@ final class UpgradeReminderModel {
     }
 
     // MARK: - What happened
-
-    /// The clipboard let copies go for Free's limit.
-    func copiesLetGo(_ count: Int, now: Date = Date()) {
-        guard count > 0 else { return }
-        change { $0.copiesLetGo(count, now: now) }
-    }
-
-    /// An agent asked in its own terminal because another had the notch.
-    func agentAskedInTerminal(asking: String, answering: String?, now: Date = Date()) {
-        change { $0.agentAskedInTerminal(asking: asking, answering: answering, now: now) }
-    }
 
     /// A call's notes stopped at Free's limit.
     func notesStopped(now: Date = Date()) {
@@ -131,11 +120,11 @@ final class UpgradeReminderModel {
 
     // MARK: - The buttons
 
-    func seePlus() {
-        if let card { Self.log.info("free reminder: see plus (\(card.kind.rawValue, privacy: .public))") }
+    func seePro() {
+        if let card { Self.log.info("free reminder: see pro (\(card.kind.rawValue, privacy: .public))") }
         card = nil
         change { $0.answered() }
-        onSeePlus()
+        onSeePro()
     }
 
     func notNow(now: Date = Date()) {

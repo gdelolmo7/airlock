@@ -45,7 +45,7 @@ public struct DropPocket: Equatable, Sendable {
     /// enough that the box is up before the pointer reaches the menu bar.
     public static let opensWithin: CGFloat = 200
     /// How far it may then wander down before the box goes: past the bottom
-    /// of the tallest box (both rows, about 330 points on a tall notch), with
+    /// of the tallest box (both rows, about 270 points on a tall notch), with
     /// room to spare, so reaching for the actions never shuts it.
     public static let closesBeyond: CGFloat = 380
     /// How far it may wander past either side of the panel's column, once the
@@ -188,36 +188,50 @@ public enum DropPocketTarget: Hashable, Sendable {
     /// One of the chips: a copy in another format, or something done to it.
     /// What was dragged stays where it was.
     case choice(DropChoice)
+
+    /// What a drop here does, said beside the cloud before it lands. `count`
+    /// is how many items are on the drag.
+    public func caption(count: Int) -> String {
+        let many = count > 1
+        switch self {
+        case .shelf:
+            return many ? String(localized: "Drop to keep them here") : String(localized: "Drop to keep it here")
+        case .airDrop:
+            return many ? String(localized: "Send them with AirDrop") : String(localized: "Send it with AirDrop")
+        case .choice(let choice):
+            return choice.caption(count: count)
+        }
+    }
 }
 
-/// The box's arithmetic: the shelf and AirDrop side by side, and under them a
-/// sentence, the formats, a thin line, and the actions (`DropOffer`). The
-/// view draws from this and the drop is routed by it, so the place that lights
-/// up is the place a drop lands.
+extension DropOffer {
+    /// The last row, left to right: AirDrop, then the actions. The view draws
+    /// this list and the drop is routed by it.
+    public var boxes: [DropPocketTarget] { [.airDrop] + actions.map(DropPocketTarget.choice) }
+}
+
+/// The box's arithmetic, in the order of the Shelf tab: the shelf across the
+/// top, under it the formats, and last a row of equal boxes, AirDrop first and
+/// then the actions (`DropOffer`). The view draws from this and the drop is
+/// routed by it, so the place that lights up is the place a drop lands.
 ///
 /// Rectangles in the box's top-left space, the content inside the island's
 /// black. `top` is room under the notch's own black, which the box hangs from.
 public struct DropPocketLayout: Equatable, Sendable {
     public static let width: CGFloat = 540
     public static let top: CGFloat = 8
-    public static let tileHeight: CGFloat = 110
-    public static let tileGap: CGFloat = 10
-    public static let airDropWidth: CGFloat = 120
-    /// From the tiles down to the sentence over the chips.
-    public static let rowGap: CGFloat = 12
-    public static let captionHeight: CGFloat = 16
-    public static let captionGap: CGFloat = 8
-    /// Above and below the line between the two rows.
-    public static let separatorGap: CGFloat = 10
-    public static let separatorHeight: CGFloat = 1
+    public static let shelfHeight: CGFloat = 84
+    /// Between the rows, and between the boxes of the last one.
+    public static let gap: CGFloat = 8
     /// The formats are one joined strip: a ground `stripHeight` high, its
     /// choices inset in it and `stripSpacing` apart.
     public static let stripHeight: CGFloat = 46
     public static let stripInset: CGFloat = 4
     public static let stripSpacing: CGFloat = 4
-    /// The actions are boxes side by side, icon over words.
-    public static let actionHeight: CGFloat = 62
-    public static let actionSpacing: CGFloat = 8
+    /// The boxes of the last row: icon over words, or, when AirDrop has the
+    /// row to itself, one low box with the two side by side.
+    public static let boxHeight: CGFloat = 62
+    public static let aloneHeight: CGFloat = 40
 
     /// How many chips each row carries.
     public let formats: Int
@@ -233,35 +247,18 @@ public struct DropPocketLayout: Equatable, Sendable {
     }
 
     /// The box's content inside the island. With the kit's insets round it the
-    /// black is about 570 by 166 points on a 32-point notch, 76 more with the
-    /// strip of formats and 83 more again with the actions.
-    public var size: CGSize {
-        CGSize(width: Self.width, height: (actionRow ?? formatRow ?? airDrop).maxY)
-    }
+    /// black is about 570 by 188 points on a 32-point notch, 54 more with the
+    /// strip of formats and 22 more again with actions beside AirDrop.
+    public var size: CGSize { CGSize(width: Self.width, height: boxRow.maxY) }
 
-    /// The wide tile, on the side the file is most likely to land.
     public var shelf: CGRect {
-        CGRect(x: 0, y: Self.top,
-               width: Self.width - Self.tileGap - Self.airDropWidth, height: Self.tileHeight)
+        CGRect(x: 0, y: Self.top, width: Self.width, height: Self.shelfHeight)
     }
-
-    public var airDrop: CGRect {
-        CGRect(x: Self.width - Self.airDropWidth, y: Self.top,
-               width: Self.airDropWidth, height: Self.tileHeight)
-    }
-
-    /// "Or drop on one of these…", or what the chip under the file does.
-    public var caption: CGRect? {
-        guard formats + actions > 0 else { return nil }
-        return CGRect(x: 0, y: shelf.maxY + Self.rowGap, width: Self.width, height: Self.captionHeight)
-    }
-
-    private var firstRowY: CGFloat? { caption.map { $0.maxY + Self.captionGap } }
 
     /// The formats' strip, its ground included.
     public var formatRow: CGRect? {
-        guard formats > 0, let y = firstRowY else { return nil }
-        return CGRect(x: 0, y: y, width: Self.width, height: Self.stripHeight)
+        guard formats > 0 else { return nil }
+        return CGRect(x: 0, y: shelf.maxY + Self.gap, width: Self.width, height: Self.stripHeight)
     }
 
     /// Where the format choices sit inside the strip, laid out across it by
@@ -270,19 +267,14 @@ public struct DropPocketLayout: Equatable, Sendable {
         formatRow?.insetBy(dx: Self.stripInset, dy: Self.stripInset)
     }
 
-    /// The line between the rows, only when there are two.
-    public var separator: CGRect? {
-        guard let formatRow, actions > 0 else { return nil }
-        return CGRect(x: 0, y: formatRow.maxY + Self.separatorGap,
-                      width: Self.width, height: Self.separatorHeight)
-    }
+    /// No actions: AirDrop has the last row to itself.
+    public var airDropIsAlone: Bool { actions == 0 }
 
-    /// The actions, under the line, or in the first row's place when the drag
-    /// has no formats.
-    public var actionRow: CGRect? {
-        guard actions > 0 else { return nil }
-        let y = separator.map { $0.maxY + Self.separatorGap } ?? firstRowY
-        return y.map { CGRect(x: 0, y: $0, width: Self.width, height: Self.actionHeight) }
+    /// The last row: AirDrop and the actions, sharing the width equally by
+    /// `PictureRowLayout` with `gap`.
+    public var boxRow: CGRect {
+        CGRect(x: 0, y: (formatRow ?? shelf).maxY + Self.gap,
+               width: Self.width, height: airDropIsAlone ? Self.aloneHeight : Self.boxHeight)
     }
 
     /// Where a drop at `point`, in the box's top-left space, goes. AirDrop and
@@ -290,13 +282,15 @@ public struct DropPocketLayout: Equatable, Sendable {
     /// gaps and the margin round the box included: it is the harmless place,
     /// and all the box was before it had anything else.
     public func target(at point: CGPoint, offer: DropOffer) -> DropPocketTarget {
-        if airDrop.contains(point) { return .airDrop }
-        for (row, chips, spacing) in [(formatChips, offer.formats, Self.stripSpacing),
-                                      (actionRow, offer.actions, Self.actionSpacing)] {
+        let rows: [(CGRect?, [DropPocketTarget], CGFloat)] = [
+            (formatChips, offer.formats.map(DropPocketTarget.choice), Self.stripSpacing),
+            (boxRow, offer.boxes, Self.gap),
+        ]
+        for (row, places, spacing) in rows {
             guard let row, point.y >= row.minY, point.y <= row.maxY,
                   let index = PictureRowLayout.index(atX: point.x - row.minX, rowWidth: row.width,
-                                                     count: chips.count, spacing: spacing) else { continue }
-            return .choice(chips[index])
+                                                     count: places.count, spacing: spacing) else { continue }
+            return places[index]
         }
         return .shelf
     }
@@ -307,22 +301,18 @@ public struct DropPocketNote: Equatable, Sendable {
     public let line: String
     /// False when nothing came of the drop, and `line` says why.
     public let ok: Bool
-    /// The plan a "See Plus" button beside the line opens Plans on, after a
-    /// drop on a chip the plan leaves out (`SeePlanOffer`). Nil for no button.
-    public let seePlan: AirlockPlan?
     /// Where a chip's work is, which the little cloud beside the line acts
     /// out. `.none` for everything that isn't work: the shelf, AirDrop, a
-    /// locked chip, a refusal.
+    /// refusal.
     public let work: Work
 
     public enum Work: Equatable, Sendable {
         case none, going, finished, failed
     }
 
-    public init(line: String, ok: Bool, seePlan: AirlockPlan? = nil, work: Work = .none) {
+    public init(line: String, ok: Bool, work: Work = .none) {
         self.line = line
         self.ok = ok
-        self.seePlan = seePlan
         self.work = work
     }
 
@@ -342,6 +332,21 @@ public struct DropPocketNote: Equatable, Sendable {
         }
     }
 
+    /// Files let go over the shelf, while they are still being copied onto
+    /// it. "Kept on the shelf" used to be said here, before the copy had
+    /// happened, and stayed said when the copy then failed.
+    public static func keeping(count: Int) -> DropPocketNote {
+        DropPocketNote(line: count > 1 ? String(localized: "Putting them on the shelf")
+                                       : String(localized: "Putting it on the shelf"),
+                       ok: true, work: .going)
+    }
+
+    /// The copy onto the shelf ended: kept, or why not, in the shelf's own
+    /// words. Some kept and some not is still a reason to read.
+    public static func shelfEnded(_ result: TrayIngestResult) -> DropPocketNote {
+        result.message.map(DropPocketNote.failed) ?? done(.shelf, count: result.added)
+    }
+
     /// A chip's work ended well. Copied words go to the clipboard, where
     /// nothing shows them, so that line says where they are, and where
     /// written-out words are kept as well.
@@ -358,46 +363,41 @@ public struct DropPocketNote: Equatable, Sendable {
         DropPocketNote(line: reason, ok: false, work: .failed)
     }
 
-    /// A drop on a chip the plan leaves out. The file stays where it was,
-    /// and the line says what the chip needs.
-    ///
-    /// `offerPlan` adds the "See Plus" button (`SeePlanOffer.isDue`).
-    public static func locked(_ choice: DropChoice, offerPlan: Bool = false) -> DropPocketNote {
-        let plan = offerPlan ? choice.needs : nil
-        let why = choice.lockedCaption ?? String(localized: "That chip isn't in this plan")
-        return DropPocketNote(line: why + ".", ok: true, seePlan: plan)
-    }
-
-    /// `reason` is the tray's own message, when it left one.
-    public static func refused(_ reason: String?) -> DropPocketNote {
-        DropPocketNote(line: reason ?? String(localized: "That couldn't go on the shelf."), ok: false)
-    }
-}
-
-/// The "See Plus" button after a drop on a chip the plan leaves out: a way
-/// from "this comes with Plus" to what Plus is, at most once a day so a
-/// second drop on the same chip is not a second sales pitch.
-public enum SeePlanOffer {
-    public static let key = "dropBox.seePlanShownAt"
-    public static let every: TimeInterval = 24 * 60 * 60
-    /// The box stays this long with the button, against `DropPocket.refusedFor`
-    /// without: enough to read the line and move to the button.
-    public static let holdFor: TimeInterval = 6
-
-    /// Whether a drop at `now` gets the button, the last one having shown at
-    /// `lastShown` (nil: never). A clock that went backwards counts as due.
-    public static func isDue(lastShown: Date?, now: Date) -> Bool {
-        guard let lastShown else { return true }
-        let since = now.timeIntervalSince(lastShown)
-        return since < 0 || since >= every
-    }
-
-    /// Reads the last showing, says whether this one is due, and if it is,
-    /// records it.
-    public static func take(_ defaults: UserDefaults = .standard, now: Date = Date()) -> Bool {
-        let last = defaults.object(forKey: key) as? Date
-        guard isDue(lastShown: last, now: now) else { return false }
-        defaults.set(now, forKey: key)
-        return true
+    /// `reason` is why THIS drop was refused, when its place gave one. With
+    /// none, the line still names the place: an AirDrop that didn't start is
+    /// not something that "couldn't go on the shelf".
+    public static func refused(_ reason: String?, on target: DropPocketTarget = .shelf) -> DropPocketNote {
+        if let reason { return DropPocketNote(line: reason, ok: false) }
+        switch target {
+        case .shelf:
+            return DropPocketNote(line: String(localized: "That couldn't go on the shelf."), ok: false)
+        case .airDrop:
+            return DropPocketNote(line: String(localized: "That couldn't be sent with AirDrop."), ok: false)
+        case .choice:
+            return DropPocketNote(line: String(localized: "Nothing could be made from that."), ok: false)
+        }
     }
 }
+
+/// Why the shelf refused a drop before anything was copied, each in its own
+/// words. The drop box used to show whatever the shelf had last complained
+/// about, which could be an earlier drop's problem, or nothing.
+public enum ShelfRefusal {
+    /// Everything dragged is on the shelf already (a tile dragged out and
+    /// let go over the shelf again).
+    public static func alreadyThere(count: Int) -> String {
+        count > 1 ? String(localized: "Those are already on the shelf.")
+                  : String(localized: "That's already on the shelf.")
+    }
+
+    /// A drag that is not a file or a picture: what it is, and what to drag
+    /// instead (`TrayDropKind.explanation`). Nil for the kinds the shelf takes.
+    public static func notAFile(_ kind: TrayDropKind) -> String? {
+        kind.isSupported ? nil : kind.explanation
+    }
+
+    /// The Mac notification for a copy that failed after the drop box had
+    /// gone: by then nothing on screen says the file never arrived.
+    public static var lateTitle: String { String(localized: "A file didn't reach the shelf") }
+}
+

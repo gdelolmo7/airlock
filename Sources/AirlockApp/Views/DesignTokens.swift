@@ -133,7 +133,7 @@ enum Theme {
     /// title clips out of its container, the calendar week strip collapses to
     /// ellipses, and device names truncate — because this scales fonts and not
     /// the containers around them, several of which are hard-coded (104pt
-    /// artwork, 30pt calendar cell). A control whose top setting looks broken is
+    /// artwork, 40pt calendar cell). A control whose top setting looks broken is
     /// worse than a narrower one that always looks right.
     ///
     /// Reaching a genuine 200% means scaling those frames too, and probably a

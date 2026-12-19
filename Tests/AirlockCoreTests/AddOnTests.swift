@@ -51,7 +51,7 @@ final class AddOnTests: XCTestCase {
     }
 
     func testOnlyMeetingNotesCarriesAPlanBadge() {
-        XCTAssertEqual(AddOn.meetingNotes.planBadge, "Plus for full notes")
+        XCTAssertEqual(AddOn.meetingNotes.planBadge, "Pro for full notes")
         for addOn in AddOn.allCases where addOn != .meetingNotes {
             XCTAssertNil(addOn.planBadge, "\(addOn)")
         }

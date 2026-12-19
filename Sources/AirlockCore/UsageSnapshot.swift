@@ -72,16 +72,28 @@ public struct UsageSnapshot: Codable, Sendable, Equatable {
     }
 
     public static func load(from url: URL = defaultCacheURL()) -> UsageSnapshot? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .millisecondsSince1970
-        return try? decoder.decode(UsageSnapshot.self, from: data)
+        OwnerOnlyJSON.load(UsageSnapshot.self, from: url)
     }
 
     public func save(to url: URL = Self.defaultCacheURL()) throws {
+        try OwnerOnlyJSON.save(self, to: url)
+    }
+}
+
+/// A small cache file only its owner can read: dates as milliseconds, written
+/// whole, in a 0700 folder.
+enum OwnerOnlyJSON {
+    static func load<Value: Decodable>(_ type: Value.Type, from url: URL) -> Value? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        return try? decoder.decode(type, from: data)
+    }
+
+    static func save<Value: Encodable>(_ value: Value, to url: URL) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .millisecondsSince1970
-        let data = try encoder.encode(self)
+        let data = try encoder.encode(value)
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700])

@@ -160,6 +160,38 @@ final class CallVoiceDownloadTests: XCTestCase {
         XCTAssertTrue(said.allSatisfy { !$0.contains("example.invalid") }, "the log never carries an address")
     }
 
+    /// Kept off a network that charges for data, the download keeps why, so
+    /// Settings can say what it waits for. Asking for it clears the reason.
+    func testADownloadKeptOffTheNetworkKeepsWhy() async {
+        let refused = URLError(.notConnectedToInternet, userInfo: [
+            NSURLErrorNetworkUnavailableReasonKey: NSNumber(value: URLError.NetworkUnavailableReason.expensive.rawValue)])
+        let server = server()
+        let download = CallVoiceDownload(
+            folder: folder, files: files, source: source, pieceSize: 4,
+            fetch: { url, metered, onBytes in
+                guard metered else { throw refused }
+                return try server.fetch(url, metered, onBytes)
+            },
+            isWanted: { true }, isBusy: { false }, log: { _ in }, verified: {})
+        download.startIfWanted()
+        await download.finish()
+        XCTAssertEqual(download.state, .failed)
+        XCTAssertEqual(download.heldBy, .chargedNetwork)
+
+        download.startIfWanted(asked: true)
+        await download.finish()
+        XCTAssertEqual(download.state, .ready)
+        XCTAssertNil(download.heldBy)
+    }
+
+    func testAServerFaultIsNotAWait() async {
+        let download = download(Server([:]))
+        download.startIfWanted()
+        await download.finish()
+        XCTAssertEqual(download.state, .failed)
+        XCTAssertNil(download.heldBy)
+    }
+
     func testFilesFinishedBeforeAreNotFetchedAgain() async throws {
         let kept = staging.appendingPathComponent("model/weights.bin")
         try FileManager.default.createDirectory(at: kept.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -227,20 +259,13 @@ final class CallVoiceDownloadTests: XCTestCase {
         XCTAssertEqual(Set(server.metered), [true], "Try again may use a metered network")
     }
 
-    // MARK: - The plan
-
-    func testFreeNeverUsesTheModel() throws {
-        let settings = try XCTUnwrap(UserDefaults(suiteName: "airlock-tests-voices-\(UUID().uuidString)"))
-        settings.set(true, forKey: CallVoiceModel.enabledKey)
-        XCTAssertFalse(CallVoiceModel.isOn(for: .free, in: settings))
-        XCTAssertFalse(CallVoiceModel.isOn(for: PlanSnapshot(plan: .free, isPaid: true), in: settings))
-    }
+    // MARK: - The switch
 
     func testTheSwitchIsOnUntilTurnedOff() throws {
         let settings = try XCTUnwrap(UserDefaults(suiteName: "airlock-tests-voices-\(UUID().uuidString)"))
         XCTAssertTrue(CallVoiceModel.isSwitchedOn(in: settings))
         settings.set(false, forKey: CallVoiceModel.enabledKey)
         XCTAssertFalse(CallVoiceModel.isSwitchedOn(in: settings))
-        XCTAssertFalse(CallVoiceModel.isOn(for: PlanSnapshot(plan: .pro, isPaid: true), in: settings))
+        XCTAssertFalse(CallVoiceModel.isOn(in: settings))
     }
 }

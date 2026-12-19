@@ -27,8 +27,8 @@ struct DictationPane: View {
     @AppStorage(MeetingNotesModel.enabledKey) private var callNotesOn = MeetingNotesModel.onByDefault
     @AppStorage(CallLanguage.primaryKey) private var callLocale = ""
     @AppStorage(CallLanguage.secondaryKey) private var callSecondaryLocale = ""
-    /// On unless turned off. On Plus and Pro the voice model downloads by
-    /// itself while it is on (`CallVoiceDownload`).
+    /// On unless turned off. The voice model downloads by itself while
+    /// it is on (`CallVoiceDownload`).
     @AppStorage(CallVoiceModel.enabledKey) private var callVoicesOn = true
     /// "Remember voices": off until turned on. Off forgets everyone.
     @AppStorage(VoicePrintModel.rememberKey) private var remembersVoices = false
@@ -62,18 +62,21 @@ struct DictationPane: View {
 
     /// `callListeners`, when set, stands in for asking the Mac: the state
     /// gallery's pictures do not wait on it.
-    /// Stands in for the words typed under "Words to know", for the state
-    /// gallery's pictures.
+    /// Stands in for the words typed under "Words to know", which the page
+    /// counts, for the state gallery's pictures.
     private let knownWords: [String]?
     /// Stands in for the voice model's download, for the state gallery's
     /// pictures, which never start one.
     private let voiceDownload: CallVoiceDownload.State?
+    /// With it: the network a stand-in download is waiting on.
+    private let voiceHold: VoiceDownloadHold?
     /// Stands in for the people this Mac remembers by voice, for the same
     /// pictures, so none shows this Mac's own.
     private let rememberedPeople: [VoiceBook.Who]?
 
     init(part: Part = .dictation, moreOptions: Bool = false, callListeners: CallListeners? = nil,
          knownWords: [String]? = nil, voiceDownload: CallVoiceDownload.State? = nil,
+         voiceHold: VoiceDownloadHold? = nil,
          rememberedPeople: [VoiceBook.Who]? = nil) {
         self.part = part
         _moreOptions = State(initialValue: moreOptions)
@@ -81,6 +84,7 @@ struct DictationPane: View {
         asksCallListeners = callListeners == nil
         self.knownWords = knownWords
         self.voiceDownload = voiceDownload
+        self.voiceHold = voiceHold
         self.rememberedPeople = rememberedPeople
     }
 
@@ -113,10 +117,7 @@ struct DictationPane: View {
             LookToggleRow("Tap the key to start and stop", isOn: Bindable(dictation).tapToLock)
             LookToggleRow("Play a sound at the start and the end", isOn: Bindable(dictation).playsSounds)
             LookGroupLabel("Words")
-            KnownWordsRow(page: .dictation, preview: knownWords.map { .init(words: $0) })
-                .settingsAnchor(.dictationWords)
-            LearnFromFixesRows()
-                .settingsAnchor(.learnFromFixes)
+            WordsReference(preview: knownWords)
             DictationHistoryRow()
             LookGroupLabel("Spoken commands")
             SpokenCommandsRows()
@@ -147,15 +148,12 @@ struct DictationPane: View {
             pastCallsRow
             LookGroupLabel("Notes")
             if offersNotesOnline { notesOnlineRow } else if showsNotesOnlineTag { notesOnlineTagRow }
-            KnownWordsRow(words: knownWords)
-                .settingsAnchor(.knownWords)
+            WordsReference(preview: knownWords)
             OwnKeyRow(preview: knownWords != nil)
                 .settingsAnchor(.ownClaudeKey)
             LookNote("With a key saved, a finished call's transcript goes from this Mac straight to Anthropic, and never through Airlock's server. The key stays in this Mac's keychain. If the key doesn't work, the notes are written the usual way and say why.")
             callVoicesRows
-            if callVoicesOn, license.map({ $0.entitlement.limits.tellsVoicesApart }) ?? true {
-                rememberVoicesRows
-            }
+            if callVoicesOn { rememberVoicesRows }
         } more: {
             LookGroupLabel("Language")
             callLanguageOptions
@@ -233,7 +231,7 @@ struct DictationPane: View {
     /// the plan and this Mac would write them, not this month's allowance.
     private var notesPlace: NotesPlace {
         NotesPlace.of(online: .init(exists: cloudNotesOn, settingOn: CloudNotesSetting.isOn(notesOnline), blocked: false),
-                      planWritesOnline: license?.entitlement.limits.writesNotesOnline == true,
+                      plan: license?.entitlement.limits ?? PlanSnapshot.free.limits,
                       availability: dictation.cleanupAvailability)
     }
 
@@ -247,7 +245,7 @@ struct DictationPane: View {
     }
 
     /// On a plan that writes notes on the Mac only: the row is there with
-    /// a Plus tag instead of a switch, so what Plus adds is seen where it
+    /// a Pro tag instead of a switch, so what Pro adds is seen where it
     /// would be set, not only on the Plans page.
     private var showsNotesOnlineTag: Bool {
         guard cloudNotesOn, let license else { return false }
@@ -257,10 +255,8 @@ struct DictationPane: View {
     private var notesOnlineTagRow: some View {
         let minutes = PlanLimits.freeNotesListenMinutes
         return LookRow(CloudNotesSetting.title,
-                       subtitle: dictation.cleanupAvailability == .deviceNotEligible
-                           ? String(localized: "The whole call, with notes written online by a better model. On Free: words and transcript for the first \(minutes) minutes, on your Mac.")
-                           : String(localized: "The whole call, with notes written online by a better model. On Free: words, transcript and notes for the first \(minutes) minutes, on your Mac.")) {
-            PlanTagButton(.plus) { settings?.reveal(.plans) }
+                       subtitle: String(localized: "The whole call, with notes and to-dos written online by the best model we've tested. On Free: the transcript and a title for the first \(minutes) minutes, on your Mac.")) {
+            PlanTagButton(.pro) { settings?.reveal(.plans) }
         }
         .settingsAnchor(.notesOnline)
     }
@@ -270,28 +266,23 @@ struct DictationPane: View {
     /// keeps every meeting's transcript on this Mac.
     private var notesOnlineRow: some View {
         LookToggleRow(CloudNotesSetting.title,
-                      subtitle: CloudNotesSetting.subtitle(for: license?.entitlement.license?.plan),
+                      subtitle: CloudNotesSetting.subtitle,
                       isOn: Binding(get: { CloudNotesSetting.isOn(notesOnline) },
                                     set: { CloudNotesService.setSwitch($0) }))
             .settingsAnchor(.notesOnline)
     }
 
-    /// "Tell voices apart": on Free, the row with a Plus tag, so what Plus
-    /// adds is seen where it would be set. On Plus and Pro, the switch, with
-    /// the model's download in its place while it comes.
+    /// "Tell voices apart": the switch, with the model's download in its
+    /// place while it comes.
     @ViewBuilder private var callVoicesRows: some View {
         Group {
-            if license.map({ !$0.entitlement.limits.tellsVoicesApart }) ?? false {
-                callVoicesTagRow
-            } else {
-                switch voiceDownload ?? CallVoiceDownload.shared.state {
-                case let .downloading(fraction) where callVoicesOn:
-                    callVoicesDownloadingRow(fraction)
-                case .failed where callVoicesOn:
-                    callVoicesFailedRow
-                default:
-                    callVoicesRow
-                }
+            switch voiceDownload ?? CallVoiceDownload.shared.state {
+            case let .downloading(fraction) where callVoicesOn:
+                callVoicesDownloadingRow(fraction)
+            case .failed where callVoicesOn:
+                callVoicesFailedRow
+            default:
+                callVoicesRow
             }
         }
         .settingsAnchor(.tellVoicesApart)
@@ -339,9 +330,13 @@ struct DictationPane: View {
                     .frame(width: 90)
             }
         } else if remembersVoices, download == .failed {
+            // Kept off this network, it says what it waits for: trying
+            // again by itself would end the same way (`VoiceDownloadHold`).
+            let hold = CallVoiceDownload.prints.heldBy
             LookRow("Getting the voice-print model ready",
-                    subtitle: String(localized: "It didn't download. Airlock tries again by itself within the hour")) {
-                LookButton("Try again") {
+                    subtitle: hold?.sentence
+                        ?? String(localized: "It didn't download. Airlock tries again by itself within the hour")) {
+                LookButton(hold == nil ? String(localized: "Try again") : VoiceDownloadHold.button) {
                     guard voiceDownload == nil else { return }
                     CallVoiceDownload.prints.startIfWanted(asked: true)
                 }
@@ -393,19 +388,16 @@ struct DictationPane: View {
     }
 
     private var callVoicesFailedRow: some View {
-        LookRow("Tell voices apart",
-                subtitle: String(localized: "The voice model didn't download. Airlock tries again by itself within the hour")) {
-            LookButton("Try again") {
+        // Kept off this network, it says what it waits for: trying again by
+        // itself would end the same way (`VoiceDownloadHold`).
+        let hold = voiceDownload == nil ? CallVoiceDownload.shared.heldBy : voiceHold
+        return LookRow("Tell voices apart",
+                       subtitle: hold?.sentence
+                           ?? String(localized: "The voice model didn't download. Airlock tries again by itself within the hour")) {
+            LookButton(hold == nil ? String(localized: "Try again") : VoiceDownloadHold.button) {
                 guard voiceDownload == nil else { return }
                 CallVoiceDownload.shared.startIfWanted(asked: true)
             }
-        }
-    }
-
-    private var callVoicesTagRow: some View {
-        LookRow("Tell voices apart",
-                subtitle: String(localized: "Numbers the other side of a call Person 1, Person 2\u{2026} by sound, on your Mac. On Free, everyone on the other side is \u{201C}Them\u{201D}.")) {
-            PlanTagButton(.plus) { settings?.reveal(.plans) }
         }
     }
 
@@ -760,11 +752,11 @@ private struct CleanupInstructionsSheet: View {
 struct MeetingNotesPane: View {
     var moreOptions = false
     var callListeners: CallListeners?
-    var knownWords: [String]?
     var voiceDownload: CallVoiceDownload.State?
+    var voiceHold: VoiceDownloadHold?
 
     var body: some View {
         DictationPane(part: .meetingNotes, moreOptions: moreOptions, callListeners: callListeners,
-                      knownWords: knownWords, voiceDownload: voiceDownload)
+                      voiceDownload: voiceDownload, voiceHold: voiceHold)
     }
 }

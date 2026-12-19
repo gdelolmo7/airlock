@@ -54,6 +54,12 @@ public enum WhatsNew {
     /// Written for someone who is not technical: what changes for them on the
     /// Mac, never how.
     public static let catalog: [Notes] = [
+        Notes(version: "1.5.0", title: String(localized: "An inbox for your agents"), items: [
+            Item("tray.full", String(localized: "Agents is an inbox: who needs you comes first. Click one to read its conversation.")),
+            Item("chart.bar", String(localized: "Claude usage for every account, as bars that show when you'd run out.")),
+            Item("square.grid.2x2", String(localized: "Home, Dashboard, the Shelf and the drop box have new, roomier layouts.")),
+            Item("crown", String(localized: "Free has every part of Airlock. Pro, the one paid plan, adds whole calls and notes.")),
+        ]),
         Notes(version: "1.4.0", title: String(localized: "Dictation, your way"), items: [
             Item("mic", String(localized: "Dictation works without Accessibility: your words are copied, and ⌘V pastes them.")),
             Item("globe", String(localized: "Speak your second language and the live words switch to it within a few words.")),

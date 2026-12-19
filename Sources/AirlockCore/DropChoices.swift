@@ -107,15 +107,6 @@ public enum DropChoice: Hashable, Sendable {
         }
     }
 
-    /// The plan it comes with, or nil for every plan. Free sees it with the
-    /// tag; a drop on it keeps the file on the shelf and says why.
-    public var needs: AirlockPlan? {
-        switch self {
-        case .picture(.webp), .cutOut: return .plus
-        default: return nil
-        }
-    }
-
     /// What the chip says. `count` is how many items are on the drag: one
     /// picture becomes "PDF", several become "One PDF". Format names (PNG,
     /// MP4, PDF) read the same in every language; words are translated.
@@ -144,7 +135,7 @@ public enum DropChoice: Hashable, Sendable {
         }
     }
 
-    /// The sentence over the rows while the file is on this chip: what a drop
+    /// The sentence beside the cloud while the file is on this chip: what a drop
     /// here makes, said before the drop rather than discovered after it.
     ///
     /// Every sentence is one whole literal, so a translation can put its
@@ -196,16 +187,6 @@ public enum DropChoice: Hashable, Sendable {
             return String(localized: "Get notes from it, the way a call gets them")
         case .nameInOrder:
             return String(localized: "Copy them named in order: 1, 2, 3…")
-        }
-    }
-
-    /// Said on a chip the plan leaves out, in place of `caption`.
-    public var lockedCaption: String? {
-        guard let plan = needs else { return nil }
-        switch self {
-        case .picture(let format): return String(localized: "\(format.label) copies come with \(plan.label)")
-        case .cutOut: return String(localized: "Removing backgrounds comes with \(plan.label)")
-        default: return String(localized: "This comes with \(plan.label)")
         }
     }
 

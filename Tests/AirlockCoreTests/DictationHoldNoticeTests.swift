@@ -167,4 +167,50 @@ final class DictationHoldNoticeTests: XCTestCase {
         let message = ModelAvailability.unknown("unavailable(reason: Foo.bar)").message(feature: "cleanup")
         XCTAssertEqual(message, "Cleanup isn't available on this Mac right now.")
     }
+
+    // MARK: - Tidying up this Mac can't do
+
+    /// "Tidy up what I said" on a Mac without Apple Intelligence left every
+    /// dictation untidied and only Settings said why. Said once, in the notch.
+    func testTidyingThisMacCannotDoIsSaidOnce() {
+        XCTAssertEqual(DictationHoldNotice.tidyingOutOfReach(.deviceNotEligible, wanted: true, saidBefore: false),
+                       .tidyingNeedsAppleIntelligence(switchedOff: false, copied: false))
+        XCTAssertEqual(DictationHoldNotice.tidyingOutOfReach(.needsAppleIntelligence, wanted: true, saidBefore: false),
+                       .tidyingNeedsAppleIntelligence(switchedOff: true, copied: false))
+        // Once is once.
+        XCTAssertNil(DictationHoldNotice.tidyingOutOfReach(.deviceNotEligible, wanted: true, saidBefore: true))
+        // The switch off: nothing was asked for, so nothing is missing.
+        XCTAssertNil(DictationHoldNotice.tidyingOutOfReach(.deviceNotEligible, wanted: false, saidBefore: false))
+        // A Mac that can tidy, or will once its model is here, says nothing.
+        for able in [ModelAvailability.ready, .modelNotReady, .unknown("x")] {
+            XCTAssertNil(DictationHoldNotice.tidyingOutOfReach(able, wanted: true, saidBefore: false))
+        }
+    }
+
+    func testTidyingCardSaysWhyAndLeadsToSettings() {
+        let cannot = DictationHoldNotice.tidyingNeedsAppleIntelligence(switchedOff: false, copied: false)
+        XCTAssertEqual(cannot.sentence,
+                       "Your words weren't tidied up. That needs Apple Intelligence, which this Mac can't run.")
+        XCTAssertEqual(cannot.fix, .openTidySettings)
+        XCTAssertEqual(cannot.fix?.button, "Open Settings")
+        XCTAssertEqual(cannot.tone, .note)
+        XCTAssertEqual(cannot.closesAfter, 10)
+        let off = DictationHoldNotice.tidyingNeedsAppleIntelligence(switchedOff: true, copied: true)
+        // Where the words are comes first when they were copied.
+        XCTAssertEqual(off.sentence,
+                       "Your words are on the clipboard. ⌘V pastes them. Your words weren't tidied up. "
+                       + "That needs Apple Intelligence, which is switched off on this Mac.")
+    }
+
+    /// Where the words went, the limit and a failed tidy all come before it,
+    /// and it is not lost for that: it waits for the next dictation.
+    func testTidyingCardComesLastAfterDelivery() {
+        let tidy = DictationHoldNotice.tidyingNeedsAppleIntelligence(switchedOff: false, copied: false)
+        XCTAssertEqual(DictationHoldNotice.afterDelivery(copied: false, reachedLimit: false, tidyingFailed: false,
+                                                         tidyingOutOfReach: tidy), tidy)
+        XCTAssertEqual(DictationHoldNotice.afterDelivery(copied: true, reachedLimit: false, tidyingFailed: false,
+                                                         tidyingOutOfReach: tidy), .copiedNowhereToType)
+        XCTAssertEqual(DictationHoldNotice.afterDelivery(copied: false, reachedLimit: true, tidyingFailed: false,
+                                                         tidyingOutOfReach: tidy), .reachedLimit(minutes: 5))
+    }
 }

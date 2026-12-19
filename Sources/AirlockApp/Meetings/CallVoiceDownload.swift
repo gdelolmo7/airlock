@@ -4,8 +4,8 @@ import Foundation
 import Observation
 import Synchronization
 
-/// Brings the voice model to a Mac on Plus or Pro by itself, once
-/// (`CallVoiceModel`, `PlanLimits.tellsVoicesApart`).
+/// Brings the voice model to a Mac by itself, once, on every plan
+/// (`CallVoiceModel`): telling voices apart is free since 2026-12-18.
 ///
 /// **From useairlock.app, the app's own site**, in pieces of at most
 /// `pieceSize`: a file there can be 25 MiB at most, and the model's weights
@@ -14,7 +14,7 @@ import Synchronization
 /// refused rather than run. Nothing is sent but the request itself: no key,
 /// no plan, nothing about a call. The privacy page lists it.
 ///
-/// **Only when it will be used**: on Plus or Pro, with call notes and "Tell
+/// **Only when it will be used**: with call notes and "Tell
 /// voices apart" on, and never while a call is being written down. Never
 /// over a metered or Low Data network by itself; "Try again" in Settings is
 /// somebody asking, so that one may.
@@ -46,6 +46,11 @@ final class CallVoiceDownload {
     }
 
     private(set) var state: State = .idle
+
+    /// With `.failed`: the network the last try was kept off, when that is
+    /// why it stopped. Settings then says what the model is waiting for,
+    /// since trying again by itself ends the same way on that network.
+    private(set) var heldBy: VoiceDownloadHold?
 
     /// One file of the model: where it goes under the model's folder, and
     /// what it must be.
@@ -120,10 +125,9 @@ final class CallVoiceDownload {
         if Self.isInstalled(files, in: folder) { state = .ready }
     }
 
-    /// On Plus or Pro, with call notes and "Tell voices apart" on.
+    /// With call notes and "Tell voices apart" on, on any plan.
     static func wantedNow() -> Bool {
-        CloudNotesService.shared.plan().limits.tellsVoicesApart && MeetingNotesModel.isOn
-            && CallVoiceModel.isSwitchedOn()
+        MeetingNotesModel.isOn && CallVoiceModel.isSwitchedOn()
     }
 
     /// Looks again in a moment: after launch, after a plan change. Nothing
@@ -147,6 +151,7 @@ final class CallVoiceDownload {
         }
         waiting?.cancel()
         waiting = nil
+        heldBy = nil
         state = .downloading(0)
         running = Task { [weak self] in
             await self?.run(allowsMetered: asked)
@@ -210,6 +215,7 @@ final class CallVoiceDownload {
             state = .ready
             log(String(format: "%@: model downloaded and checked in %.0f s", label, Date().timeIntervalSince(started)))
         } catch {
+            heldBy = VoiceDownloadHold(error)
             state = .failed
             log("\(label): download failed (\(Self.describe(error))), trying again in an hour")
             wait(Self.retryAfter)

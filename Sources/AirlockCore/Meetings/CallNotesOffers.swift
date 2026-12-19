@@ -1,11 +1,11 @@
 import Foundation
 
 /// What the notes window offers beside a call's notes, by plan and by what
-/// the Mac could write: a look at what Plus writes, notes written again with
+/// the Mac could write: a look at what Pro writes, notes written again with
 /// the better model, or what to do about a Mac that wrote none.
 ///
 /// **Free sees every one of them and is limited**: the better model is
-/// offered with a Plus tag and opens the plans, never hidden. Nothing here
+/// offered with a Pro tag and opens the plans, never hidden. Nothing here
 /// is offered on notes written online, on notes still waiting to be written
 /// online (`CloudNotesRedo` does that by itself), or in a copy with no online
 /// notes at all, where the offer would lead nowhere.
@@ -16,17 +16,20 @@ public struct CallNotesOffers: Equatable, Sendable {
     /// "Redo with better notes".
     public enum Redo: Equatable, Sendable {
         /// On a plan that doesn't write notes online: opens the plans, with
-        /// a Plus tag on the button.
+        /// a Pro tag on the button.
         case opensPlans
         /// Writes these notes again online, counted in this month's.
         case rewritesOnline
     }
 
-    /// A page without notes because the Mac had no model to write them.
+    /// A page without notes because nothing was to write them: the Mac had
+    /// no model, or the plan has none written.
     public enum Empty: Equatable, Sendable {
+        /// The plan has no notes written (Free): Pro writes them online.
+        case notesOnPro
         /// Apple Intelligence is switched off: turn it on in System Settings.
         case turnOnAppleIntelligence
-        /// This Mac can't run Apple's model: Plus writes them online.
+        /// This Mac can't run Apple's model: Pro writes them online.
         case cantWriteNotes
     }
 
@@ -50,28 +53,19 @@ public struct CallNotesOffers: Equatable, Sendable {
         public static let none = Online(exists: false, settingOn: false, blocked: true)
     }
 
-    /// "See what Plus writes", beside notes the Mac wrote on a plan that
-    /// doesn't write them online.
-    public var seePlus: Bool
-    /// "See Pro", on Plus, where the month's online notes ran out: beside
-    /// the notes the Mac wrote instead, or the line saying when they come.
+    /// "See what Pro writes", beside notes the Mac wrote, or no notes, on a
+    /// plan that doesn't write them online.
     public var seePro: Bool
     public var redo: Redo?
     public var empty: Empty?
-    /// "Plus tells each voice apart", in "Who's who": on a plan that
-    /// doesn't, where everyone on the other side is one voice.
-    public var voicesOnPlus: Bool
 
-    public init(seePlus: Bool = false, seePro: Bool = false, redo: Redo? = nil, empty: Empty? = nil,
-                voicesOnPlus: Bool = false) {
-        self.seePlus = seePlus
+    public init(seePro: Bool = false, redo: Redo? = nil, empty: Empty? = nil) {
         self.seePro = seePro
         self.redo = redo
         self.empty = empty
-        self.voicesOnPlus = voicesOnPlus
     }
 
-    /// Whether the redo button carries the Plus tag: only where it opens
+    /// Whether the redo button carries the Pro tag: only where it opens
     /// the plans.
     public var redoTagged: Bool { redo == .opensPlans }
 
@@ -81,18 +75,7 @@ public struct CallNotesOffers: Equatable, Sendable {
     /// a button the server would refuse.
     public static func of(_ record: MeetingRecord, page: String?, plan: PlanSnapshot,
                           online: Online) -> CallNotesOffers {
-        var offers = notes(of: record, page: page, plan: plan, online: online)
-        offers.voicesOnPlus = voicesOnPlus(record, plan: plan)
-        return offers
-    }
-
-    /// Whether "Who's who" says Plus would have told `record`'s voices
-    /// apart: on a plan that doesn't, once it is over, when every line from
-    /// the other side (or the room) is one voice. Not when the calendar says
-    /// it was one person, nor on a call from a paid plan that numbered them.
-    static func voicesOnPlus(_ record: MeetingRecord, plan: PlanSnapshot) -> Bool {
-        !plan.limits.tellsVoicesApart && record.endedAt != nil && record.otherName == nil
-            && record.voices == [MeetingRecord.otherSide]
+        notes(of: record, page: page, plan: plan, online: online)
     }
 
     private static func notes(of record: MeetingRecord, page: String?, plan: PlanSnapshot,
@@ -104,24 +87,20 @@ public struct CallNotesOffers: Equatable, Sendable {
         let writtenOnline = writer?.place == .online
         let waiting = writer?.waitsForOnline == true
         let writesOnline = plan.limits.writesNotesOnline
-        // The month's online notes ran out: on the Mac's notes, or on a page
-        // waiting for them to come back.
-        let ranOut = !writtenOnline && (writer?.why == .allowanceUsed || writer?.noNotesYet == .allowanceUsed)
-        let seePro = online.exists && writesOnline && plan.plan == .plus && ranOut
-        guard online.exists, !writtenOnline, !waiting else { return CallNotesOffers(seePro: seePro, empty: empty) }
+        guard online.exists, !writtenOnline, !waiting else { return CallNotesOffers(empty: empty) }
 
         // Past here, any notes on the page are the Mac's.
         let macNotes = hasNotes
         // Lifetime writes its notes on the Mac by what it is, not for want of
         // paying, and its Plans page offers nothing: no offer leads there.
         let lifetime = plan.plan == .lifetime
-        let seePlus = !writesOnline && !lifetime && (macNotes || empty == .cantWriteNotes)
+        let seePro = !writesOnline && !lifetime && (macNotes || empty == .cantWriteNotes || empty == .notesOnPro)
 
         var redo: Redo?
         let enoughSaid = NumberedTranscript(record).wordCount >= MeetingNotes.minimumWords
         if record.endedAt != nil, enoughSaid {
             if !writesOnline {
-                // The empty card says what Plus does on a Mac that can't
+                // The empty card says what Pro does on a Mac that can't
                 // write notes; here only notes there are get the button.
                 if macNotes, !lifetime { redo = .opensPlans }
             } else if online.settingOn, !online.blocked {
@@ -130,14 +109,16 @@ public struct CallNotesOffers: Equatable, Sendable {
                 redo = .rewritesOnline
             }
         }
-        return CallNotesOffers(seePlus: seePlus, seePro: seePro, redo: redo, empty: empty)
+        return CallNotesOffers(seePro: seePro, redo: redo, empty: empty)
     }
 
-    /// Which "no model" page this is, from its first paragraph under the
-    /// date (`MeetingFiles.noModelLines`); nil for any other.
+    /// Which page without notes this is, from its first paragraph under
+    /// the date (`MeetingFiles.titleOnlyLines`, `noModelLines`); nil for
+    /// any other.
     static func empty(of page: String) -> Empty? {
         for block in MeetingPage.blocks(of: page) {
             guard case .paragraph(let text) = block else { continue }
+            if MeetingFiles.saysNotesOnPro(text) { return .notesOnPro }
             if text.hasPrefix(MeetingFiles.turnOnAppleIntelligence) { return .turnOnAppleIntelligence }
             if text.hasPrefix(MeetingFiles.macCantWriteNotes) { return .cantWriteNotes }
         }
@@ -162,6 +143,9 @@ public enum CallNotesNotice: Equatable, Sendable {
     case waitingForNetwork(String)
     /// The Mac's notes, to be written online once it is back online.
     case improvedOnline(String)
+    /// No notes, and no more tries: the online notes service couldn't
+    /// write them (`MeetingFiles.noNotesGaveUpLine`).
+    case gaveUp(String)
     /// The Mac had no model: the window's empty card says it instead
     /// (`CallNotesOffers.Empty`).
     case noModel
@@ -173,7 +157,9 @@ public enum CallNotesNotice: Equatable, Sendable {
         if text.hasPrefix(MeetingFiles.coverLead) { return .cover(text) }
         if text.hasPrefix(MeetingFiles.allowanceUsedMacLead) { return .allowanceUsed(text) }
         if text == MeetingFiles.offlineLine { return .improvedOnline(text) }
-        if text.hasPrefix(MeetingFiles.turnOnAppleIntelligence) || text.hasPrefix(MeetingFiles.macCantWriteNotes) {
+        if text == MeetingFiles.noNotesGaveUpLine { return .gaveUp(text) }
+        if text.hasPrefix(MeetingFiles.turnOnAppleIntelligence) || text.hasPrefix(MeetingFiles.macCantWriteNotes)
+            || MeetingFiles.saysNotesOnPro(text) {
             return .noModel
         }
         guard text.hasPrefix(waiting) else { return nil }

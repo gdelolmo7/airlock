@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 /// The part of a Free call past the notes limit: still heard, kept on this
-/// Mac for a week, and unreadable there until the plan is Plus or Pro.
+/// Mac for a week, and unreadable there until the plan is Pro.
 ///
 /// Hiding the words on screen would not be enough, since a call is plain
 /// text on disk. So each line is sealed with a key made for the call, and
@@ -61,6 +61,13 @@ public struct LockedPart: Codable, Equatable, Sendable {
     public private(set) var lines: [Line]
     /// When the week ran out and the lines were removed.
     public var removedAt: Date?
+    /// Why a paid plan hasn't opened it, as last found (`CallUnlock.Problem`):
+    /// the call's page says it instead of "Pro opens them". Nil until a
+    /// paid plan has asked and been refused or not answered.
+    public var problem: CallUnlock.Problem?
+    /// When the Mac said the part goes tomorrow (`CallUnlock.warns`), so it
+    /// says so once, and says nothing more when it goes.
+    public var warnedAt: Date?
 
     public init(from: TimeInterval, keptUntil: Date, machine: String?, key: SealedKey?,
                 lines: [Line] = [], removedAt: Date? = nil) {

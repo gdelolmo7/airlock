@@ -84,7 +84,7 @@ enum FilterRowMetrics {
 
 struct ClipboardSectionView: View {
     @Environment(ClipboardWidgetModel.self) private var clipboard
-    /// Only for Free's "See Plus" under a full list.
+    /// Only for Free's "See Pro" under a full list.
     @Environment(LicenseModel.self) private var license: LicenseModel?
     @FocusState private var searchFocused: Bool
     @State private var confirmingClear = false
@@ -136,8 +136,9 @@ struct ClipboardSectionView: View {
                             tone: .stopped, button: ClipboardWidgetModel.pictureGoneButton,
                             action: { clipboard.removeGonePicture() })
             }
-            // A copy too large to keep never appears in the list, and nothing
-            // else in the notch would say why.
+            // A copy too large to keep never appears in the list, a big copy
+            // of files keeps only its first few, and old pictures go to make
+            // room: nothing else in the notch would say so.
             if let notice = clipboard.skipNotice {
                 ProblemCard(sentence: notice, button: String(localized: "Close"),
                             action: { clipboard.dismissSkipNotice() })
@@ -385,12 +386,6 @@ struct ClipboardSectionView: View {
                 .font(Theme.chrome(10, .medium))
                 .foregroundStyle(confirmingClear ? Theme.danger : Theme.textTertiary)
                 .fixedSize()
-            }
-
-            // Free's limit, said where it bites: always there while the list
-            // is full to it, so a copy that went is never a mystery.
-            if clipboard.isFullForThePlan {
-                PlanLimitLine(text: UpgradeReminder.clipboardLine) { license?.showPlans(from: "clipboard_limit") }
             }
         }
         // Two clicks, not a dialog — but the armed state must not linger and

@@ -47,7 +47,7 @@ final class UsageEventTests: XCTestCase {
             .setupEnded(.skipped, at: .agents, seconds: 40),
             .agentsDeclined,
             .callEnded(minutes: 31, notes: .online, inPerson: false),
-            .planChanged(from: .free, to: .plus),
+            .planChanged(from: .free, to: .pro),
         ]
         events += UpgradeReminder.Kind.allCases.flatMap { [UsageEvent.reminderShown($0), .reminderNotNow($0)] }
         for plan in AirlockPlan.allCases {
@@ -69,12 +69,12 @@ final class UsageEventTests: XCTestCase {
         }
     }
 
-    /// The steps between seeing Plus and paying, by name.
-    func testTheWayToPlusIsCountedStepByStep() {
+    /// The steps between seeing Pro and paying, by name.
+    func testTheWayToProIsCountedStepByStep() {
         XCTAssertEqual(UsageEvent.reminderShown(.week).name, "reminder_shown")
         XCTAssertEqual(UsageEvent.reminderShown(.week).properties, ["kind": .word("week")])
-        XCTAssertEqual(UsageEvent.reminderNotNow(.agents).name, "reminder_not_now")
-        XCTAssertEqual(UsageEvent.reminderNotNow(.agents).properties, ["kind": .word("agents")])
+        XCTAssertEqual(UsageEvent.reminderNotNow(.recap).name, "reminder_not_now")
+        XCTAssertEqual(UsageEvent.reminderNotNow(.recap).properties, ["kind": .word("recap")])
         XCTAssertEqual(UsageEvent.checkoutOpened(.pro, .yearly).name, "checkout_opened")
         XCTAssertEqual(UsageEvent.checkoutOpened(.pro, .yearly).properties,
                        ["plan": .word("pro"), "period": .word("yearly")])
@@ -233,13 +233,13 @@ final class UsagePolicyTests: XCTestCase {
         let records = [UsageRecord(.approval(.claudeCode, .allow, risky: false),
                                    at: Date(timeIntervalSince1970: 1_800_000_000), id: id)]
         let context = UsageContext(app: "1.0.24", build: "1010", os: "26.1", model: "Mac16,1",
-                                   language: "es_ES", plan: .plus)
+                                   language: "es_ES", plan: .pro)
         let data = try UsageWire.body(install: "install-id", context: context, records: records)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(object["install"] as? String, "install-id")
         let sentContext = try XCTUnwrap(object["context"] as? [String: String])
         XCTAssertEqual(sentContext, ["app": "1.0.24", "build": "1010", "os": "26.1", "model": "Mac16,1",
-                                     "lang": "es", "plan": "plus"])
+                                     "lang": "es", "plan": "pro"])
         let events = try XCTUnwrap(object["events"] as? [[String: Any]])
         XCTAssertEqual(events.count, 1)
         XCTAssertEqual(events[0]["id"] as? String, "6a1b2c3d-0000-4000-8000-00000000abcd")

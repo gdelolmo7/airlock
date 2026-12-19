@@ -6,7 +6,7 @@ import XCTest
 
 /// Getting from a button to a paid plan, and what greets it: every "See
 /// plans" opens Settings › Plans on the price that was pressed, a key from
-/// anywhere ends the browser hand-off, and "Welcome to Plus" is raised once,
+/// anywhere ends the browser hand-off, and "Welcome to Pro" is raised once,
 /// for a bigger plan only.
 ///
 /// The first two were the purchase window's tests. Each was wrong once: the
@@ -69,7 +69,7 @@ final class PlansFlowTests: XCTestCase {
             let license = LicenseModel(previewing: .free,
                                        checkingWith: issuer.publicKey.rawRepresentation,
                                        keepingIn: defaults)
-            license.purchase.begin(.plus, .yearly)
+            license.purchase.begin(.pro, .yearly)
             if stalled { license.purchase.setStalled() }
             let waiting = license.purchase.stage
 
@@ -83,48 +83,61 @@ final class PlansFlowTests: XCTestCase {
         }
     }
 
-    // MARK: - Welcome to Plus
+    // MARK: - Welcome to Pro
 
-    func testAPlusKeyOnFreeIsWelcomedOnceAndTheCardOutlivesAQuit() async {
+    func testAProKeyOnFreeIsWelcomedOnceAndTheCardOutlivesAQuit() async {
         let model = launch()
         XCTAssertNil(model.welcomeCard)
 
-        await model.apply(token(signedBy: issuer, plan: .plus))
-        XCTAssertEqual(model.entitlement.plan, .plus)
-        XCTAssertEqual(model.welcomeCard?.plan, .plus)
+        await model.apply(token(signedBy: issuer, plan: .pro))
+        XCTAssertEqual(model.entitlement.plan, .pro)
+        XCTAssertEqual(model.welcomeCard?.plan, .pro)
 
-        XCTAssertEqual(launch().welcomeCard?.plan, .plus, "still there after a quit, until read")
+        XCTAssertEqual(launch().welcomeCard?.plan, .pro, "still there after a quit, until read")
 
         model.dismissWelcome()
         XCTAssertNil(model.welcomeCard)
         XCTAssertNil(launch().welcomeCard, "\"Got it\" is remembered")
 
-        await model.apply(token(signedBy: issuer, plan: .plus))
+        await model.apply(token(signedBy: issuer, plan: .pro))
         XCTAssertNil(model.welcomeCard, "the same plan pasted again announces nothing")
+    }
+
+    /// A key from before Plus went away reads as Pro, so it is the same plan
+    /// again and announces nothing.
+    func testAnOldPlusKeyAfterProAnnouncesNothing() async {
+        let model = launch()
+        await model.apply(token(signedBy: issuer, plan: .pro))
+        model.dismissWelcome()
+
+        await model.apply(token(signedBy: issuer, plan: .plus))
+        XCTAssertNil(model.welcomeCard)
+        XCTAssertEqual(model.entitlement.plan, .pro)
     }
 
     func testGoingUpToProIsWelcomedAndGoingDownIsNot() async {
         let model = launch()
-        await model.apply(token(signedBy: issuer, plan: .plus))
+        await model.apply(token(signedBy: issuer, plan: .lifetime))
+        XCTAssertEqual(model.welcomeCard?.plan, .lifetime)
         model.dismissWelcome()
 
         await model.apply(token(signedBy: issuer, plan: .pro))
         XCTAssertEqual(model.welcomeCard?.plan, .pro)
         model.dismissWelcome()
 
-        await model.apply(token(signedBy: issuer, plan: .plus))
+        await model.apply(token(signedBy: issuer, plan: .lifetime))
         XCTAssertNil(model.welcomeCard)
-        XCTAssertEqual(model.entitlement.plan, .plus)
+        XCTAssertEqual(model.entitlement.plan, .lifetime)
     }
 
-    /// A welcome to Pro, still unread on a Mac that is back on Plus, would
-    /// thank somebody for something they no longer have.
+    /// A welcome to Pro, still unread on a Mac that is back on Lifetime,
+    /// would thank somebody for something they no longer have.
     func testAWelcomeForAPlanThisMacIsNoLongerOnGoes() async {
         let model = launch()
         await model.apply(token(signedBy: issuer, plan: .pro))
         XCTAssertEqual(model.welcomeCard?.plan, .pro)
 
-        defaults.set(token(signedBy: issuer, plan: .plus), forKey: "license.token")
+        defaults.set(token(signedBy: issuer, plan: .lifetime), forKey: "license.token")
         XCTAssertNil(launch().welcomeCard)
     }
 
@@ -139,7 +152,7 @@ final class PlansFlowTests: XCTestCase {
 
     /// Signed the way the licence server signs, with no machine named, so it
     /// is good on any Mac.
-    private func token(signedBy key: Curve25519.Signing.PrivateKey, plan: License.Plan = .plus) -> String {
+    private func token(signedBy key: Curve25519.Signing.PrivateKey, plan: License.Plan = .pro) -> String {
         let now = Date()
         let license = License(id: "lic_test", email: "someone@example.com", product: "airlock",
                               period: .monthly, issued: now,

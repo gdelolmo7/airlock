@@ -1,20 +1,20 @@
 import XCTest
 @testable import AirlockCore
 
-/// Free, Plus and Pro: what each may do, what a task keeps when the plan
+/// Free and Pro: what each may do, what a task keeps when the plan
 /// changes under it, and the "You're on Free now" card built from both.
 final class PlansTests: XCTestCase {
-    private let plus = PlanSnapshot(plan: .plus, isPaid: true)
     private let pro = PlanSnapshot(plan: .pro, isPaid: true)
-    /// A trial from before plans: everything Plus has, never paid.
-    private let trial = PlanSnapshot(plan: .plus, isPaid: false)
+    private let lifetime = PlanSnapshot(plan: .lifetime, isPaid: true)
+    /// A trial from before plans: everything Pro has, never paid.
+    private let trial = PlanSnapshot(plan: .pro, isPaid: false)
 
     /// 15 November 2026, 09:00 UTC.
     private let ended = Date(timeIntervalSince1970: 1_794_733_200)
     private let gb = Locale(identifier: "en_GB")
     private let utc = TimeZone(identifier: "UTC")!
 
-    private func license(renewsAt: Date, plan: License.Plan = .plus) -> License {
+    private func license(renewsAt: Date, plan: License.Plan = .pro) -> License {
         License(id: "lic_1", email: "a@b.com", product: "airlock", period: .monthly,
                 issued: renewsAt.addingTimeInterval(-30 * 86_400), renewsAt: renewsAt,
                 checkBy: renewsAt.addingTimeInterval(14 * 86_400), plan: plan)
@@ -23,10 +23,23 @@ final class PlansTests: XCTestCase {
     // MARK: - Plans
 
     func testAPlanIsWhatTheLicencePaidFor() {
-        XCTAssertEqual(AirlockPlan(License.Plan.plus), .plus)
         XCTAssertEqual(AirlockPlan(License.Plan.pro), .pro)
         XCTAssertEqual(AirlockPlan(License.Plan.lifetime), .lifetime)
-        XCTAssertEqual(AirlockPlan.allCases.map(\.label), ["Free", "Plus", "Pro", "Lifetime"])
+        XCTAssertEqual(AirlockPlan.allCases.map(\.label), ["Free", "Pro", "Lifetime"])
+    }
+
+    /// Plus is gone: a key bought as Plus, and a call or a card remembered
+    /// as on Plus, read as Pro.
+    func testPlusReadsAsPro() throws {
+        XCTAssertEqual(AirlockPlan(License.Plan.plus), .pro)
+        XCTAssertEqual(AirlockPlan(rawValue: "plus"), .pro)
+        let old = try JSONDecoder().decode(PlanSnapshot.self, from: Data(#"{"plan":"plus","isPaid":true}"#.utf8))
+        XCTAssertEqual(old, pro)
+    }
+
+    /// The plans the app shows: Lifetime is sold only on AppSumo.
+    func testOnlyFreeAndProAreOffered() {
+        XCTAssertEqual(AirlockPlan.offered, [.free, .pro])
     }
 
     /// Notes go online only on a paid plan with money known to be flowing.
@@ -35,61 +48,67 @@ final class PlansTests: XCTestCase {
         XCTAssertFalse(PlanSnapshot(plan: .free, isPaid: true).limits.writesNotesOnline)
         XCTAssertFalse(trial.limits.writesNotesOnline, "a trial has no token to ask with")
         XCTAssertFalse(PlanSnapshot(plan: .pro, isPaid: false).limits.writesNotesOnline, "overdue")
-        XCTAssertTrue(plus.limits.writesNotesOnline)
         XCTAssertTrue(pro.limits.writesNotesOnline)
+        XCTAssertFalse(lifetime.limits.writesNotesOnline, "a one-off payment can't carry a monthly cost")
+    }
+
+    /// Apple's model writes notes too poor to give: only Lifetime, which
+    /// never has them online, has its Mac write them.
+    func testOnlyLifetimeWritesNotesOnTheMac() {
+        XCTAssertTrue(lifetime.limits.writesNotesOnMac)
+        for other in [PlanSnapshot.free, pro, trial, PlanSnapshot(plan: .pro, isPaid: false)] {
+            XCTAssertFalse(other.limits.writesNotesOnMac, "\(other)")
+        }
     }
 
     func testWhatIsLostGoingToFree() {
         let free = PlanSnapshot.free.limits
-        let limits: [PlanLimits.Difference] = [.shorterClipboard, .oneAgentAtATime, .shorterCallNotes,
-                                               .voicesTogether, .dropBoxBasics, .windowsStayPut]
-        XCTAssertEqual(plus.limits.lost(goingTo: free), limits + [.notesOnTheMac])
-        XCTAssertEqual(pro.limits.lost(goingTo: free), limits + [.notesOnTheMac])
+        let limits: [PlanLimits.Difference] = [.shorterCallNotes]
+        XCTAssertEqual(pro.limits.lost(goingTo: free), limits + [.transcriptOnly])
+        XCTAssertEqual(lifetime.limits.lost(goingTo: free),
+                       limits + [.transcriptOnly], "Lifetime's Mac wrote notes")
         XCTAssertEqual(trial.limits.lost(goingTo: free), limits, "a trial never wrote notes online")
         XCTAssertEqual(free.lost(goingTo: free), [])
-        XCTAssertEqual(free.lost(goingTo: plus.limits), [], "nothing is lost going up")
+        XCTAssertEqual(free.lost(goingTo: pro.limits), [], "nothing is lost going up")
     }
 
-    /// Free's limits, one table, read wherever they apply.
+    /// Free's limits, one table, read wherever they apply: how long call
+    /// notes listen, and whether notes are written. Nothing else.
     func testFreesLimits() {
         let free = PlanSnapshot.free.limits
-        XCTAssertEqual(free.clipboardShows, 100)
-        XCTAssertTrue(free.oneAgentAtATime)
         XCTAssertEqual(free.notesListenFor, 60 * 60)
-        XCTAssertFalse(free.tellsVoicesApart)
-        XCTAssertFalse(PlanSnapshot(plan: .free, isPaid: true).limits.tellsVoicesApart)
-        XCTAssertFalse(free.movesWindows)
-        for paid in [plus, pro, trial, PlanSnapshot(plan: .pro, isPaid: false)] {
-            XCTAssertNil(paid.limits.clipboardShows)
-            XCTAssertFalse(paid.limits.oneAgentAtATime)
+        XCTAssertFalse(free.writesNotes)
+        for paid in [pro, lifetime, trial, PlanSnapshot(plan: .pro, isPaid: false)] {
             XCTAssertNil(paid.limits.notesListenFor)
-            XCTAssertTrue(paid.limits.tellsVoicesApart, "on the Mac, so it goes by the plan alone")
-            XCTAssertTrue(paid.limits.movesWindows)
         }
     }
 
+    /// The owner's call, 2026-12-18: everything but whole calls and written
+    /// notes is free. Free with those two set as Pro has them IS Pro, so a
+    /// limit added to Free later has to be added to this test too.
+    func testFreeDiffersFromProOnlyInCallNotes() {
+        let free = PlanSnapshot.free.limits
+        let lifted = PlanLimits(writesNotesOnline: pro.limits.writesNotesOnline,
+                                writesNotesOnMac: free.writesNotesOnMac,
+                                notesListenFor: pro.limits.notesListenFor)
+        XCTAssertEqual(lifted, pro.limits)
+        XCTAssertEqual(pro.limits.lost(goingTo: free), [.shorterCallNotes, .transcriptOnly])
+    }
+
     func testTheLimitsAreSaidPlainly() {
-        XCTAssertEqual(PlanLimits.Difference.shorterClipboard.sentence(macWritesNotes: true),
-                       "The clipboard shows your last 100 copies. Older ones are kept out of sight for 30 days.")
-        XCTAssertEqual(PlanLimits.Difference.oneAgentAtATime.sentence(macWritesNotes: true),
-                       "The notch answers one coding agent at a time. Others ask in their own terminal.")
-        XCTAssertEqual(PlanLimits.Difference.shorterCallNotes.sentence(macWritesNotes: false),
+        XCTAssertEqual(PlanLimits.Difference.shorterCallNotes.sentence,
                        "Call notes cover the first 60 minutes of each call.")
-        XCTAssertEqual(PlanLimits.Difference.voicesTogether.sentence(macWritesNotes: true),
-                       "Everyone on the other side of a call is \u{201C}Them\u{201D}. Telling voices apart comes with Plus.")
-        for change in [PlanLimits.Difference.shorterClipboard, .oneAgentAtATime, .shorterCallNotes,
-                       .voicesTogether, .windowsStayPut] {
+        for change in [PlanLimits.Difference.shorterCallNotes, .transcriptOnly] {
             XCTAssertFalse(change.symbol.isEmpty)
         }
     }
 
-    /// Without Apple Intelligence the Mac writes no notes, so the row says
-    /// what is kept instead of promising notes that never come.
-    func testTheChangeIsSaidForTheMacItIsOn() {
-        let change = PlanLimits.Difference.notesOnTheMac
-        XCTAssertEqual(change.sentence(macWritesNotes: true), "Call notes are written on this Mac, not online.")
-        XCTAssertEqual(change.sentence(macWritesNotes: false),
-                       "Calls keep their transcript. Notes need Apple Intelligence, or Plus.")
+    /// Free writes no notes on any Mac, so the row says what is kept
+    /// instead of promising notes that never come.
+    func testTheNotesChangeSaysWhatIsKept() {
+        let change = PlanLimits.Difference.transcriptOnly
+        XCTAssertEqual(change.sentence,
+                       "Calls keep their transcript and a title. Notes and to-dos come with Pro.")
         XCTAssertFalse(change.symbol.isEmpty)
     }
 
@@ -97,14 +116,14 @@ final class PlansTests: XCTestCase {
 
     func testATaskNeverLosesWhatItStartedWith() {
         XCTAssertEqual(PlanSnapshot.kept(startedOn: pro, now: .free), pro)
-        XCTAssertEqual(PlanSnapshot.kept(startedOn: plus, now: .free), plus)
-        XCTAssertEqual(PlanSnapshot.kept(startedOn: plus, now: PlanSnapshot(plan: .plus, isPaid: false)), plus)
+        XCTAssertEqual(PlanSnapshot.kept(startedOn: lifetime, now: .free), lifetime)
+        XCTAssertEqual(PlanSnapshot.kept(startedOn: pro, now: PlanSnapshot(plan: .pro, isPaid: false)), pro)
     }
 
     func testABiggerPlanBoughtSinceCounts() {
-        XCTAssertEqual(PlanSnapshot.kept(startedOn: .free, now: plus), plus)
-        XCTAssertEqual(PlanSnapshot.kept(startedOn: plus, now: pro), pro)
-        XCTAssertEqual(PlanSnapshot.kept(startedOn: trial, now: plus), plus, "paid outranks unpaid")
+        XCTAssertEqual(PlanSnapshot.kept(startedOn: .free, now: pro), pro)
+        XCTAssertEqual(PlanSnapshot.kept(startedOn: lifetime, now: pro), pro)
+        XCTAssertEqual(PlanSnapshot.kept(startedOn: trial, now: pro), pro, "paid outranks unpaid")
     }
 
     func testATaskFromBeforePlansGoesByThePlanNow() {
@@ -170,7 +189,7 @@ final class PlansTests: XCTestCase {
     // MARK: - The card
 
     func testTheCardIsDueOnceOnFreeAfterAnotherPlan() {
-        let before = PlanBefore(plan: plus, ending: .subscription, endedOn: ended)
+        let before = PlanBefore(plan: pro, ending: .subscription, endedOn: ended)
         XCTAssertNotNil(FreeCard.due(entitlement: .free, before: before, seen: false))
         XCTAssertNil(FreeCard.due(entitlement: .free, before: before, seen: true), "seen")
         XCTAssertNil(FreeCard.due(entitlement: .free, before: nil, seen: false), "a new install: nothing ended")
@@ -184,13 +203,11 @@ final class PlansTests: XCTestCase {
         let afterTrial = try XCTUnwrap(FreeCard.due(entitlement: .free,
                                                     before: PlanBefore(plan: trial, ending: .trial, endedOn: ended),
                                                     seen: false))
-        XCTAssertEqual(afterTrial.changes, [.shorterClipboard, .oneAgentAtATime, .shorterCallNotes, .voicesTogether,
-                                             .dropBoxBasics, .windowsStayPut])
+        XCTAssertEqual(afterTrial.changes, [.shorterCallNotes])
         let afterPro = try XCTUnwrap(FreeCard.due(entitlement: .free,
                                                   before: PlanBefore(plan: pro, ending: .subscription, endedOn: ended),
                                                   seen: false))
-        XCTAssertEqual(afterPro.changes, [.shorterClipboard, .oneAgentAtATime, .shorterCallNotes, .voicesTogether,
-                                           .dropBoxBasics, .windowsStayPut, .notesOnTheMac])
+        XCTAssertEqual(afterPro.changes, [.shorterCallNotes, .transcriptOnly])
     }
 
     private func message(_ before: PlanBefore, now: Date) -> String {
@@ -214,8 +231,8 @@ final class PlansTests: XCTestCase {
     func testAKeyThatStoppedWorkingIsNotCalledEnded() {
         let earlier = ended.addingTimeInterval(-86_400)
         for endedOn in [ended, nil] {
-            XCTAssertTrue(message(PlanBefore(plan: plus, ending: .subscription, endedOn: endedOn), now: earlier)
-                .hasPrefix("Your Plus licence no longer works on this Mac. Airlock keeps working"))
+            XCTAssertTrue(message(PlanBefore(plan: pro, ending: .subscription, endedOn: endedOn), now: earlier)
+                .hasPrefix("Your Pro licence no longer works on this Mac. Airlock keeps working"))
         }
     }
 
@@ -227,11 +244,11 @@ final class PlansTests: XCTestCase {
 
     // MARK: - First-run setup
 
-    /// Setup promises no trial, and names only what Plus is known to add.
+    /// Setup promises no trial, and names only what Pro is known to add.
     func testSetupSaysThereIsNoTrial() {
         XCTAssertEqual(PlanSetupNote.title, "You start on Free")
         XCTAssertTrue(PlanSetupNote.detail.hasPrefix("No trial and no card."))
-        XCTAssertTrue(PlanSetupNote.detail.contains("writes the notes online"))
+        XCTAssertTrue(PlanSetupNote.detail.contains("writes their notes and to-dos"))
         XCTAssertTrue(PlanSetupNote.detail.contains(License.Period.monthly.price))
         XCTAssertTrue(PlanSetupNote.detail.hasSuffix("See Settings › Plans whenever you like."))
         XCTAssertFalse(PlanSetupNote.detail.lowercased().contains("days"), "no countdown")
@@ -241,15 +258,17 @@ final class PlansTests: XCTestCase {
     /// the app enforces, so the two cannot drift apart.
     func testSetupNamesFreesLimitsWithTheirOwnNumbers() throws {
         let detail = PlanSetupNote.detail
-        XCTAssertTrue(detail.contains("last \(PlanLimits.freeClipboard) copies"))
-        XCTAssertTrue(detail.contains("one coding agent at a time"))
+        XCTAssertTrue(detail.contains("every part of Airlock works"))
         XCTAssertTrue(detail.contains("first \(Int(PlanLimits.freeNotesListen / 60)) minutes"))
+        XCTAssertTrue(detail.contains("a transcript and a title"))
         XCTAssertTrue(detail.contains("whole calls"))
-        XCTAssertTrue(detail.contains("every agent"))
-        // Free's sentence comes before Plus's, so it reads as what you have, then what more costs.
+        for gone in ["clipboard", "one coding agent", "every agent", "voices", "windows"] {
+            XCTAssertFalse(detail.contains(gone), "\(gone) is no longer a limit")
+        }
+        // Free's sentence comes before Pro's, so it reads as what you have, then what more costs.
         let free = try XCTUnwrap(detail.range(of: "On Free"))
-        let plus = try XCTUnwrap(detail.range(of: "Plus covers"))
-        XCTAssertLessThan(free.lowerBound, plus.lowerBound)
+        let pro = try XCTUnwrap(detail.range(of: "Pro covers"))
+        XCTAssertLessThan(free.lowerBound, pro.lowerBound)
     }
 }
 
@@ -282,7 +301,7 @@ final class AppleIntelligenceSetupTests: XCTestCase {
         XCTAssertEqual(row.tag, "not on this Mac")
         XCTAssertNil(row.button)
         XCTAssertTrue(row.detail.contains("On Free, calls get a transcript but no notes."))
-        XCTAssertTrue(row.detail.contains("Plus writes notes online on any Mac."))
+        XCTAssertTrue(row.detail.contains("Pro writes notes online on any Mac."))
     }
 
     func testStillDownloadingWorksOnceItFinishes() {

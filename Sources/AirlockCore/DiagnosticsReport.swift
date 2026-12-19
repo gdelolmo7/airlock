@@ -138,7 +138,7 @@ public struct DiagnosticsReport: Equatable, Sendable {
     public enum LicenseState: Equatable, Sendable {
         case free
         case trial(daysRemaining: Int)
-        /// The plan, which is not the customer: every Plus subscriber says the
+        /// The plan, which is not the customer: every Pro subscriber says the
         /// same word.
         case subscribed(AirlockPlan)
         case grace(AirlockPlan)
@@ -220,6 +220,10 @@ public struct DiagnosticsReport: Equatable, Sendable {
     public let license: LicenseState
     public let widgets: [WidgetState]
     public let secureInput: SecureInputState
+    /// Airlock's own end of the link to the agents could not be opened
+    /// (`AgentLink`): every agent's settings read "connected" and nothing
+    /// arrives.
+    public let agentLinkDown: Bool
 
     public init(version: String,
                 macOS: String,
@@ -231,7 +235,8 @@ public struct DiagnosticsReport: Equatable, Sendable {
                 updater: UpdaterState,
                 license: LicenseState,
                 widgets: [WidgetState],
-                secureInput: SecureInputState) {
+                secureInput: SecureInputState,
+                agentLinkDown: Bool = false) {
         self.version = version
         self.macOS = macOS
         self.hardware = hardware
@@ -243,6 +248,7 @@ public struct DiagnosticsReport: Equatable, Sendable {
         self.license = license
         self.widgets = widgets
         self.secureInput = secureInput
+        self.agentLinkDown = agentLinkDown
     }
 }
 
@@ -272,7 +278,7 @@ public enum DiagnosticsFormatter {
             ("Updater", report.updater.label),
             ("Licence", report.license.label),
             ("Widgets", widgetLine(report.widgets)),
-        ] + secureInputRow(report)
+        ] + secureInputRow(report) + agentLinkRow(report)
         // Padded to the longest label so the values line up in whatever
         // proportional font an issue tracker renders it in — one leading pad is
         // not enough for that, but a monospaced paste is where this lands most
@@ -291,6 +297,12 @@ public enum DiagnosticsFormatter {
     private static func secureInputRow(_ report: DiagnosticsReport) -> [(String, String)] {
         guard report.secureInput != .off else { return [] }
         return [("Secure input", report.secureInput.label)]
+    }
+
+    /// Earns its line the same way: absent almost always, and when present
+    /// it is the whole answer to "connected, and nothing shows".
+    private static func agentLinkRow(_ report: DiagnosticsReport) -> [(String, String)] {
+        report.agentLinkDown ? [("Agent link", "DOWN — the app could not open its socket")] : []
     }
 
     private static func machineLine(_ report: DiagnosticsReport) -> String {

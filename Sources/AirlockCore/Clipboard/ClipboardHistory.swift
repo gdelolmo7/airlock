@@ -11,18 +11,13 @@ public struct ClipboardHistory: Equatable, Sendable, Codable {
     /// the list is rendered far more often than it is written.
     public private(set) var items: [ClipboardItem]
 
-    /// Copies a smaller plan does not show, newest first. Put away when the
-    /// plan dropped, never deleted for it: they come back on a plan that shows
-    /// them, and are let go `outOfSightDays` after the first were put away.
-    /// Nothing reads them but `fit`, so they are in no list and no search.
+    /// Copies Free's old clipboard limit put away, newest first. No plan
+    /// limits the clipboard any more (the owner's call, 2026-12-18), so
+    /// nothing is put here now: a history saved before that may still carry
+    /// some, and `fit` brings them back the first time it runs.
     public private(set) var outOfSight: [ClipboardItem]
-    /// When everything out of sight is let go.
+    /// When everything out of sight was to be let go, as that version said.
     public private(set) var outOfSightUntil: Date?
-    /// The most the plan showed when this was last fitted; nil had no limit.
-    /// A plan that shows fewer than this is a plan that dropped, and only a
-    /// drop puts copies out of sight. Free's own copies past its limit go,
-    /// as they do on every plan at its limit.
-    public private(set) var planShowed: Int?
 
     public static let defaultCapacity = 200
     public static let capacityRange: ClosedRange<Int> = 20...1000
@@ -38,7 +33,7 @@ public struct ClipboardHistory: Equatable, Sendable, Codable {
     // MARK: - Saved
 
     private enum CodingKeys: String, CodingKey {
-        case items, outOfSight, outOfSightUntil, planShowed
+        case items, outOfSight, outOfSightUntil
     }
 
     /// A history saved before plans had only `items`.
@@ -47,7 +42,6 @@ public struct ClipboardHistory: Equatable, Sendable, Codable {
         items = try container.decode([ClipboardItem].self, forKey: .items)
         outOfSight = try container.decodeIfPresent([ClipboardItem].self, forKey: .outOfSight) ?? []
         outOfSightUntil = try container.decodeIfPresent(Date.self, forKey: .outOfSightUntil)
-        planShowed = try container.decodeIfPresent(Int.self, forKey: .planShowed)
         sort()
     }
 
@@ -191,30 +185,18 @@ public struct ClipboardHistory: Equatable, Sendable, Codable {
         }
     }
 
-    /// Fits the history to the plan, asked every time it changes and every
-    /// time anything is copied: `planShows` is `PlanLimits.clipboardShows`
-    /// now, `capacity` the person's own setting.
+    /// Fits the history to `capacity`, the person's own setting: the only
+    /// limit there is, the same on every plan.
     ///
-    /// **A plan change never deletes a copy.** A plan that shows fewer than
-    /// the last one puts the oldest past its limit out of sight, for
-    /// `outOfSightDays`; a plan with no limit brings them back. Pinned copies
-    /// stay where they are on every plan, as they never count against a limit.
-    /// Only the person's own setting deletes, as it always has.
-    ///
-    /// Returns how many copies Free's limit let go just now: past the plan's
-    /// limit and inside the person's own setting, so the same copies would
-    /// still be here on a plan without one. Copies put out of sight are not
-    /// counted; they are not gone.
-    @discardableResult
-    public mutating func fit(planShows: Int?, capacity: Int, now: Date) -> Int {
-        let showed = planShowed
-        planShowed = planShows
-
+    /// Copies an older version put out of sight for Free's limit come back
+    /// here, unless the day that version said they would be let go has
+    /// passed. Pinned copies never count against the setting.
+    public mutating func fit(capacity: Int, now: Date) {
         if let until = outOfSightUntil, now >= until {
             outOfSight = []
             outOfSightUntil = nil
         }
-        if planShows == nil, !outOfSight.isEmpty {
+        if !outOfSight.isEmpty {
             let shown = Set(items.map(\.fingerprint))
             items += outOfSight.filter { !shown.contains($0.fingerprint) }
             outOfSight = []
@@ -222,27 +204,6 @@ public struct ClipboardHistory: Equatable, Sendable, Codable {
             sort()
         }
         trim(to: capacity)
-        guard let shows = planShows else { return 0 }
-
-        var kept = 0
-        var past: [ClipboardItem] = []
-        items.removeAll { item in
-            if item.pinned { return false }
-            kept += 1
-            guard kept > shows else { return false }
-            past.append(item)
-            return true
-        }
-        let dropped = showed.map { shows < $0 } ?? true
-        guard !past.isEmpty else { return 0 }
-        guard dropped || outOfSightUntil != nil else { return past.count }
-        outOfSight = past + outOfSight
-        outOfSightUntil = outOfSightUntil ?? now.addingTimeInterval(Self.outOfSightFor)
-        // Never more kept than the person's own setting allows.
-        let room = max(0, capacity - items.filter { !$0.pinned }.count)
-        if outOfSight.count > room { outOfSight.removeLast(outOfSight.count - room) }
-        if outOfSight.isEmpty { outOfSightUntil = nil }
-        return 0
     }
 
     /// Sorting is a private invariant, never a caller's job.

@@ -36,27 +36,34 @@ enum AudioProcesses {
 
     /// Which app a sound-making process belongs to.
     ///
-    /// Three attempts, cheapest and most certain first. The middle one is what
-    /// makes browsers work: a Chrome tab's audio comes from a helper whose pid
-    /// is not an application at all, but whose parent is Chrome. Verified — every
-    /// `Google Chrome Helper` on this machine has the main Chrome process as its
-    /// direct parent.
+    /// Four attempts, cheapest and most certain first. The second is what
+    /// makes Chromium browsers work: a Chrome tab's audio comes from a helper
+    /// whose pid is not an application at all, but whose parent is Chrome.
+    /// Verified — every `Google Chrome Helper` on this machine has the main
+    /// Chrome process as its direct parent.
     ///
     /// A process that IS an application but not a regular one is not the
     /// answer yet: Discord's voice helper registers itself as a background
     /// app, and stopping there lost every Discord call. The parents and the
     /// name are asked too, and a regular app among them wins (`pickOwner`).
     ///
-    /// **Known gap:** Safari renders media in WebKit XPC services that are
-    /// children of `launchd`, not of Safari, and whose bundle ID
-    /// (`com.apple.WebKit.WebContent`) shares no prefix with `com.apple.Safari`.
-    /// None of the three finds it. Doing so needs the responsible-process API,
-    /// which is not public; until then Safari audio simply gets no row, which is
-    /// the right failure — no row beats somebody else's row.
+    /// The fourth is what makes Safari work, and every app that shows a web
+    /// page of its own. WebKit plays and records in helpers
+    /// (`com.apple.WebKit.GPU`) that are children of `launchd`, not of
+    /// Safari, and whose name shares nothing with `com.apple.Safari`, so the
+    /// first three find nobody. macOS knows which app it started each one
+    /// for (`ResponsibleProcess`), and that app is the owner when it is a
+    /// regular running app. Measured 2026-12-18: the helper playing a Safari
+    /// tab's sound is itself listed as a background app, with Safari
+    /// responsible for it. It is asked only when the first three found no
+    /// regular app, never for the system's own sound processes
+    /// (`AppMix.mayAskResponsible`), and when macOS has no answer there is
+    /// no owner, as before: no row beats somebody else's row.
     static func owner(of pid: pid_t,
-                              bundleID: String?,
-                              running: [NSRunningApplication],
-                              bundleIDs: [String]) -> NSRunningApplication? {
+                      bundleID: String?,
+                      running: [NSRunningApplication],
+                      bundleIDs: [String],
+                      responsiblePID: (pid_t) -> pid_t? = ResponsibleProcess.pid(for:)) -> NSRunningApplication? {
         let isRegular: (NSRunningApplication) -> Bool = { $0.activationPolicy == .regular }
         let own = running.first { $0.processIdentifier == pid }
         if let own, isRegular(own) { return own }
@@ -76,7 +83,13 @@ enum AudioProcesses {
 
         let named = (bundleID.map { AppMix.owningBundleIDs(forHelper: $0, among: bundleIDs) } ?? [])
             .compactMap { id in running.first { $0.bundleIdentifier == id } }
-        return AppMix.pickOwner(own: own, ancestors: ancestors, named: named, isRegular: isRegular)
+        let responsible: () -> NSRunningApplication? = {
+            guard AppMix.mayAskResponsible(forHelper: bundleID),
+                  let answer = responsiblePID(pid), answer != pid else { return nil }
+            return running.first { $0.processIdentifier == answer }
+        }
+        return AppMix.pickOwner(own: own, ancestors: ancestors, named: named,
+                                responsible: responsible, isRegular: isRegular)
     }
 
     static func string(_ object: AudioObjectID,
@@ -112,5 +125,34 @@ enum AudioProcesses {
         guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr,
               value > 0 else { return nil }
         return value
+    }
+}
+
+/// The process macOS holds responsible for another: the app a helper was
+/// started on behalf of, which is how the system itself decides whose
+/// microphone permission a WebKit helper is using.
+///
+/// The function is in libSystem but not in its public headers, so it is
+/// looked up by name when first needed and never linked: on a macOS that no
+/// longer has it the lookup finds nothing and every answer is nil, which
+/// leaves a helper without an owner exactly as it was before this existed.
+/// Reading it needs no permission.
+enum ResponsibleProcess {
+    private typealias Lookup = @convention(c) (pid_t) -> pid_t
+
+    private static let lookup: Lookup? = {
+        // RTLD_DEFAULT, which Swift does not import: search every loaded image.
+        let everywhere = UnsafeMutableRawPointer(bitPattern: -2)
+        guard let symbol = dlsym(everywhere, "responsibility_get_pid_responsible_for_pid")
+        else { return nil }
+        return unsafeBitCast(symbol, to: Lookup.self)
+    }()
+
+    /// The responsible process's pid, or nil when macOS has none to give
+    /// (it answers below 1 for a process it does not know or may not see).
+    static func pid(for pid: pid_t) -> pid_t? {
+        guard let lookup else { return nil }
+        let answer = lookup(pid)
+        return answer > 0 ? answer : nil
     }
 }

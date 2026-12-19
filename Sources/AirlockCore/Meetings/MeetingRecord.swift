@@ -831,6 +831,14 @@ extension MeetingRecord {
         return max(1, Int((seconds / 60).rounded()))
     }
 
+    /// When the last line was heard, the locked lines past the plan's limit
+    /// included: where a call the notes never finished ends.
+    public var lastHeard: Date {
+        let plain = segments.lazy.map(\.end).max() ?? 0
+        let sealed = locked?.lines.lazy.map(\.end).max() ?? 0
+        return startedAt.addingTimeInterval(max(plain, sealed))
+    }
+
     /// A line heard while the call is locked: sealed when it starts past
     /// the lock, kept plain when it was begun before it.
     public mutating func add(_ segment: MeetingSegment, sealing sealer: CallLock.Sealer) {

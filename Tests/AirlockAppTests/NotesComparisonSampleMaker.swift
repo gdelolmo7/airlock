@@ -10,14 +10,13 @@ import XCTest
 ///     AIRLOCK_MAKE_NOTES_SAMPLE=1 swift test --filter NotesComparisonSampleMaker
 ///
 /// `AIRLOCK_MAKE_NOTES_SAMPLE=free` writes Free's page alone: nothing is
-/// sent and nothing is spent, and Plus's and Pro's pages are kept.
-/// `AIRLOCK_MAKE_NOTES_SAMPLE=online` writes Plus's and Pro's pages alone:
-/// Free's is kept, and the Mac's model is not asked. `=plus` or `=pro`
-/// writes that plan's page alone, for when one plan's model changes.
+/// sent and nothing is spent, and Pro's page is kept.
+/// `AIRLOCK_MAKE_NOTES_SAMPLE=online` (or `=pro`) writes Pro's page alone:
+/// Free's is kept, and the Mac's model is not asked.
 ///
 /// Free: Apple's on-device model on THIS Mac, from Free's record of the
-/// call, as Free writes them. Plus and Pro: the models the licence server uses for
-/// each plan, asked the way it asks them for the app's notes by topic (the
+/// call, as the Mac writes them (Free's page is what Lifetime shows). Pro:
+/// the model the licence server uses for it, asked the way it asks them for the app's notes by topic (the
 /// same instructions, prompt, answer shape, request and privacy settings:
 /// zero data retention, no data collection),
 /// with an OpenRouter key kept in the login keychain under
@@ -34,18 +33,16 @@ import XCTest
 @MainActor
 final class NotesComparisonSampleMaker: XCTestCase {
     private static let asked = ProcessInfo.processInfo.environment["AIRLOCK_MAKE_NOTES_SAMPLE"]
-    private static let enabled = ["1", "free", "online", "plus", "pro"].contains(asked)
+    private static let enabled = ["1", "free", "online", "pro"].contains(asked)
     /// The plans whose pages are written; the others are kept as they are.
     private static let writing: Set<AirlockPlan> = switch asked {
     case "1": Set(paged)
     case "free": [.free]
-    case "plus": [.plus]
-    case "pro": [.pro]
-    default: [.plus, .pro]
+    default: [.pro]
     }
     /// The plans with a page of their own: Lifetime shows Free's
     /// (`NotesComparisonSample.written`).
-    private static let paged: [AirlockPlan] = [.free, .plus, .pro]
+    private static let paged: [AirlockPlan] = [.free, .pro]
     /// Free's page alone, written on this Mac: no request leaves it.
     private static let freeOnly = writing == [.free]
 
@@ -55,7 +52,6 @@ final class NotesComparisonSampleMaker: XCTestCase {
     /// per million tokens (no route dearer than that is taken) and how hard
     /// each may think when asked by topic (nil: as hard as it likes).
     private static let models: [Model] = [
-        (.plus, "google/gemini-3.8-flash", 0.75, 3.75, "low"),
         (.pro, "openai/gpt-6.1-sol", 2.75, 11, nil),
     ]
 
@@ -181,7 +177,7 @@ final class NotesComparisonSampleMaker: XCTestCase {
                 ] as [String: Any],
                 "usage": ["include": true],
             ]
-            // Thinking counts inside max_tokens: left to itself, Plus's model
+            // Thinking counts inside max_tokens: left to itself, a model
             // can think for the whole of it and stop mid-answer.
             if let effort = model.effort { body["reasoning"] = ["effort": effort] }
             var json = try JSONSerialization.data(withJSONObject: body)

@@ -67,13 +67,13 @@ final class WaysIntoFreeTests: XCTestCase {
 
     // MARK: - An old trial
 
-    /// A trial running at the update keeps its days, with everything Plus has.
+    /// A trial running at the update keeps its days, with everything Pro has.
     func testAnOldTrialKeepsItsDays() {
         defaults.set(Date().addingTimeInterval(-3 * 86_400), forKey: "license.trialStarted")
         let model = launch()
         guard case .trialing(let days) = model.entitlement else { return XCTFail("\(model.entitlement)") }
         XCTAssertEqual(days, TrialClock.length - 3)
-        XCTAssertEqual(model.entitlement.plan, .plus)
+        XCTAssertEqual(model.entitlement.plan, .pro)
         XCTAssertNil(model.freeCard)
         XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path), "the second copy is healed")
     }
@@ -89,8 +89,7 @@ final class WaysIntoFreeTests: XCTestCase {
         XCTAssertEqual(model.entitlement, .free)
         let card = try XCTUnwrap(model.freeCard)
         XCTAssertEqual(card.before.ending, .trial)
-        XCTAssertEqual(card.changes, [.shorterClipboard, .oneAgentAtATime, .shorterCallNotes, .voicesTogether,
-                                      .dropBoxBasics, .windowsStayPut])
+        XCTAssertEqual(card.changes, [.shorterCallNotes])
         XCTAssertTrue(card.message(now: Date()).hasPrefix("Your trial ended on"))
     }
 
@@ -123,8 +122,7 @@ final class WaysIntoFreeTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: "license.token"), ended)
         let card = try XCTUnwrap(model.freeCard)
         XCTAssertEqual(card.before.plan.plan, .pro)
-        XCTAssertEqual(card.changes, [.shorterClipboard, .oneAgentAtATime, .shorterCallNotes, .voicesTogether,
-                                      .dropBoxBasics, .windowsStayPut, .notesOnTheMac])
+        XCTAssertEqual(card.changes, [.shorterCallNotes, .transcriptOnly])
         XCTAssertTrue(card.message(now: Date()).hasPrefix("Your Pro subscription ended on"),
                       card.message(now: Date()))
     }
@@ -135,7 +133,7 @@ final class WaysIntoFreeTests: XCTestCase {
         defaults.set(token(renewsIn: 10), forKey: "license.token")
         defaults.set(true, forKey: "license.subscriptionEnded")
         let model = launch()
-        XCTAssertEqual(model.entitlement.plan, .plus)
+        XCTAssertEqual(model.entitlement.plan, .pro)
         XCTAssertTrue(model.entitlement.isPaid)
         XCTAssertNil(model.freeCard)
     }
@@ -154,7 +152,7 @@ final class WaysIntoFreeTests: XCTestCase {
         XCTAssertEqual(model.token, elsewhere, "the key is not deleted")
         let card = try XCTUnwrap(model.freeCard)
         XCTAssertEqual(card.message(now: Date()).components(separatedBy: ". ").first,
-                       "Your Plus licence no longer works on this Mac")
+                       "Your Pro licence no longer works on this Mac")
     }
 
     /// Without the signing key a build verifies nothing, so a key on disk
@@ -183,7 +181,7 @@ final class WaysIntoFreeTests: XCTestCase {
 
         defaults.set(false, forKey: "license.subscriptionEnded")
         defaults.set(token(renewsIn: 30), forKey: "license.token")
-        XCTAssertEqual(launch().entitlement.plan, .plus, "subscribed again")
+        XCTAssertEqual(launch().entitlement.plan, .pro, "subscribed again")
         defaults.set(token(renewsIn: -1), forKey: "license.token")
         defaults.set(true, forKey: "license.subscriptionEnded")
         XCTAssertNotNil(launch().freeCard, "a new ending, a new card")

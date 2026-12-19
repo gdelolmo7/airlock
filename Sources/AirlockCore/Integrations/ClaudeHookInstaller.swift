@@ -129,6 +129,22 @@ public struct ClaudeHookInstaller: HookInstaller {
         return present ? .installed : .notInstalled
     }
 
+    public func hookProgramPaths() -> [String] {
+        guard let root = try? readSettings(),
+              let hooks = root["hooks"] as? [String: Any] else { return [] }
+        var paths: [String] = []
+        for value in hooks.values {
+            for entry in (value as? [[String: Any]]) ?? [] {
+                for hook in (entry["hooks"] as? [[String: Any]]) ?? [] {
+                    guard let command = hook["command"] as? String, Self.isOurCommand(command),
+                          let path = HookProgram.path(in: command), !paths.contains(path) else { continue }
+                    paths.append(path)
+                }
+            }
+        }
+        return paths.sorted()
+    }
+
     public func uninstall() throws {
         var root = try readSettings()
         guard var hooks = root["hooks"] as? [String: Any] else { return }

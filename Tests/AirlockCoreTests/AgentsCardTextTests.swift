@@ -321,12 +321,4 @@ final class AgentsCardTextTests: XCTestCase {
         XCTAssertFalse(UsageReadout.showsStopped(wanted: true, connection: .hooksMissing),
                        "nothing connected is the connect card's job")
     }
-
-    func testTheUsageLineStepsAsideForAnythingWaiting() {
-        XCTAssertTrue(UsageReadout.showsLine(wanted: true, somethingWaits: false))
-        XCTAssertFalse(UsageReadout.showsLine(wanted: false, somethingWaits: false),
-                       "switched off, or the agents are")
-        XCTAssertFalse(UsageReadout.showsLine(wanted: true, somethingWaits: true),
-                       "a gate or a question has the top of the tab")
-    }
 }

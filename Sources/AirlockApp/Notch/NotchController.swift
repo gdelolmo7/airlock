@@ -12,6 +12,10 @@ import AirlockCore
 final class NotchUIState {
     /// Green ✓ pulse in the compact island when a session just finished.
     var completionTick = false
+    /// The face the compact island's Bloub last drew, outliving the view the
+    /// kit rebuilds each time the panel closes. See `IslandBloub`. Never
+    /// drawn from, so not observed.
+    @ObservationIgnored var islandFace: BloubFace?
     /// The clock the island's two transient rules — the route acknowledgement
     /// and the media retirement — are read against.
     ///
@@ -172,11 +176,13 @@ final class NotchUIState {
     /// own, not the panel's `pictureOffer`: it sizes the box, and it stays as
     /// it was while the island closes round it.
     var pocketOffer = DropOffer.none
-    /// Whether this plan has the chips tagged with one, read when the box
-    /// opens (`PlanLimits.dropBoxExtras`). False draws them with the tag.
-    var pocketExtras = true
     /// The place on the box under the file: it lights up.
     var overPocketTarget: DropPocketTarget?
+    /// What files dragged out of the shelf could become: the boxes under the
+    /// rail, decided as the drag starts. Empty when no drag out is going on.
+    var shelfDragOffer = DropOffer.none
+    /// The box under the dragged files: it lights up.
+    var overShelfChoice: DropChoice?
     /// What the last drop on the box did, said while it is `landed`.
     var pocketNote: DropPocketNote?
     /// Drop box work that outlasted the box, for the compact island's small
@@ -472,7 +478,8 @@ final class NotchController {
     /// The rail as it was when the drag began: its frame, and whether the shelf
     /// had anything on it. Routed against rather than live state — see
     /// `pinForDragOut`.
-    private var armedRail: (frame: CGRect, hasDestinations: Bool)?
+    /// `zoneHeight` is the catcher's: the rail, and the action boxes under it.
+    private var armedRail: (frame: CGRect, hasDestinations: Bool, zoneHeight: CGFloat)?
     private var dragOutWatch: Task<Void, Never>?
 
     init(model: AppModel, media: MediaWidgetModel, calendar: CalendarWidgetModel, battery: BatteryWidgetModel, system: SystemStatsWidgetModel, tray: TrayModel, clipboard: ClipboardWidgetModel, dictation: DictationModel, appearance: NotchAppearanceModel, agents: AgentsWidgetModel, audioOutput: AudioOutputModel, sound: SoundWidgetModel, appVolume: AppVolumeModel, systemControls: SystemControlsModel, repository: RepositoryWidgetModel, license: LicenseModel, registry: WidgetRegistry) {
@@ -721,7 +728,7 @@ final class NotchController {
 
         tray.onChange = { [weak self] in self?.apply() }
         tray.onSwitch = { [weak self] in self?.shelfSwitched() }
-        tray.onDragOut = { [weak self] in self?.pinForDragOut() }
+        tray.onDragOut = { [weak self] urls in self?.pinForDragOut(urls) }
         model.onStateChange = { [weak self] in self?.apply() }
         media.onChange = { [weak self] in self?.apply() }
         media.onScrubbingChanged = { [weak self] scrubbing in self?.holdForScrub(scrubbing) }
@@ -733,6 +740,8 @@ final class NotchController {
         systemControls.onAwakeLetGo = { [weak self] in self?.apply() }
         system.onChange = { [weak self] in self?.apply() }
         model.agentsOn = { [weak agents] in agents?.isEnabled ?? false }
+        model.wantsUsage = { [weak agents] in agents?.wantsUsage() ?? false }
+        agents.accountsAnswer = { [weak model] in !(model?.usageAccounts.isEmpty ?? true) }
         repository.onChange = { [weak self] in self?.apply() }
         // Switching agents off has to re-derive presentation immediately: a
         // running session stops being a reason for the island to be on screen.
@@ -784,6 +793,11 @@ final class NotchController {
             self?.showDictation(listening)
         }
 
+        tray.shelfOffer = { [weak self] urls in
+            guard let self else { return .none }
+            return DropOffer.make(sources: urls.map(DropReader.source(of:)), abilities: self.dropAbilities)
+        }
+
         // A drag arriving over the cutout opens the tray, even from hidden —
         // otherwise the shelf is unreachable at the one moment you want it.
         dropCatcher = NotchDropCatcher(
@@ -792,6 +806,9 @@ final class NotchController {
                 guard let self else { return false }
                 if self.dropPocket.isCatching {
                     return self.droppedOnPocket(pasteboard, at: point, gesture: gesture)
+                }
+                if let choice = self.shelfChoice(at: point) {
+                    return self.droppedOnShelfChoice(choice, pasteboard)
                 }
                 self.logDropRouting(point)
                 // AirDrop takes no gesture: sending a file to another device
@@ -841,6 +858,13 @@ final class NotchController {
                 if over != self.uiState.overRailDestination {
                     self.uiState.overRailDestination = over
                 }
+                // A box makes something new and leaves the file on the
+                // shelf: the pointer says copy.
+                let made = self.shelfChoice(at: point)
+                if made != self.uiState.overShelfChoice {
+                    self.uiState.overShelfChoice = made
+                }
+                if made != nil { return true }
                 let chip = self.pictureTarget(at: point)
                 if chip != self.uiState.overPictureTarget {
                     self.uiState.overPictureTarget = chip
@@ -1172,23 +1196,27 @@ final class NotchController {
     /// keeps it, as a drop on the shelf itself would; AirDrop sends it; a
     /// chip makes something new from it and leaves it where it was. Then the
     /// box says what it did, or why it could not, before it goes.
-    ///
-    /// A chip this plan leaves out takes nothing: the file stays where it
-    /// was, and the box says what the chip needs.
     private func droppedOnPocket(_ pasteboard: NSPasteboard, at point: NSPoint,
                                  gesture: TrayIngestGesture) -> Bool {
         let target = pocketTarget(at: point)
         pocketDrops += 1
         let drop = pocketDrops
         let accepted: Bool
-        var note: DropPocketNote?
+        // This drop's own reason when it is refused, and whether the shelf
+        // is still copying (then "Kept" waits for the copy).
+        var refusal: String?
+        var keeping = false
+        let problemsBefore = tray.errorStamp
         switch target {
-        case .shelf: accepted = tray.accept(pasteboard: pasteboard, gesture: gesture)
+        case .shelf:
+            switch tray.drop(pasteboard: pasteboard, gesture: gesture, onDone: { [weak self] result in
+                self?.shelfDropEnded(result, drop: drop)
+            }) {
+            case .kept: accepted = true
+            case .keeping: (accepted, keeping) = (true, true)
+            case .refused(let reason): (accepted, refusal) = (false, reason)
+            }
         case .airDrop: accepted = tray.airDrop(pasteboard: pasteboard)
-        case .choice(let choice) where choice.needs != nil && !uiState.pocketExtras:
-            // Refused, so the file slides back to where it came from.
-            accepted = false
-            note = .locked(choice, offerPlan: license.hasServer && SeePlanOffer.take())
         case .choice(.notesFromIt):
             // Calls writes the notes, the way it does for a recording
             // brought in from its own window.
@@ -1209,20 +1237,36 @@ final class NotchController {
             FirstStepsModel.shared.note(.dropFile)
             uiState.selectedTab = .tray
         }
-        uiState.pocketNote = note ?? (accepted
-            ? .done(target, count: uiState.pocketOffer.count)
-            : .refused(tray.lastError))
+        // Never `tray.lastError` as it stands: that can be an earlier drop's
+        // complaint, shown as the reason for this one.
+        uiState.pocketNote = !accepted ? .refused(refusal ?? tray.problem(since: problemsBefore), on: target)
+            : keeping ? .keeping(count: uiState.pocketOffer.count)
+            : .done(target, count: uiState.pocketOffer.count)
         if dropPocket.landed() {
-            // A locked chip's note carries a reason too, so it stays as long,
-            // and longer with a button to reach. A chip's work keeps the box
-            // until it says "Done", or how it went wrong.
-            holdPocketNote(for: note?.seePlan != nil ? SeePlanOffer.holdFor
-                           : accepted && uiState.pocketNote?.work == .going ? DropPocket.workingFor
-                           : accepted && note == nil ? DropPocket.landedFor : DropPocket.refusedFor)
+            // A chip's work keeps the box until it says "Done", or how it
+            // went wrong.
+            holdPocketNote(for: accepted && uiState.pocketNote?.work == .going ? DropPocket.workingFor
+                           : accepted ? DropPocket.landedFor : DropPocket.refusedFor)
         }
         // A drop is the end of the drag, the same as on the panel below.
         if fileInHand.released() { fileInHandChanged() }
         pocketChanged()
+        return accepted
+    }
+
+    /// What this Mac can make from a drop right now: notes only while Calls
+    /// is on and reading nothing else.
+    private var dropAbilities: DropAbilities {
+        let meetings = model.meetings
+        return DropReader.abilities(takesNotes: meetings.isEnabled && !meetings.recordings.isBusy)
+    }
+
+    /// Files dragged out of the shelf, let go on one of the boxes under the
+    /// rail: what it makes lands on the shelf, and they stay.
+    private func droppedOnShelfChoice(_ choice: DropChoice, _ pasteboard: NSPasteboard) -> Bool {
+        uiState.overShelfChoice = nil
+        let accepted = tray.make(choice, from: DropReader.fileURLs(on: pasteboard))
+        Moments.shared.announce(accepted ? .fileDropped : .dropRefused, "on a shelf action, \(choice)")
         return accepted
     }
 
@@ -1234,6 +1278,26 @@ final class NotchController {
             guard !Task.isCancelled, let self else { return }
             if self.dropPocket.expire() { self.pocketChanged() }
         }
+    }
+
+    /// The copy onto the shelf ended. While the box is still this drop's it
+    /// says "Kept on the shelf", or why not, for as long as a reason stays. A
+    /// copy that outlasts the box and fails is said as one Mac notification:
+    /// by then nothing on screen would show the file never arrived. One that
+    /// works needs nothing more, the file is on the shelf.
+    private func shelfDropEnded(_ result: TrayIngestResult, drop: Int) {
+        let note = DropPocketNote.shelfEnded(result)
+        guard drop == pocketDrops, dropPocket.phase == .landed else {
+            guard !note.ok else { return }
+            Moments.shared.announce(.dropRefused, "shelf copy failed after the box closed")
+            Notifications.post(title: ShelfRefusal.lateTitle, body: note.line,
+                               identifier: Notifications.ID.shelfDropFailed,
+                               opens: SettingsAnchor.shelf)
+            return
+        }
+        uiState.pocketNote = note
+        holdPocketNote(for: note.ok ? DropPocket.landedFor : DropPocket.refusedFor)
+        pocketChanged()
     }
 
     /// A chip's work ended. Most of it ends while the box still says
@@ -1301,11 +1365,7 @@ final class NotchController {
             // grew a row under the file would move what is under it. Read off
             // the system's drag pasteboard, names and types only.
             if was == nil, dropPocket.phase == .open {
-                let meetings = model.meetings
-                let abilities = DropReader.abilities(
-                    takesNotes: meetings.isEnabled && !meetings.recordings.isBusy)
-                uiState.pocketOffer = DropReader.offer(on: NSPasteboard(name: .drag), abilities: abilities)
-                uiState.pocketExtras = license.entitlement.limits.dropBoxExtras
+                uiState.pocketOffer = DropReader.offer(on: NSPasteboard(name: .drag), abilities: dropAbilities)
             }
             pocketChanged()
         }
@@ -1363,18 +1423,23 @@ final class NotchController {
     /// Dragging an item OUT means moving the pointer off the panel, which is
     /// the same gesture that collapses it — the panel would vanish from under
     /// the drag. Pin it, and let mouse-up release.
-    private func pinForDragOut() {
+    private func pinForDragOut(_ urls: [URL]) {
         uiState.isDraggingOut = true
+        // What the drop box would make from them, as boxes under the rail.
+        uiState.shelfDragOffer = tray.shelfOffer?(urls) ?? .none
         // SNAPSHOT the rail, and route the whole drag against this rather than
         // against live state. The armed window's frame is set once, and the shelf
         // reflows mid-drag whenever the folder watcher fires — so a live rect
         // against a frozen window is how a drop aimed at AirDrop resolves to
         // Trash. It also fixes the destinations for the gesture: a tile leaving
         // the shelf mid-flight cannot empty it out from under its own drag.
-        armedRail = uiState.railFrame.map { (frame: $0, hasDestinations: !tray.isEmpty) }
-        // Only the rail listens during this gesture. Everywhere else the drag
-        // has to be free to land in another app — see `arm`.
-        dropCatcher?.arm(rail: uiState.railFrame)
+        armedRail = uiState.railFrame.map { (frame: $0, hasDestinations: !tray.isEmpty,
+                                             zoneHeight: $0.height + ShelfActionsLayout.height(uiState.shelfDragOffer)) }
+        // Only the rail and the boxes listen during this gesture. Everywhere
+        // else the drag has to be free to land in another app — see `arm`.
+        dropCatcher?.arm(rail: armedRail.map {
+            CGRect(origin: $0.frame.origin, size: CGSize(width: $0.frame.width, height: $0.zoneHeight))
+        })
         pinForDrag()
         watchForDragOutEnd()
     }
@@ -1419,6 +1484,8 @@ final class NotchController {
         dragOutWatch?.cancel()
         dragOutWatch = nil
         uiState.isDraggingOut = false
+        uiState.shelfDragOffer = .none
+        uiState.overShelfChoice = nil
         armedRail = nil
         dropCatcher?.disarm()
     }
@@ -1460,12 +1527,12 @@ final class NotchController {
     private func railDestination(at pointInWindow: NSPoint) -> TrayRailDestination? {
         if uiState.isDraggingOut {
             guard let armed = armedRail else { return nil }
-            let local = CGPoint(x: pointInWindow.x, y: armed.frame.height - pointInWindow.y)
+            let local = CGPoint(x: pointInWindow.x, y: armed.zoneHeight - pointInWindow.y)
             return TrayRailLayout.destination(atRailLocal: local,
                                               size: armed.frame.size,
                                               hasDestinations: armed.hasDestinations)
         }
-        // INBOUND: the AirDrop hero and nothing else. Downloads and Trash act on
+        // INBOUND: the AirDrop card and nothing else. Downloads and Trash act on
         // files the shelf owns, so keeping them unreachable from outside is a
         // structural guarantee rather than a guarded one — a file the shelf never
         // held cannot be moved or recycled by dropping it on the notch.
@@ -1474,6 +1541,15 @@ final class NotchController {
         let hit = TrayRailLayout.destination(atPanelPoint: panelPoint, rail: rail,
                                              hasDestinations: !tray.isEmpty)
         return hit?.acceptsInbound == true ? hit : nil
+    }
+
+    /// The action box under files dragged out of the shelf, nil elsewhere.
+    /// The same flip as the rail's, in the same armed window.
+    private func shelfChoice(at pointInWindow: NSPoint) -> DropChoice? {
+        guard uiState.isDraggingOut, let armed = armedRail else { return nil }
+        return ShelfActionsLayout.choice(
+            atRailLocal: CGPoint(x: pointInWindow.x, y: armed.zoneHeight - pointInWindow.y),
+            rail: armed.frame.size, offer: uiState.shelfDragOffer)
     }
 
     /// The format row's chip under a drag point, inbound only: a picture going

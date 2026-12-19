@@ -163,6 +163,39 @@ public struct SessionState: Codable, Sendable, Equatable {
         return superseded
     }
 
+    /// An answer given on the card never reached the agent: its request had
+    /// already gone back to the agent's own prompt (it ran out of time, or its
+    /// hook went away) a moment before the click, and the click was applied
+    /// here first. The row then showed the call running, or the agent back at
+    /// work, while the agent sat at its terminal asking.
+    ///
+    /// So the row says where the question went, as it does after any hand-back,
+    /// and a question leaves the same account an unanswered one does. Only
+    /// while the line is still the one the click left and no other card has
+    /// taken its place: the bridge also reports nothing delivered when a rule
+    /// settled the request with an allow, and by then the agent's next event
+    /// has moved the row on, which is the truth and must stay.
+    @discardableResult
+    public mutating func answerNotDelivered(sessionID: String, request: PermissionRequest,
+                                            decision: PermissionDecision, at time: Date,
+                                            questionStep: Int? = nil) -> Bool {
+        guard decision != .deferred,
+              var session = sessions[sessionID],
+              session.pendingPermission == nil,
+              session.status == .running,
+              session.lastSummary == Self.lineAfter(request, decision) else { return false }
+        session.lastSummary = SessionCardText.handedBack
+        // Nobody was answered, so nothing goes quiet on the strength of it.
+        session.answeredAt = nil
+        if let question = request.question(at: questionStep) {
+            session.questionReceipt = QuestionReceipt(question: question.question,
+                                                      header: question.header,
+                                                      reason: .ignored, at: time)
+        }
+        sessions[sessionID] = session
+        return true
+    }
+
     /// Name a conversation from what the app found on this side — the
     /// session-name cache, or a summary in its transcript. The agent's own
     /// `titleChanged` still comes through `apply`.
@@ -601,6 +634,10 @@ public struct SessionState: Codable, Sendable, Equatable {
 
         case .questionReceiptDismissed:
             s.questionReceipt = nil
+
+        case .permissionAskedAgain:
+            // The bridge's alone, and never emitted.
+            break
         }
 
         // The card is always the oldest gate waiting — a queue with nothing on

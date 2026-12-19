@@ -11,8 +11,8 @@ one-click jump-back to the exact terminal tab. That surface is optional and
 defaults off when no agent hooks are installed — see `AgentsPresence`.
 
 **Get it at [useairlock.app](https://useairlock.app)** — free to start, with
-no card and no account. Plus (€3.99/month or €35.99/year) and Pro
-(€7.99/month or €71.99/year) add more. Or
+no card and no account. Pro (€7.99/month or €71.99/year) adds whole
+calls and their notes. Or
 `brew install --cask gdelolmo7/tap/airlock`.
 
 The source is here to read, learn from and build for yourself. It is
@@ -38,7 +38,7 @@ AIRLOCK_DEMO=1 swift run AirlockApp
 ```
 
 A build of your own is the same app as the download, with the same plans: it
-starts on Free, and what you buy at useairlock.app is a Plus or Pro
+starts on Free, and what you buy at useairlock.app is a Pro
 subscription, not a different program.
 
 The status-bar menu has **Show / Hide Panel**, **Settings…** (⌘,), **Setup
@@ -176,7 +176,7 @@ Airlock's source is published under the
   prepare a contribution to this repository (forking it on GitHub for that is
   fine). This is the additional permission at the end of [LICENSE](LICENSE).
 - **You may not** remove or work around the licensing or the limits of the
-  plans (what Free, Plus and Pro each include) in a build of your own.
+  plans (what Free and Pro each include) in a build of your own.
 - **You may not** share builds or changed copies, sell it, or use it for
   commercial purposes. Using Airlock at or for a business means a
   subscription from [useairlock.app](https://useairlock.app).

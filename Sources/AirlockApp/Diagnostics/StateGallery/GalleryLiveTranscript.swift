@@ -36,6 +36,26 @@ enum GalleryLiveTranscript {
                          ground: .window, width: side.width) {
                 window(record(ended: true), outcome: .saved(.later, todos: 0))
             },
+            GalleryState("K97a", area, "Side window: Free, call saved with a title, no notes",
+                         ground: .window, width: side.width) {
+                window(record(ended: true), outcome: .saved(.saved, todos: 0))
+            },
+            GalleryState("K111", area, "Side window: the other side isn't heard, the call goes on",
+                         ground: .window, width: side.width) {
+                window(record(), trouble: .notHeard(.them))
+            },
+            GalleryState("K109", area, "Side window: the notes stopped because nobody spoke, the call goes on",
+                         ground: .window, width: side.width) {
+                window(record(ended: true), outcome: .saved(.notes, todos: 2),
+                       notesOff: .init(call: OngoingCall(bundleID: "us.zoom.xos", appName: "Zoom", startedAt: Date()),
+                                       reason: .silence, since: Date()))
+            },
+            GalleryState("K110", area, "Side window: Free, notes stopped at the limit, the call goes on",
+                         ground: .window, width: side.width) {
+                var stopped = record(ended: true)
+                stopped.stoppedAtLimit = PlanLimits.freeNotesListen
+                return window(stopped, outcome: .saved(.saved, todos: 0))
+            },
             GalleryState("K58", area, "Side window: the notes stopped mid-call, the way to what was said",
                          ground: .window, width: side.width) {
                 window(record(), outcome: .failed(CallLive.Stopped.notSaved))
@@ -101,8 +121,10 @@ enum GalleryLiveTranscript {
 
     private static func window(_ record: MeetingRecord, paused: Bool = false, outcome: CallLive.Outcome? = nil,
                                hearing: [CallLive.Hearing] = [], scrolledAwayFor: Int? = nil,
-                               naming: Int? = nil) -> some View {
-        LiveTranscriptView(live: CallNotesLive(previewing: record, outcome: outcome, hearing: hearing),
+                               naming: Int? = nil, notesOff: MeetingNotesFlow.NotesOff? = nil,
+                               trouble: CallPillNotice? = nil) -> some View {
+        LiveTranscriptView(live: CallNotesLive(previewing: record, outcome: outcome, hearing: hearing,
+                                               notesOff: notesOff, trouble: trouble),
                            actions: LiveTranscriptActions(isPaused: { paused }, pause: {}, resume: {}, stop: {},
                                                           open: { _ in }, close: {}),
                            scrolledAwayFor: scrolledAwayFor, naming: naming)

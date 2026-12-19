@@ -12,6 +12,10 @@ public enum ClipboardSkipReason: Equatable, Sendable {
     case unsupported
     /// Too big to be worth keeping — see `ClipboardLimits`.
     case tooLarge(bytes: Int)
+    /// A picture was there and could not be read or written to the history's
+    /// folder. Its own reason: it used to be `.empty`, which told somebody
+    /// who had just copied a screenshot that there was nothing in it.
+    case pictureNotSaved
 }
 
 public extension ClipboardSkipReason {
@@ -33,6 +37,7 @@ public extension ClipboardSkipReason {
         case .tooLarge(let bytes):
             let size = ClipboardLimits.describe(bytes: bytes)
             return String(localized: "it was too large to keep (\(size))")
+        case .pictureNotSaved: return String(localized: "the picture couldn't be saved")
         }
     }
 
@@ -41,6 +46,62 @@ public extension ClipboardSkipReason {
     static func tooLargeNotice(bytes: Int) -> String {
         let size = ClipboardLimits.describe(bytes: bytes)
         return String(localized: "The last thing you copied was too large to keep (\(size)). It's still on the clipboard, just not in the history.")
+    }
+}
+
+/// What the clipboard tab says, above the list, when a copy was not kept
+/// whole or something already kept had to go. Each of these used to happen
+/// with nothing said: the copy never appeared, six files of sixteen were
+/// missing, old pictures were gone.
+///
+/// Only what the person would otherwise have to guess at. A password
+/// manager's copy is SUPPOSED to vanish, and Settings still names every
+/// reason a copy was skipped.
+public enum ClipboardNotice: Equatable, Sendable {
+    /// Too large to keep at all.
+    case tooLarge(bytes: Int)
+    /// A picture that could not be read or saved.
+    case pictureNotSaved
+    /// More files in one copy than a copy may add to the history.
+    case filesCapped(kept: Int, of: Int)
+    /// Older pictures deleted to keep the saved pictures within their room
+    /// (`ClipboardLimits.imageDirectoryBudget`).
+    case olderPicturesLetGo(count: Int)
+
+    /// The notice for a skipped copy, where the reason earns one.
+    public init?(_ skip: ClipboardSkipReason?) {
+        switch skip {
+        case .tooLarge(let bytes): self = .tooLarge(bytes: bytes)
+        case .pictureNotSaved: self = .pictureNotSaved
+        default: return nil
+        }
+    }
+
+    /// More than `limit` files in one copy keeps the first `limit`.
+    public static func files(copied: Int, limit: Int) -> ClipboardNotice? {
+        copied > limit ? .filesCapped(kept: limit, of: copied) : nil
+    }
+
+    public var sentence: String {
+        switch self {
+        case .tooLarge(let bytes):
+            return ClipboardSkipReason.tooLargeNotice(bytes: bytes)
+        case .pictureNotSaved:
+            return String(localized: "The picture you copied couldn't be saved to the history. It's still on the clipboard.")
+        case let .filesCapped(kept, total):
+            return String(localized: "You copied \(total) files, and the history keeps the first \(kept) of one copy. All \(total) are still on the clipboard.")
+        case .olderPicturesLetGo(let count):
+            let room = ClipboardLimits.imageRoom
+            return count == 1
+                ? String(localized: "Saved pictures passed \(room), so the oldest one was let go to make room. Pinned pictures are never removed.")
+                : String(localized: "Saved pictures passed \(room), so the \(count) oldest were let go to make room. Pinned pictures are never removed.")
+        }
+    }
+
+    /// The same rule, stated in Settings › Clipboard under "Keep".
+    public static var picturesRule: String {
+        let room = ClipboardLimits.imageRoom
+        return String(localized: "Pictures are kept up to \(room) in all. Past that, the oldest go first. Pinned ones are never removed.")
     }
 }
 

@@ -1,7 +1,7 @@
 import AirlockCore
 import SwiftUI
 
-/// "Welcome to Plus": once, above the widgets, after a key for a bigger plan
+/// "Welcome to Pro": once, above the widgets, after a key for a bigger plan
 /// goes in (`WelcomeCard`). What just unlocked, in the plan card's own words,
 /// and an offer to write the last call's notes again with the better model.
 ///
@@ -215,7 +215,7 @@ struct WelcomeCardSlot: View {
         Task { @MainActor in
             let result = await meetings.redoNotes(in: call)
             guard redo != nil else { return }
-            if let said = CallNotesLibrary.said(result, plan: plan) {
+            if let said = CallNotesLibrary.said(result) {
                 redo?.stage = .said(said)
             } else {
                 redo?.stage = .written

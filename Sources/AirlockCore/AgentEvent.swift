@@ -53,6 +53,12 @@ public struct AgentEvent: Codable, Sendable, Hashable {
         /// Applied with `SessionState.dismissReceipt`, never `apply`: see
         /// `applyLocally` for why a local change stays off the sequence.
         case questionReceiptDismissed
+        /// Claude asking in its own window about a call PreToolUse already
+        /// gated: one of its own rules asks whatever a hook said. The bridge
+        /// answers it with an Allow the person has just given that very call
+        /// and otherwise lets Claude ask; it is never emitted. See
+        /// `BridgeServer.answerAgain`.
+        case permissionAskedAgain(PermissionRequest)
     }
 }
 

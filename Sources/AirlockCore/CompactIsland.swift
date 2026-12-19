@@ -153,6 +153,16 @@ public enum CallNotesGlance: Equatable, Sendable {
     /// Saved, its notes written online later (`CallNotesPanel.Ready.later`).
     /// Shown for as long as `ready`.
     case later
+    /// Saved without notes (`CallNotesPanel.Ready.saved`). Shown for as
+    /// long as `ready`.
+    case saved
+    /// Ended on its own too short to keep, and not kept
+    /// (`MeetingNotesFlow.shortCall`). Shown for as long as `ready`.
+    case notKept
+    /// Notes stopped, or can't start, and why (`MeetingNotesFlow.notesOff`),
+    /// where no call pill is there to say it: a meeting in the room, or a
+    /// call the detector no longer has. Shown for as long as `ready`.
+    case stopped(MeetingNotesFlow.NotesOff.Reason)
 }
 
 public extension CompactSlot {
@@ -292,6 +302,12 @@ public extension CompactSlot {
                 return CallNotesPanel.tooLittleSaid
             case .later:
                 return CallNotesPanel.notesLater
+            case .saved:
+                return CallNotesPanel.callSaved
+            case .notKept:
+                return CallNotesPanel.shortCallNotKept
+            case .stopped(let reason):
+                return CallPillNotice.off(reason).word
             }
         }
     }

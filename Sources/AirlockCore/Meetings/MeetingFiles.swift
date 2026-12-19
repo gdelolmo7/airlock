@@ -197,6 +197,26 @@ public enum MeetingFiles {
         return inPerson ? String(localized: "Meeting in person") : String(localized: "Call in \(callName)")
     }
 
+    /// "WhatsApp · Thursday afternoon": a name for a call nothing else
+    /// names, when no model could write one from its words. Every such call
+    /// used to be "Call in WhatsApp", the same as the one before it. Nil
+    /// when the call has a name already, or is "Call with Ana" by its
+    /// invite, which says more.
+    public static func whenTitle(of record: MeetingRecord, calendar: Calendar = .current,
+                                 locale: Locale = .current) -> String? {
+        guard !titleIsAName(record), record.event?.oneToOne == nil else { return nil }
+        let place = record.isInPerson ? String(localized: "In person") : record.callName
+        let day = record.startedAt.formatted(Date.FormatStyle(locale: locale, calendar: calendar,
+                                                              timeZone: calendar.timeZone).weekday(.wide))
+        let when = switch calendar.component(.hour, from: record.startedAt) {
+        case 5..<12: String(localized: "\(day) morning")
+        case 12..<18: String(localized: "\(day) afternoon")
+        case 18..<22: String(localized: "\(day) evening")
+        default: String(localized: "\(day) night")
+        }
+        return "\(place) · \(when)"
+    }
+
     /// "2026-10-08 14:30–15:12 · 42 min", or "… 14:30 · in progress".
     public static func header(of record: MeetingRecord, timeZone: TimeZone = .current) -> String {
         let start = stamp(record.startedAt, format: "yyyy-MM-dd HH:mm", timeZone: timeZone)

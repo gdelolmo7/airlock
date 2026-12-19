@@ -536,16 +536,14 @@ public enum CloudNotesAllowance {
     /// Said where the notes say they are ready, never as an error, in the
     /// words the notes page uses (`MeetingFiles.allowanceUsedMacLine`).
     /// `macWrites` false is a Mac that can't write notes: this call's are
-    /// written online on that day instead (`CloudNotesRedo`). On Plus, it
-    /// says that Pro has more (`MeetingFiles.proHasMore`).
-    public static func message(until: Date, macWrites: Bool = true, plan: PlanSnapshot? = nil,
+    /// written online on that day instead (`CloudNotesRedo`).
+    public static func message(until: Date, macWrites: Bool = true,
                                locale: Locale = .current, timeZone: TimeZone = .current,
                                offersUpgrade: Bool = CloudNotesAllowance.offersUpgrade) -> String {
         let said = macWrites
-            ? MeetingFiles.allowanceUsedMacLine(backOn: until, plan: plan, locale: locale, timeZone: timeZone)
+            ? MeetingFiles.allowanceUsedMacLine(backOn: until, locale: locale, timeZone: timeZone)
             : MeetingFiles.allowanceUsedMacLead + ", so this call's notes will be written on "
                 + day(until, locale: locale, timeZone: timeZone) + "."
-                + (plan?.plan == .plus ? " " + MeetingFiles.proHasMore : "")
         return said + (offersUpgrade ? " Upgrade for more." : "")
     }
 
@@ -567,17 +565,10 @@ public enum CloudNotesAllowance {
 /// transcript goes, and is the way to keep it on the Mac.
 public enum CloudNotesSetting {
     public static let title = "Write notes online"
-    /// Plus's, and anybody's whose plan isn't known.
-    public static var subtitle: String { subtitle(for: .plus) }
-
-    /// Says whose model the transcript goes to: Google's Gemini for Plus,
-    /// OpenAI's GPT for Pro, run by Microsoft Azure (the server's only route
-    /// to it that keeps nothing, `worker/src/openrouter.js`).
-    public static func subtitle(for plan: License.Plan?) -> String {
-        plan == .pro
-            ? String(localized: "When a meeting ends, its transcript goes through Airlock's server to OpenAI's GPT, run by Microsoft Azure, to write better notes. Neither Airlock, OpenAI nor Microsoft keeps it, and it isn't used to train AI. Off, or without internet, notes are written on this Mac.")
-            : String(localized: "When a meeting ends, its transcript goes through Airlock's server to Google's Gemini to write better notes. Neither Airlock nor Google keeps it, and it isn't used to train AI. Off, or without internet, notes are written on this Mac.")
-    }
+    /// Says whose model the transcript goes to: OpenAI's GPT, run by
+    /// Microsoft Azure (the server's only route to it that keeps nothing,
+    /// `worker/src/openrouter.js`), and what switching it off leaves.
+    public static let subtitle = String(localized: "When a call ends, its transcript goes through Airlock's server to OpenAI's GPT, run by Microsoft Azure, to write its notes and to-dos. Neither Airlock, OpenAI nor Microsoft keeps it, and it isn't used to train AI. Off, calls keep their transcript and a title.")
 
     /// On unless switched off: an untouched switch is on.
     public static func isOn(_ setting: Bool?) -> Bool { setting != false }
@@ -731,6 +722,13 @@ public enum CloudNotesRedo {
         writer.notBefore = until
         if triedNow { writer.onlineTries = max(0, writer.onlineTries - 1) }
         return writer
+    }
+
+    /// Whether stopping the wait of `writer` leaves a call that was promised
+    /// notes without any: the person is told, on the page and by the Mac,
+    /// since by then nobody is looking at the notch for it.
+    public static func gaveUp(_ writer: MeetingNotesWriter) -> Bool {
+        writer.waitsForOnline && writer.noNotesYet != nil
     }
 
     /// The writer once a meeting stops waiting: its notes are what is on

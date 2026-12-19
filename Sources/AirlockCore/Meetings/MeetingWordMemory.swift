@@ -12,13 +12,13 @@ import Foundation
 ///   transcript is then spelled right before the notes are written, so the
 ///   question never comes up.
 /// - **This list**, for the rest. "Cloud" is a real word and is never
-///   changed in every call; but when a later call's notes ask the same
-///   question again, the answer given before is applied (`answer(for:heard:)`)
+///   changed in every call; but when a later call's notes ask about the
+///   same word again, the answer given before is applied (`answer(for:heard:)`)
 ///   and the line is not shown. "Leave it" is kept the same way.
 ///
-/// A question is answered from here only when every way it was heard was
-/// answered before, for the same word: one new way of hearing it is still
-/// asked. Pure; the App keeps the list in Settings.
+/// A word answered once is not asked again, even heard a new way: a way of
+/// hearing it that was never answered takes the latest answer for that word.
+/// Pure; the App keeps the list in Settings.
 public struct MeetingWordMemory: Codable, Equatable, Sendable {
     /// The most answers kept; the oldest go first.
     public static let most = 300
@@ -36,6 +36,12 @@ public struct MeetingWordMemory: Codable, Equatable, Sendable {
             self.listed = listed
             self.heard = heard
             self.written = written
+        }
+
+        /// Whether it answers the word with this key: the one listed, or the
+        /// one written in its place.
+        func isFor(_ wordKey: String) -> Bool {
+            MeetingKnownWords.key(listed) == wordKey || written.map(MeetingKnownWords.key) == wordKey
         }
     }
 
@@ -56,7 +62,7 @@ public struct MeetingWordMemory: Codable, Equatable, Sendable {
         let formKeys = Set(forms.map(MeetingKnownWords.key))
         // What the new answer covers is taken out of the older ones.
         var kept: [Answer] = answers.compactMap { old in
-            guard MeetingKnownWords.key(old.listed) == wordKey else { return old }
+            guard old.isFor(wordKey) else { return old }
             var old = old
             old.heard = old.heard.filter { !formKeys.contains(MeetingKnownWords.key($0)) }
             return old.heard.isEmpty ? nil : old
@@ -73,22 +79,21 @@ public struct MeetingWordMemory: Codable, Equatable, Sendable {
         case leave
     }
 
-    /// The answer given before to "`best`, heard as `heard`", or nil when
-    /// any way it was heard is new, or the earlier answers for it don't
-    /// agree.
+    /// The answer given before to "`best`, heard as `heard`": for each way
+    /// it was heard, the latest answer that covers it, else the latest for
+    /// the word. Nil when the word was never answered, or the answers for
+    /// it don't agree. The word is the one listed or the one written in its
+    /// place, so a word typed in one call is known in the next.
     public func answer(for best: String, heard: [String]) -> Remembered? {
         let wordKey = MeetingKnownWords.key(best)
         let forms = Self.tidied(heard)
         guard !wordKey.isEmpty, !forms.isEmpty else { return nil }
-        var found: [String?] = []
-        for form in forms {
+        let forWord = answers.filter { $0.isFor(wordKey) }
+        guard let latest = forWord.last else { return nil }
+        let found = forms.map { form in
             let key = MeetingKnownWords.key(form)
-            // The latest answer that covers it.
-            guard let answer = answers.last(where: { answer in
-                MeetingKnownWords.key(answer.listed) == wordKey
-                    && answer.heard.contains { MeetingKnownWords.key($0) == key }
-            }) else { return nil }
-            found.append(answer.written)
+            let covering = forWord.last { answer in answer.heard.contains { MeetingKnownWords.key($0) == key } }
+            return (covering ?? latest).written
         }
         let first = found[0]
         guard found.allSatisfy({ $0 == first }) else { return nil }

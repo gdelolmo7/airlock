@@ -87,21 +87,6 @@ enum GalleryAgents {
                 story.hook("s", .codex, "PreToolUse", ["tool_name": "Bash", "tool_use_id": "call-1",
                                                        "tool_input": ["command": "npm install express-rate-limit"]])
             },
-            GalleryState("A18", area, "Session expanded details") {
-                let story = Story { story in
-                    story.start("s", .claudeCode, "airlock", terminal: "ghostty", ago: 192)
-                    for (prompt, reply) in [("make the sound card prettier", "First pass done."),
-                                            ("name the device once, top right", "Done — tests pass.")] {
-                        story.hook("s", "UserPromptSubmit", ["prompt": prompt])
-                        story.hook("s", "Stop", ["last_assistant_message": reply])
-                    }
-                }
-                inPanel {
-                    if let session = story.sessions.first {
-                        SessionRowView(session: session, startsExpanded: true)
-                    }
-                }
-            },
             GalleryState("A19", area, "Jump to terminal refused") {
                 // The panel stays open, and says why at the top of the list.
                 let story = Story { story in
@@ -225,18 +210,66 @@ enum GalleryAgents {
                     }
                 }
             },
-            // Free answers one agent at a time: the second one asked in its
-            // own terminal, and its row says what Plus would have done.
-            GalleryState("A35", area, "Free: the second agent asked in its terminal") {
+            GalleryState("A37", area, "Usage as one thin line while an agent waits (one account, then two)") {
                 let story = Story { story in
                     story.start("s", .claudeCode, "storefront", ago: 11)
                     story.hook("s", "UserPromptSubmit", ["prompt": "run the tests and fix what fails"])
                     story.bash("s", "npm test -- --watch=false")
-                    story.start("b", .claudeCode, "website", terminal: "ghostty", ago: 6)
-                    story.hook("b", "UserPromptSubmit", ["prompt": "add the new footer to every page"])
-                    story.send("b", .claudeCode, .activity(summary: SessionCardText.handedBack))
                 }
-                inPanel(.free, model: passedOverModel) { AgentSessionsList(sessions: story.sessions) }
+                VStack(alignment: .leading, spacing: 18) {
+                    ForEach([1, 2], id: \.self) { count in
+                        inPanel(agents: wantingUsage, model: waiting(story, accounts: count)) {
+                            AgentSessionsSectionView()
+                        }
+                    }
+                }
+            },
+            // The last minute before a request goes back to the terminal.
+            GalleryState("A38", area, "Permission card: its last minute, counted down") {
+                let story = Story { story in
+                    story.start("s", .claudeCode, "storefront", ago: 11)
+                    story.hook("s", "UserPromptSubmit", ["prompt": "run the tests and fix what fails"])
+                    story.bash("s", "npm test -- --watch=false")
+                }
+                inPanel(model: lastMinute(story)) { AgentSessionsList(sessions: story.sessions) }
+            },
+            // A terminal no typed line can be sent to: no box, and why.
+            GalleryState("A40", area, "Conversation: no reply box, and why") {
+                let story = Story { story in
+                    story.start("s", .claudeCode, "storefront", terminal: "ghostty", ago: 11)
+                    story.hook("s", "UserPromptSubmit", ["prompt": "run the tests and fix what fails"])
+                    story.hook("s", "Stop")
+                }
+                inPanel {
+                    AgentConversationView(session: story.sessions[0], back: {}, preview: [
+                        .init(id: 0, kind: .you("run the tests and fix what fails")),
+                        .init(id: 1, kind: .steps(count: 14, filesChanged: 3, last: "Edit")),
+                        .init(id: 2, kind: .agent("Both are fixed and all 212 tests pass.")),
+                    ])
+                }
+            },
+            // Airlock's own end of the link could not be opened: said over
+            // the card that would otherwise read "connected".
+            GalleryState("A39", area, "Link to the agents is down") {
+                inPanel(model: linkDown) { AgentSessionsSectionView() }
+            },
+            // A click on an agent: its conversation, with the reply box
+            // (iTerm takes a typed line) and the work folded to a line.
+            GalleryState("A36", area, "Conversation: an agent's chat, opened from the inbox") {
+                let story = Story { story in
+                    story.start("s", .claudeCode, "storefront", ago: 11)
+                    story.hook("s", "UserPromptSubmit", ["prompt": "run the tests and fix what fails"])
+                    story.hook("s", "Stop")
+                }
+                inPanel {
+                    AgentConversationView(session: story.sessions[0], back: {}, preview: [
+                        .init(id: 0, kind: .you("run the tests and fix what fails")),
+                        .init(id: 1, kind: .steps(count: 14, filesChanged: 3, last: "Edit")),
+                        .init(id: 2, kind: .agent("Two tests failed, both in the **checkout** total.\n\n- The tax line rounded before adding, so cents went missing\n- `formatPrice` assumed euros\n\nBoth are fixed and all 212 tests pass.")),
+                        .init(id: 3, kind: .you("great, now the footer")),
+                        .init(id: 4, kind: .steps(count: 2, filesChanged: 0, last: "Read")),
+                    ])
+                }
             },
         ]
     }
@@ -252,10 +285,33 @@ enum GalleryAgents {
     private static let refusedJump = troubled(.notAllowed(app: "iTerm"))
     private static let unopenedTerminal = troubled(.didNotOpen(app: "Terminal"))
 
-    /// One more, with the website row passed over (A35).
-    private static let passedOverModel: AppModel = {
+    private static let wantingUsage: AgentsWidgetModel = {
+        let agents = AgentsWidgetModel(previewing: .hooksInstalled)
+        agents.wantsUsage = { true }
+        return agents
+    }()
+
+    private static func waiting(_ story: Story, accounts: Int) -> AppModel {
         let model = AppModel()
-        model.previewPassedOver(["b"])
+        model.preview(story.state)
+        model.usageAccounts = Array(GalleryWidgets.usageAccounts.prefix(accounts))
+        return model
+    }
+
+    /// The card of `story`'s first session, 45 seconds from going back.
+    private static func lastMinute(_ story: Story) -> AppModel {
+        let model = AppModel()
+        model.preview(story.state)
+        if let session = story.sessions.first, let card = session.pendingPermission {
+            model.heard(.started(sessionID: session.id, requestID: card.id,
+                                 deadline: Date().addingTimeInterval(45)))
+        }
+        return model
+    }
+
+    private static let linkDown: AppModel = {
+        let model = AppModel()
+        model.previewAgentLinkDown()
         return model
     }()
 

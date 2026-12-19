@@ -56,7 +56,7 @@ enum GalleryWidgets {
             GalleryState("W7", area, "Media: nothing playing, Spotify closed (one click opens it)", width: panel) {
                 VStack(alignment: .leading, spacing: 10) {
                     idle(.spotify, isRunning: false)
-                    homeRow(sound: soundCard())
+                    homeRows()
                 }
             },
             GalleryState("W7a", area, "Media: nothing playing, Music open with nothing loaded", width: panel) {
@@ -65,7 +65,7 @@ enum GalleryWidgets {
             GalleryState("W8", area, "Media: Spotify/Music control refused", width: panel) {
                 VStack(alignment: .leading, spacing: 10) {
                     MediaRefusedCard(player: "Spotify")
-                    homeRow(sound: soundCard())
+                    homeRows()
                 }
             },
             GalleryState("W9", area, "Media: moving wave can't hear audio (Settings)", ground: .window, width: 560) {
@@ -74,32 +74,32 @@ enum GalleryWidgets {
 
             // MARK: Sound
             GalleryState("W10", area, "Sound: one output", width: panel) {
-                homeRow(sound: soundCard())
+                homeRows()
             },
             GalleryState("W11", area, "Sound: several outputs / list open", width: panel) {
-                homeRow(sound: soundCard(devices: [speakers, display, "AirPods Pro"], choosing: true))
+                homeRows(sound: soundCard(devices: [speakers, display, "AirPods Pro"], open: true))
             },
             GalleryState("W12", area, "Sound: muted", width: panel) {
-                homeRow(sound: soundCard(output: output(0.62, muted: true)))
+                homeRows(sound: soundCard(output: output(0.62, muted: true)))
             },
             GalleryState("W13", area, "Sound: HDMI output, no volume to set, nothing playing", width: panel) {
-                homeRow(sound: soundCard(device: display, output: nil))
+                homeRows(sound: soundCard(device: display, output: nil))
             },
             GalleryState("W14", area, "Sound: per-app levels", width: panel) {
-                homeRow(sound: soundCard(apps: [app("Music", 1.0), app("Safari", 0.45)]))
+                homeRows(sound: soundCard(open: true, apps: [app("Music", 1.0), app("Safari", 0.45)]))
             },
             GalleryState("W15", area, "Sound: app went quiet", width: panel) {
-                homeRow(sound: soundCard(apps: [app("Music", 0.8), app("Safari", 0.45, idle: true)]))
+                homeRows(sound: soundCard(open: true, apps: [app("Music", 0.8), app("Safari", 0.45, idle: true)]))
             },
             GalleryState("W16", area, "Sound: per-app level can't apply (the permission, said once)", width: panel) {
-                homeRow(sound: soundCard(apps: [app("Safari", 0.4, failure: AppVolumeModel.levelNotApplied)]))
+                homeRows(sound: soundCard(open: true, apps: [app("Safari", 0.4, failure: AppVolumeModel.levelNotApplied)]))
             },
             GalleryState("W17", area, "Sound: more than four apps", width: panel) {
-                homeRow(sound: soundCard(apps: [app("Music", 1.0), app("Podcasts", 0.35, muted: true),
+                homeRows(sound: soundCard(open: true, apps: [app("Music", 1.0), app("Podcasts", 0.35, muted: true),
                                                 app("Safari", 0.7), app("TV", 0.5)], hidden: 1))
             },
             GalleryState("W18", area, "Sound: Multi-Output Device", width: panel) {
-                homeRow(sound: soundCard(device: "Multi-Output Device", output: nil,
+                homeRows(sound: soundCard(device: "Multi-Output Device", open: true, output: nil,
                                          apps: [app("Safari", 0.6, failure: AppVolumeTap.multiOutputRefusal),
                                                 app("TV", 0.45, failure: AppVolumeTap.multiOutputRefusal)]))
             },
@@ -157,26 +157,21 @@ enum GalleryWidgets {
 
             // MARK: System controls
             GalleryState("W34", area, "System controls: the six buttons", width: panel) {
-                homeRow(controls: controlsCard(on: [.wifi, .awake]), sound: soundCard())
+                homeRows(controls: controlsCard(on: [.wifi, .awake]))
             },
-            GalleryState("W35", area, "System controls: every button hidden (the shortcut map takes the column)",
+            GalleryState("W35", area, "System controls: every button hidden (the row goes)",
                          width: panel) {
-                // `SystemControlsWidget.panelSection` is nil with an empty
-                // rail, so the column's fallback draws instead.
-                homeRow(controls: keyMap(dictation: false), sound: soundCard())
+                soundCard().frame(width: stack)
             },
             GalleryState("W36", area, "Wi-Fi: refused", width: panel) {
-                homeRow(controls: controlsCard(on: [.wifi], failure: .init(sentence: wifiRefusal)),
-                        sound: soundCard())
+                homeRows(controls: controlsCard(on: [.wifi], failure: .init(sentence: wifiRefusal)))
             },
             GalleryState("W37", area, "Wi-Fi: no hardware", width: panel) {
-                homeRow(controls: controlsCard(on: [], failure: .init(sentence: SystemControlsModel.noWiFi)),
-                        sound: soundCard())
+                homeRows(controls: controlsCard(on: [], failure: .init(sentence: SystemControlsModel.noWiFi)))
             },
             GalleryState("W38", area, "Awake: stopped by battery (goes 5 min after first seen)", width: panel) {
-                homeRow(controls: controlsCard(on: [.wifi],
-                                               failure: .init(sentence: KeepAwakePolicy.stoppedMessage(cutoff: 50))),
-                        sound: soundCard())
+                homeRows(controls: controlsCard(on: [.wifi],
+                                               failure: .init(sentence: KeepAwakePolicy.stoppedMessage(cutoff: 50))))
             },
             GalleryState("W39", area, "Awake: kept awake for agents (cup in the island, button off, line says why)",
                          width: panel) {
@@ -190,7 +185,7 @@ enum GalleryWidgets {
                     .frame(width: 130, height: 32)
                     .background(Color.white.opacity(0.06), in: .rect(cornerRadius: 10))
                     caption("open panel")
-                    homeRow(controls: controlsCard(on: [.wifi], heldForAgents: true), sound: soundCard())
+                    homeRows(controls: controlsCard(on: [.wifi], heldForAgents: true))
                 }
             },
             // Keep awake for a set time. The next free IDs, kept beside the
@@ -198,73 +193,64 @@ enum GalleryWidgets {
             GalleryState("W57", area, "Awake: how-long menu open (menu button beside the cup, or a right-click)",
                          width: panel) {
                 VStack(alignment: .leading, spacing: 14) {
-                    caption("beside Sound")
-                    homeRow(controls: controlsCard(on: [.wifi], awakeStrip: awakeStrip()), sound: soundCard())
-                    caption("alone in the row")
-                    controlsCard(on: [.wifi], awakeStrip: awakeStrip()).frame(width: stack)
+                    caption("across the panel")
+                    homeRows(controls: controlsCard(on: [.wifi], awakeStrip: awakeStrip()))
+                    caption("moved to half of it in arrange mode")
+                    controlsCard(on: [.wifi], awakeStrip: awakeStrip()).frame(width: side)
                 }
             },
             GalleryState("W58", area, "Awake: on for a set time, 42 min left, with +30 min", width: panel) {
                 VStack(alignment: .leading, spacing: 14) {
-                    homeRow(controls: controlsCard(on: [.wifi, .awake], countdown: countdown(left: 42 * 60)),
-                            sound: soundCard())
+                    homeRows(controls: controlsCard(on: [.wifi, .awake], countdown: countdown(left: 42 * 60)))
                     caption("over an hour")
-                    homeRow(controls: controlsCard(on: [.wifi, .awake], countdown: countdown(left: 80 * 60)),
-                            sound: soundCard())
+                    homeRows(controls: controlsCard(on: [.wifi, .awake], countdown: countdown(left: 80 * 60)))
                 }
             },
             GalleryState("W59", area, "Awake: on for a set time, under a minute left", width: panel) {
-                homeRow(controls: controlsCard(on: [.wifi, .awake], countdown: countdown(left: 40)),
-                        sound: soundCard())
+                homeRows(controls: controlsCard(on: [.wifi, .awake], countdown: countdown(left: 40)))
             },
             GalleryState("W60", area, "Awake: \"Until…\" set to 08:00, picked at 23:00 (tomorrow)", width: panel) {
                 VStack(alignment: .leading, spacing: 14) {
-                    caption("beside Sound")
-                    homeRow(controls: controlsCard(on: [.wifi], awakeStrip: awakeStrip(until: eightOClock)),
-                            sound: soundCard())
-                    caption("alone in the row")
-                    controlsCard(on: [.wifi], awakeStrip: awakeStrip(until: eightOClock)).frame(width: stack)
+                    caption("across the panel")
+                    homeRows(controls: controlsCard(on: [.wifi], awakeStrip: awakeStrip(until: eightOClock)))
+                    caption("moved to half of it in arrange mode")
+                    controlsCard(on: [.wifi], awakeStrip: awakeStrip(until: eightOClock)).frame(width: side)
                 }
             },
             GalleryState("W61", area, "Awake: the set time ran out (quiet line, no sound, goes 5 min after first seen)",
                          width: panel) {
-                homeRow(controls: controlsCard(on: [.wifi],
-                                               failure: .init(sentence: KeepAwakeTimer.endedMessage, isNote: true)),
-                        sound: soundCard())
+                homeRows(controls: controlsCard(on: [.wifi],
+                                               failure: .init(sentence: KeepAwakeTimer.endedMessage, isNote: true)))
             },
             GalleryState("W40", area, "Dark mode: not allowed", width: panel) {
-                homeRow(controls: controlsCard(on: [.wifi],
+                homeRows(controls: controlsCard(on: [.wifi],
                                                failure: .init(sentence: SystemControlsModel.appearanceRefused,
-                                                              pane: .automation)),
-                        sound: soundCard())
+                                                              pane: .automation)))
             },
             GalleryState("W41", area, "Screenshot: no Screen Recording", width: panel) {
-                homeRow(controls: controlsCard(on: [.wifi],
+                homeRows(controls: controlsCard(on: [.wifi],
                                                failure: .init(sentence: SystemControlsModel.screenshotNeedsPermission,
-                                                              pane: .permission(.screenRecording))),
-                        sound: soundCard())
+                                                              pane: .permission(.screenRecording))))
             },
             GalleryState("W42", area, "Record: no Screen Recording / recorder didn't start", width: panel) {
                 VStack(alignment: .leading, spacing: 14) {
-                    homeRow(controls: controlsCard(on: [.wifi],
+                    homeRows(controls: controlsCard(on: [.wifi],
                                                    failure: .init(sentence: SystemControlsModel.recordingNeedsPermission,
-                                                                  pane: .permission(.screenRecording))),
-                            sound: soundCard())
-                    homeRow(controls: controlsCard(on: [.wifi],
-                                                   failure: .init(sentence: SystemControlsModel.recorderDidNotStart)),
-                            sound: soundCard())
+                                                                  pane: .permission(.screenRecording))))
+                    homeRows(controls: controlsCard(on: [.wifi],
+                                                   failure: .init(sentence: SystemControlsModel.recorderDidNotStart)))
                 }
             },
 
             // MARK: Shortcut map
             GalleryState("W43", area, "Shortcut map", width: panel) {
-                homeRow(controls: keyMap(dictation: false), sound: soundCard())
+                keyMap(dictation: false).frame(width: stack)
             },
             GalleryState("W44", area, "Shortcut map: dictation row", width: panel) {
-                homeRow(controls: keyMap(dictation: true), sound: soundCard())
+                keyMap(dictation: true).frame(width: stack)
             },
             GalleryState("W45", area, "Shortcut map: clipboard and shelf rows", width: panel) {
-                keyMap(dictation: false).frame(width: side)
+                keyMap(dictation: false).frame(width: stack)
             },
 
             // MARK: Try these
@@ -277,7 +263,7 @@ enum GalleryWidgets {
             GalleryState("W80", area, "Try these: above the music and the controls", width: panel) {
                 VStack(spacing: PanelStackMetrics.columnGap) {
                     tryThese(done: [.copyTwice, .dropFile], dictation: true, calendar: true)
-                    homeRow(sound: soundCard())
+                    homeRows()
                 }
             },
 
@@ -392,6 +378,9 @@ enum GalleryWidgets {
             GalleryState("W68", area, "Agents tab: usage figures 2 h old, dated", width: panel) {
                 agentsTab(usage: staleUsage)
             },
+            GalleryState("W69a", area, "Agents tab: usage bars, two accounts, one burning fast", width: panel) {
+                agentsTab(usage: nil, accounts: usageAccounts)
+            },
             GalleryState("W69", area, "Agents tab: no usage figures, so no line", width: panel) {
                 agentsTab(usage: nil)
             },
@@ -456,18 +445,17 @@ enum GalleryWidgets {
         }
     }
 
-    // MARK: - Home's controls row
+    // MARK: - Home's rows
 
-    /// Leading and trailing columns, a column gap apart, each card alone in its column
-    /// and so filling the row — Home as `NotchRootView` lays it out.
-    private static func homeRow(controls: some View = controlsCard(on: [.wifi]),
-                                sound: some View) -> some View {
-        HStack(alignment: .top, spacing: PanelStackMetrics.columnGap) {
-            controls.frame(width: side)
-            sound.frame(width: side)
+    /// The controls over the sound line, across the panel, as `NotchRootView`
+    /// stacks them.
+    private static func homeRows(controls: some View = controlsCard(on: [.wifi]),
+                                 sound: some View = soundCard()) -> some View {
+        VStack(spacing: 8) {
+            controls
+            sound
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .environment(\.fillsPairedRow, true)
+        .frame(width: stack)
     }
 
     /// `SystemControlsSectionView` from values: the rail, and the line saying
@@ -537,25 +525,19 @@ enum GalleryWidgets {
     private static let speakers = "MacBook Pro Speakers"
     private static let display = "LG HDR 4K"
 
-    /// `SoundSectionView` from values, stretched beside the controls.
+    /// `SoundSectionView` from values. `open` is after a click on the device.
     private static func soundCard(device: String = speakers, devices: [String] = [],
-                                  choosing: Bool = false, output: LevelSource? = output(0.62),
+                                  open: Bool = false, output: LevelSource? = output(0.62),
                                   apps: [LevelSource] = [], hidden: Int = 0) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            SoundCardHeader(device: device, canSwitch: devices.count > 1, isChoosing: choosing, stacked: true)
-            if choosing {
+            SoundLine(output: output, device: device, opens: devices.count > 1 || !apps.isEmpty, isOpen: open)
+            if open && devices.count > 1 {
                 OutputDeviceList(choices: devices.map { OutputChoice(id: $0, name: $0, isCurrent: $0 == device) })
             }
-            Spacer(minLength: 0)
-            if output == nil && apps.isEmpty { OwnVolumeNote() }
             // As `FaderConsoleView` builds them: the rows drop the
             // Multi-Output refusal, and the card says it once underneath.
-            VStack(alignment: .leading, spacing: 6) {
-                LevelRows(output: output,
-                          apps: apps.map(rowAsDrawn),
-                          hidden: hidden)
-                LevelsNotice(notice: AppVolumeModel.cardNotice(failures: apps.compactMap(\.failure)))
-            }
+            if open && !apps.isEmpty { LevelRows(apps: apps.map(rowAsDrawn), hidden: hidden) }
+            LevelsNotice(notice: AppVolumeModel.cardNotice(failures: apps.compactMap(\.failure)))
         }
         .modifier(HomeCardBackground())
     }
@@ -592,13 +574,25 @@ enum GalleryWidgets {
 
     // MARK: - Calendar
 
-    /// The Dashboard's leading column, as `CalendarWidget` puts it there.
+    /// The Dashboard without This Mac: the week across the top, and the events
+    /// in the leading column.
     private static func calendar(_ id: String, _ name: String, _ model: CalendarWidgetModel) -> GalleryState {
         GalleryState(id, area, name, width: panel) {
-            CalendarSectionView()
-                .environment(model)
-                .frame(width: side, alignment: .leading)
+            underTheWeek(model) {
+                CalendarSectionView().frame(width: side, alignment: .leading)
+            }
         }
+    }
+
+    /// As `NotchRootView` stacks them: the full-width week, then the columns.
+    private static func underTheWeek(_ model: CalendarWidgetModel,
+                                     @ViewBuilder _ columns: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let week = WeekStripWidget(calendar: model).panelSection() { week }
+            columns()
+        }
+        .environment(model)
+        .frame(width: stack, alignment: .leading)
     }
 
     /// Start of the day `offset` days from today. Relative to the clock, since
@@ -744,21 +738,22 @@ enum GalleryWidgets {
     }
 
     /// The Dashboard as `NotchRootView` lays it out with call notes on: the
-    /// calendar and System side by side, as before there were call notes,
+    /// week across the top, the events and System side by side under it,
     /// since the calls have a tab of their own.
     private static var dashboard: some View {
-        HStack(alignment: .top, spacing: PanelStackMetrics.columnGap) {
-            CalendarSectionView()
-                .environment(CalendarWidgetModel(previewing: .fullAccess, selectedDay: day(0),
-                                                 dayEvents: todaysEvents, daysWithEvents: [day(0), day(1)]))
-                .frame(width: side, alignment: .topLeading)
-            SystemStatsContent(stats: SystemStats(cpuPercent: 23.6, memoryPercent: 64.8, memoryUsedGB: 31.1,
-                                                  memoryTotalGB: 48, gpuPercent: 12),
-                               apps: .breakdown(ranked([xcode: 14.2, node: 4.1, .spotlight: 2.3], 23.6)))
-                .frame(width: side)
-                .modifier(Settled())
+        underTheWeek(CalendarWidgetModel(previewing: .fullAccess, selectedDay: day(0),
+                                         dayEvents: todaysEvents, daysWithEvents: [day(0), day(1)])) {
+            HStack(alignment: .top, spacing: PanelStackMetrics.columnGap) {
+                CalendarSectionView()
+                    .frame(width: side, alignment: .topLeading)
+                SystemStatsContent(stats: SystemStats(cpuPercent: 23.6, memoryPercent: 64.8, memoryUsedGB: 31.1,
+                                                      memoryTotalGB: 48, gpuPercent: 12),
+                                   apps: .breakdown(ranked([xcode: 14.2, node: 4.1, .spotlight: 2.3], 23.6)))
+                    .frame(width: side)
+                    .modifier(Settled())
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - Claude usage
@@ -766,9 +761,10 @@ enum GalleryWidgets {
     /// The Agents tab as `AgentSessionsSectionView` draws it with nothing
     /// running and the figures switched on, so whether there is a line is up
     /// to how old they are.
-    private static func agentsTab(usage: UsageSnapshot?) -> some View {
+    private static func agentsTab(usage: UsageSnapshot?, accounts: [AccountUsage] = []) -> some View {
         let model = AppModel()
         model.usage = usage
+        model.usageAccounts = accounts
         let agents = AgentsWidgetModel(previewing: .hooksInstalled)
         agents.wantsUsage = { true }
         return AgentSessionsSectionView()
@@ -784,6 +780,16 @@ enum GalleryWidgets {
         fiveHour: RateLimitWindow(usedPercentage: 42, resetsAt: Date().addingTimeInterval(3 * 3600)),
         sevenDay: RateLimitWindow(usedPercentage: 76, resetsAt: Date().addingTimeInterval(4 * 86400)),
         capturedAt: Date().addingTimeInterval(-2 * 60))
+    static let usageAccounts = [
+        AccountUsage(id: "p", name: "Personal", plan: "Max", snapshot: UsageSnapshot(
+            fiveHour: RateLimitWindow(usedPercentage: 62, resetsAt: Date().addingTimeInterval(2.6 * 3600)),
+            sevenDay: RateLimitWindow(usedPercentage: 41, resetsAt: Date().addingTimeInterval(3.2 * 86400)),
+            capturedAt: Date().addingTimeInterval(-60))),
+        AccountUsage(id: "w", name: "Acme", plan: "Team", snapshot: UsageSnapshot(
+            fiveHour: RateLimitWindow(usedPercentage: 88, resetsAt: Date().addingTimeInterval(2 * 3600)),
+            sevenDay: RateLimitWindow(usedPercentage: 23, resetsAt: Date().addingTimeInterval(4.9 * 86400)),
+            capturedAt: Date().addingTimeInterval(-60))),
+    ]
     private static let staleUsage = UsageSnapshot(
         fiveHour: RateLimitWindow(usedPercentage: 42, resetsAt: Date().addingTimeInterval(3 * 3600)),
         sevenDay: RateLimitWindow(usedPercentage: 76, resetsAt: Date().addingTimeInterval(4 * 86400)),

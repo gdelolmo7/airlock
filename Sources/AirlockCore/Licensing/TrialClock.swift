@@ -4,7 +4,7 @@ import Foundation
 ///
 /// **No trial starts any more** (the owner's call, 2026-10-15): a new install is
 /// on Free. This is kept only to honour trials that began before that, to the
-/// day they were promised, with everything Plus has.
+/// day they were promised, with everything Pro has.
 ///
 /// What follows is why the trial was built the way it was. **No card,
 /// everything unlocked, fourteen days.** Asking for a card first

@@ -23,7 +23,9 @@ enum SettingsAnchor: String, CaseIterable, Identifiable {
     case agentsSwitch, calendars, shelf
     // Voice
     case holdToDictate, microphoneInput, language, callNotes, callLanguages, pastCalls, notesOnline,
-         tellVoicesApart, knownWords, ownClaudeKey, cleanup, pauseMusic, dictationWords, learnFromFixes
+         tellVoicesApart, ownClaudeKey, cleanup, pauseMusic
+    // Words
+    case knownWords, learnFromFixes
     // Clipboard
     case clipboardHistory, neverRecorded, clipboardShortcut, autoPaste
     // Agents
@@ -46,10 +48,10 @@ enum SettingsAnchor: String, CaseIterable, Identifiable {
              .calendars: return .appearance
         case .windowLayouts, .windowLayoutShortcuts: return .windowLayouts
         case .agentsSwitch: return .agents
-        case .callNotes, .callLanguages, .pastCalls, .notesOnline, .tellVoicesApart, .knownWords, .ownClaudeKey:
+        case .callNotes, .callLanguages, .pastCalls, .notesOnline, .tellVoicesApart, .ownClaudeKey:
             return .callNotes
-        case .holdToDictate, .microphoneInput, .language, .cleanup, .pauseMusic, .dictationWords,
-             .learnFromFixes: return .voice
+        case .holdToDictate, .microphoneInput, .language, .cleanup, .pauseMusic: return .voice
+        case .knownWords, .learnFromFixes: return .words
         case .clipboardHistory, .neverRecorded, .clipboardShortcut, .autoPaste: return .clipboard
         case .gateHotkey, .promptSound, .usageWarning, .givingUp, .rules: return .agents
         case .permissionCalendar, .permissionMicrophone, .permissionInputMonitoring,
@@ -98,7 +100,6 @@ enum SettingsAnchor: String, CaseIterable, Identifiable {
         case .ownClaudeKey: return String(localized: "Your own Claude key")
         case .cleanup: return String(localized: "Tidy up what I said")
         case .pauseMusic: return String(localized: "Pause music while speaking")
-        case .dictationWords: return String(localized: "Words to know for dictation")
         case .learnFromFixes: return String(localized: "Learn from my fixes")
         case .clipboardHistory: return String(localized: "Clipboard history")
         case .neverRecorded: return String(localized: "What it never remembers")
@@ -165,13 +166,12 @@ enum SettingsAnchor: String, CaseIterable, Identifiable {
                                    "meetings", "calls", "summary"]
         case .tellVoicesApart: return ["voices", "speakers", "people", "person", "who said", "who spoke",
                                        "participants", "diarization", "meetings", "calls"]
-        case .knownWords: return ["words", "names", "spelling", "vocabulary", "transcript", "meetings", "calls"]
+        case .knownWords: return ["words", "names", "spelling", "vocabulary", "transcript", "meetings", "calls",
+                                  "dictation", "jargon", "always write", "replace"]
         case .ownClaudeKey: return ["claude", "anthropic", "api", "key", "sonnet", "model", "better", "notes",
                                     "to-dos", "meetings", "calls"]
         case .cleanup: return ["cleanup", "punctuation", "filler", "tidy"]
         case .pauseMusic: return ["music", "pause", "speaking"]
-        case .dictationWords: return ["words", "names", "spelling", "vocabulary", "dictation", "jargon",
-                                      "always write", "replace"]
         case .learnFromFixes: return ["learn", "fix", "correction", "remember", "words", "dictation"]
         case .clipboardHistory: return ["clipboard", "history", "copy", "paste"]
         case .neverRecorded: return ["password", "ignore", "private", "skip", "clipboard"]
@@ -238,13 +238,11 @@ enum SettingsAnchor: String, CaseIterable, Identifiable {
         case .tellVoicesApart: return ["voces", "personas", "participantes", "quien hablo", "quien dijo",
                                        "reuniones", "llamadas"]
         case .knownWords: return ["palabras", "nombres", "ortografia", "vocabulario", "transcripcion",
-                                  "reuniones", "llamadas"]
+                                  "reuniones", "llamadas", "dictado", "reemplazar"]
         case .ownClaudeKey: return ["clave", "claude", "anthropic", "api", "modelo", "notas", "tareas",
                                     "reuniones", "llamadas"]
         case .cleanup: return ["limpiar", "puntuacion", "muletillas", "ordenar"]
         case .pauseMusic: return ["musica", "pausa", "pausar", "hablar"]
-        case .dictationWords: return ["palabras", "nombres", "ortografia", "vocabulario", "dictado",
-                                      "reemplazar"]
         case .learnFromFixes: return ["aprender", "corregir", "correcciones", "recordar", "palabras", "dictado"]
         case .clipboardHistory: return ["portapapeles", "historial", "copiar", "pegar"]
         case .neverRecorded: return ["contraseña", "ignorar", "privado", "omitir", "portapapeles"]
@@ -280,7 +278,7 @@ enum SettingsAnchor: String, CaseIterable, Identifiable {
         // Only a build that could send one shows the switch.
         case .crashReports: return CrashReporter.bundleDSN != nil
         case .usageCounts: return UsageCounts.bundleEndpoint != nil
-        case .callLanguages, .pastCalls, .tellVoicesApart, .knownWords, .ownClaudeKey: return callNotesOn
+        case .callLanguages, .pastCalls, .tellVoicesApart, .ownClaudeKey: return callNotesOn
         case .notesOnline: return callNotesOn && notesOnlineOn
         default: return true
         }

@@ -13,7 +13,7 @@ public struct PlanBefore: Codable, Equatable, Sendable {
         case subscription
     }
 
-    /// What it could do: a trial has everything Plus has but was never paid,
+    /// What it could do: a trial has everything Pro has but was never paid,
     /// so it wrote no notes online; a subscription is counted as paid, so the
     /// card compares Free with the plan as it was bought, not with however it
     /// was limping along at the end.
@@ -35,7 +35,7 @@ public struct PlanBefore: Codable, Equatable, Sendable {
         case .free:
             return nil
         case .trialing:
-            self.init(plan: PlanSnapshot(plan: .plus, isPaid: false), ending: .trial,
+            self.init(plan: .trial, ending: .trial,
                       endedOn: trialStarted.map { Self.trialEnds(started: $0, calendar: calendar) })
         case .licensed(let license), .grace(let license), .overdue(let license):
             self.init(endedLicense: license)
@@ -100,6 +100,6 @@ public struct FreeCard: Equatable, Sendable {
 
     /// Under the buttons.
     public static var prices: String {
-        String(localized: "Plus is \(License.Period.monthly.price) or \(License.Period.yearly.price).")
+        String(localized: "Pro is \(License.Period.monthly.price) or \(License.Period.yearly.price).")
     }
 }

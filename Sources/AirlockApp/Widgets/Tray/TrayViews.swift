@@ -30,7 +30,6 @@ struct TraySectionView: View {
     @Environment(TrayModel.self) private var tray
     @Environment(NotchUIState.self) private var uiState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var shelfHeight: CGFloat?
     /// Where each tile sits in `boxSpace`, for the selection box to test.
     @State private var tileFrames: [String: CGRect] = [:]
     /// The selection box being dragged, and what was selected when it started.
@@ -68,7 +67,7 @@ struct TraySectionView: View {
         return isEmptyShelf ? Theme.textTertiary.opacity(0.5) : Theme.rowStroke
     }
 
-    private let columns = [GridItem(.adaptive(minimum: 76, maximum: 96), spacing: 8)]
+    private let columns = [GridItem(.adaptive(minimum: 90, maximum: 120), spacing: 8, alignment: .top)]
 
     /// Pictures over the shelf, and only pictures: the format row. A refused
     /// drag has its reason to show instead, and anything else has no format to
@@ -78,29 +77,20 @@ struct TraySectionView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 8) {
-                shelf
-                    .background(GeometryReader { proxy in
-                        Color.clear.preference(key: ShelfHeightKey.self, value: proxy.size.height)
-                    })
-                // Matched to the shelf so the two read as one row. Under the kit's
-                // `.fixedSize()` the panel is laid out at ideal height, so
-                // `maxHeight: .infinity` does not stretch — the height has to be
-                // measured and passed across.
-                TrayRailView(height: shelfHeight)
-            }
+        VStack(alignment: .leading, spacing: ShelfActionsLayout.gap) {
+            shelf
+            TrayRailView()
             // Under the shelf and the rail, never between them: the AirDrop box
             // stays exactly where the hand already is.
+            if uiState.isDraggingOut, !uiState.shelfDragOffer.isEmpty {
+                ShelfActionsRow()
+            }
             if showsFormats {
                 PictureFormatRow()
                     .transition(.opacity)
             }
         }
         .animation(Motion.swap.animation(reduceMotion: reduceMotion), value: showsFormats)
-        .onPreferenceChange(ShelfHeightKey.self) { height in
-            if height > 0 { shelfHeight = height }
-        }
     }
 
     private var shelf: some View {
@@ -150,12 +140,7 @@ struct TraySectionView: View {
                 }
             }
         }
-        // A floor, not a height: the rail beside this is taller than a one-row
-        // shelf, and `.frame(height:)` on the rail neither clips nor grows it —
-        // the cards would draw outside their own rounded rect. See
-        // `TrayRailMetrics.shelfContentMinimum`.
-        .frame(maxWidth: .infinity, minHeight: TrayRailMetrics.shelfContentMinimum,
-               alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(8)
         // A click between tiles clears the selection and a drag there draws
         // a box that selects what it touches, as on the Finder desktop. Tiles
@@ -332,8 +317,10 @@ private enum TrayFormat {
 /// empty shelf has nothing to send anywhere, so the rail is the AirDrop box it
 /// has always been — and `TrayRailLayout` agrees, which is what stops an inbound
 /// drop from finding a Trash card that is not drawn.
+///
+/// A row under the shelf (it was a column beside it until 2026-12-17): the
+/// files get the panel's whole width, and each card is a bigger thing to aim at.
 private struct TrayRailView: View {
-    let height: CGFloat?
     @Environment(NotchUIState.self) private var uiState
     @Environment(TrayModel.self) private var tray
 
@@ -343,24 +330,18 @@ private struct TrayRailView: View {
     }
 
     var body: some View {
-        VStack(spacing: TrayRailMetrics.spacing) {
-            hero
-            if hasDestinations {
-                ForEach(TrayRailDestination.allCases.filter { $0 != .airDrop }, id: \.self) { destination in
-                    row(destination)
-                }
+        HStack(spacing: TrayRailMetrics.spacing) {
+            ForEach(TrayRailLayout.shown(hasDestinations: hasDestinations), id: \.self) { destination in
+                box(destination)
             }
         }
-        .frame(width: TrayRailMetrics.width)
-        .frame(height: height)
-        .padding(.vertical, height == nil ? 24 : 0)
         // A preference rather than writing straight from a GeometryReader:
         // publishing during the update phase is a state mutation mid-layout,
         // which SwiftUI is free to drop — and dropping it meant the frame stayed
         // nil, so the hit test never matched and nothing lit up or received
         // anything. Preferences resolve after layout.
         //
-        // ONE publisher, for the whole column. Three cards each publishing their
+        // ONE publisher, for the whole row. Three cards each publishing their
         // own rect into one key would collapse to whichever `reduce` happened to
         // see last, and the router would aim every drop at that one.
         .background(
@@ -374,63 +355,47 @@ private struct TrayRailView: View {
         .animation(MotionEffect.pointer, value: uiState.overRailDestination)
     }
 
-    private var hero: some View {
-        VStack(spacing: TrayRailMetrics.heroSpacing) {
-            Image(systemName: TrayRailDestination.airDrop.symbol)
-                .font(.system(size: 19, weight: .light))
-                .frame(height: TrayRailMetrics.heroGlyph)
-                .foregroundStyle(isTargeted(.airDrop) ? Theme.running : Theme.textTertiary)
-            Text(TrayRailDestination.airDrop.label)
-                .font(Theme.chrome(12, .medium))
-                .foregroundStyle(isTargeted(.airDrop) ? Theme.textPrimary : Theme.textSecondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.vertical, TrayRailMetrics.heroPadding)
-        .background(card(isTargeted: isTargeted(.airDrop), destructive: false))
-        .help("Drop a file here to AirDrop it — it isn't shelved, and the original stays where it is.")
-    }
-
-    /// The two fixed rows. `ViewThatFits` because "Downloads" is 56pt at text
-    /// scale 1.0 and 75 at 1.4, against a 67pt budget — it truncates at the top
-    /// of the range, so the icon-only form is required rather than defensive.
-    private func row(_ destination: TrayRailDestination) -> some View {
+    private func box(_ destination: TrayRailDestination) -> some View {
         let on = isTargeted(destination)
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: TrayRailMetrics.rowGap) {
-                Image(systemName: destination.symbol)
-                    .frame(width: TrayRailMetrics.rowIcon)
-                Text(destination.label)
-                    .font(Theme.chrome(10, .semibold))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            HStack {
-                Spacer(minLength: 0)
-                Image(systemName: destination.symbol)
-                    .frame(width: TrayRailMetrics.rowIcon)
-                Spacer(minLength: 0)
-            }
+        // Warm, not blue, for the two that change your files; AirDrop does not.
+        let lit = destination.isDestructive ? Theme.needs : Theme.running
+        return HStack(spacing: 7) {
+            Image(systemName: destination.symbol)
+                .font(.system(size: 12))
+            Text(destination.label)
+                .font(Theme.chrome(11.5, .semibold))
+                .lineLimit(1)
         }
-        .font(.system(size: 11))
-        // Warm, not blue, and only these two: the accent says "this one changes
-        // your files", which AirDrop does not.
-        .foregroundStyle(on ? Theme.needs : Theme.textSecondary)
-        .padding(.horizontal, TrayRailMetrics.rowPadding)
-        .frame(height: TrayRailMetrics.rowHeight)
-        .background(card(isTargeted: on, destructive: destination.isDestructive))
-        .help(destination == .downloads
-              ? "Drag a shelf item here to move it to your Downloads folder."
-              : "Drag a shelf item here to put it in the Trash — recoverable from there.")
+        .foregroundStyle(on ? lit : Theme.textSecondary)
+        .frame(maxWidth: .infinity)
+        .frame(height: TrayRailMetrics.height)
+        .background(DropCard(lit: on, tint: lit, radius: 12))
+        .help(help(destination))
     }
 
-    private func card(isTargeted: Bool, destructive: Bool) -> some View {
-        let accent = destructive ? Theme.needs : Theme.running
-        return RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .fill(isTargeted ? accent.opacity(0.16) : Theme.rowFill)
+    private func help(_ destination: TrayRailDestination) -> LocalizedStringKey {
+        switch destination {
+        case .airDrop: "Drop a file here to AirDrop it — it isn't shelved, and the original stays where it is."
+        case .downloads: "Drag a shelf item here to move it to your Downloads folder."
+        case .trash: "Drag a shelf item here to put it in the Trash — recoverable from there."
+        }
+    }
+
+}
+
+/// The soft card a place to drop sits on, lit while the file is over it: the
+/// Shelf tab's row and every place in the drop box.
+struct DropCard: View {
+    let lit: Bool
+    var tint: Color = Theme.running
+    let radius: CGFloat
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .fill(lit ? tint.opacity(0.16) : Theme.rowFill)
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(isTargeted ? accent : Theme.rowStroke,
-                                  lineWidth: isTargeted ? 1.5 : 1)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(lit ? tint : Theme.rowStroke, lineWidth: lit ? 1.5 : 1)
             )
     }
 }
@@ -481,13 +446,11 @@ private struct PictureFormatRow: View {
 }
 
 /// One chip, lit while the drag is on it. The panel's format row and the drop
-/// box's two rows all draw these. `tag` names the plan a chip comes with, on a
-/// plan that leaves it out: it is still there to drop on, and says so.
+/// box's two rows all draw these.
 struct PictureChip: View {
     let label: String
     let on: Bool
     let font: Font
-    var tag: AirlockPlan? = nil
 
     var body: some View {
         Text(label)
@@ -504,28 +467,6 @@ struct PictureChip: View {
                             .strokeBorder(on ? Theme.running : Theme.rowStroke, lineWidth: on ? 1.5 : 1)
                     )
             )
-            .overlay(alignment: .top) {
-                if let tag {
-                    PlanChipTag(plan: tag).offset(y: -7)
-                }
-            }
-    }
-}
-
-/// The small plan name over a chip, the drop box's version of `PlanTag`:
-/// fixed type, since the box is a fixed size.
-struct PlanChipTag: View {
-    let plan: AirlockPlan
-
-    var body: some View {
-        Text(plan.label.uppercased())
-            .font(Theme.fixed(9, .bold))
-            .tracking(0.4)
-            .foregroundStyle(Color.black)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .background(Capsule().fill(PlanTag.tint(plan)))
-            .accessibilityLabel("\(plan.label) plan")
     }
 }
 
@@ -667,10 +608,7 @@ private struct TrayTileView: View {
     /// Read only from gesture callbacks, never from `body` — see `onHover`.
     /// Touching it in `body` would make every drag out re-render its own source.
     @Environment(NotchUIState.self) private var uiState
-    @State private var thumbnail: NSImage?
-    /// A rendered preview fills the tile; a document/folder icon has to sit
-    /// smaller and centred or it looks stretched and wrong.
-    @State private var isIcon = false
+    @State private var picture: TrayPicture?
     @State private var isHovering = false
 
     private var isSelected: Bool { tray.selection.contains(item.id) }
@@ -680,12 +618,14 @@ private struct TrayTileView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(Color.white.opacity(isSelected ? 0.16 : 0.05))
-                if let thumbnail {
-                    Image(nsImage: thumbnail)
+                if let picture {
+                    // A rendered preview fills the tile; a document/folder icon has
+                    // to sit smaller and centred or it looks stretched and wrong.
+                    Image(nsImage: picture.image)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
-                        .frame(maxWidth: isIcon ? 34 : .infinity, maxHeight: isIcon ? 34 : .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: isIcon ? 0 : 8, style: .continuous))
+                        .frame(maxWidth: picture.isIcon ? 34 : .infinity, maxHeight: picture.isIcon ? 34 : .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: picture.isIcon ? 0 : 8, style: .continuous))
                 }
             }
             .frame(height: 56)
@@ -773,6 +713,9 @@ private struct TrayTileView: View {
             Button("Open") { tray.open(tray.targets(for: item)) }
             Button("Reveal in Finder") { tray.reveal(tray.targets(for: item)) }
             Button("AirDrop…") { tray.airDrop(tray.targets(for: item)) }
+            // What the drop box would make from them, without the round trip
+            // through the Desktop.
+            ShelfActionsMenu(item: item)
             Divider()
             // Stays, corner affordance or not: the pointer route is the fast
             // one, this is the one you can find.
@@ -793,7 +736,7 @@ private struct TrayTileView: View {
         // needs one too, so without this the only way to empty the shelf a file
         // at a time is a gesture VoiceOver never makes.
         .accessibilityAction(named: "Remove") { tray.remove(item) }
-        .task(id: item.id) { await loadThumbnail() }
+        .task(id: item.id) { picture = await TrayPicture.load(item) }
     }
 
     /// The AppKit drag source, sized to the whole tile and invisible.
@@ -806,11 +749,11 @@ private struct TrayTileView: View {
             url: item.url,
             // The tile has already rendered a preview or the file's own icon;
             // the drag carries the same picture rather than a second one.
-            image: thumbnail,
+            image: picture?.image,
             onPress: { modifier in tray.press(item, modifier: modifier) },
             onRelease: { modifier in tray.released(item, modifier: modifier) },
             dragged: { tray.dragged(from: item).map(\.url) },
-            onBegin: { tray.beganDragOut() },
+            onBegin: { tray.beganDragOut(tray.dragged(from: item).map(\.url)) },
             onOpen: { tray.open(tray.targets(for: item)) },
             onEnd: { urls, operation in tray.finishedDragOut(urls, operation: operation) })
             // Said out loud rather than inherited: an `NSView` with no intrinsic
@@ -851,26 +794,32 @@ private struct TrayTileView: View {
             .help("Remove — moves it to the Trash")
     }
 
+}
+
+/// What a file on the shelf looks like, for its tile and for the drop box.
+struct TrayPicture {
+    let image: NSImage
+    /// The file's system icon rather than a preview of what is in it.
+    let isIcon: Bool
+
     /// Folders skip QuickLook entirely — it renders them as a blank page, which
     /// is exactly what a folder is not. Everything else tries for a real preview
     /// and falls back to the file's own system icon, so a PDF looks like a PDF
     /// and an unknown type looks like whatever Finder would show, rather than
     /// every non-previewable item collapsing into one generic glyph.
-    private func loadThumbnail() async {
+    @MainActor
+    static func load(_ item: TrayItem) async -> TrayPicture {
         if !item.isDirectory {
             let request = QLThumbnailGenerator.Request(
                 fileAt: item.url, size: CGSize(width: 128, height: 112),
                 scale: 2, representationTypes: .thumbnail)
             if let generated = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) {
-                thumbnail = generated.nsImage
-                isIcon = false
-                return
+                return TrayPicture(image: generated.nsImage, isIcon: false)
             }
         }
         let icon = NSWorkspace.shared.icon(forFile: item.url.path)
         icon.size = NSSize(width: 64, height: 64)
-        thumbnail = icon
-        isIcon = true
+        return TrayPicture(image: icon, isIcon: true)
     }
 }
 
@@ -1237,13 +1186,6 @@ private struct TileFramesKey: PreferenceKey {
     }
 }
 
-private struct ShelfHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
 private struct PictureRowKey: PreferenceKey {
     static let defaultValue: CGRect = .zero
     static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
@@ -1257,5 +1199,64 @@ private struct TrayRailKey: PreferenceKey {
     static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
         let next = nextValue()
         if next.width > 0 { value = next }
+    }
+}
+
+/// A tile's "Make from it" items: the drop box's formats and actions for the
+/// files, each landing what it makes on the shelf.
+private struct ShelfActionsMenu: View {
+    @Environment(TrayModel.self) private var tray
+    let item: TrayItem
+
+    var body: some View {
+        // Worked out here, as the menu is built, not with every tile.
+        let urls = tray.targets(for: item).map(\.url)
+        if let offer = tray.shelfOffer?(urls), !offer.isEmpty {
+            Divider()
+            Section("Make from it") {
+                ForEach(offer.all, id: \.self) { choice in
+                    Button(choice.label(count: offer.count)) { tray.make(choice, from: urls) }
+                }
+            }
+        }
+    }
+}
+
+/// The boxes under the rail while files are dragged out of the shelf: what
+/// the drop box would make from them. A drop on one makes it and leaves the
+/// files on the shelf. The boxes take no drops of their own: the catcher
+/// takes the drop and routes it by `ShelfActionsLayout`.
+private struct ShelfActionsRow: View {
+    @Environment(NotchUIState.self) private var uiState
+
+    private var offer: DropOffer { uiState.shelfDragOffer }
+    private var over: DropChoice? { uiState.overShelfChoice }
+
+    /// What a drop on the box under the files makes.
+    private var caption: String {
+        guard let over else { return String(localized: "Or drop on one to make something from it") }
+        return over.caption(count: offer.count)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ShelfActionsLayout.lineGap) {
+            Text(caption)
+                .font(Theme.chrome(10, .medium))
+                .foregroundStyle(over == nil ? Theme.textTertiary : Theme.textPrimary)
+                .lineLimit(1)
+                .frame(height: ShelfActionsLayout.lineHeight)
+            VStack(spacing: ShelfActionsLayout.rowGap) {
+                ForEach(ShelfActionsLayout.rows(offer), id: \.self) { row in
+                    PictureChipColumns {
+                        ForEach(row, id: \.self) { choice in
+                            PictureChip(label: choice.label(count: offer.count), on: over == choice,
+                                        font: Theme.chrome(11, .semibold))
+                        }
+                    }
+                    .frame(height: PictureRowLayout.height)
+                }
+            }
+        }
+        .animation(MotionEffect.pointer, value: over)
     }
 }

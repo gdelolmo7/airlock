@@ -35,7 +35,8 @@ enum SupportDiagnostics {
             widgets: widgets,
             // Not a permission and not a setting of ours — a fact about the
             // session that silently disables chord detection. See `SecureInput`.
-            secureInput: SecureInput.state())
+            secureInput: SecureInput.state(),
+            agentLinkDown: settings.agentLinkDown)
     }
 
     // MARK: - Permissions

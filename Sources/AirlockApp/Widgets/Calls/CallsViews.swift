@@ -40,7 +40,7 @@ struct CallsCardContent: View {
     let rows: [CallsCard.Row]
     /// False until the first read: neither rows nor "No calls yet" yet.
     var loaded = true
-    /// Finished calls begun this week (`CallsCard.thisWeek`).
+    /// Calls begun this week (`CallsCard.thisWeek`).
     var week = 0
     /// Notes are being taken. The card above the tabs has the call, so the
     /// tab draws no row for it, and no "No calls yet" under the card.

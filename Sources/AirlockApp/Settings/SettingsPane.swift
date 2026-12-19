@@ -5,7 +5,7 @@ import SwiftUI
 /// agents/policy/general to say — every new group made the tabs narrower and the
 /// panes longer. A sidebar takes as many groups as the app grows.
 ///
-/// **Eight rows, from fourteen cases, and the extra cases are deliberate.**
+/// **Fewer rows than cases, and the extra cases are deliberate.**
 /// `tray`, `about`, `widgets` and `policy` no longer earn a room of their own,
 /// but they stay as cases because the raw values are stored in preferences and
 /// used as deep links. Deleting them would turn "reopen where I was" into a
@@ -49,6 +49,9 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     /// stored "reopen where I was" may still name them; they resolve to General.
     case guide
     case privacy
+    /// The words dictation and calls spell the person's way, one list for
+    /// both add-ons, so it sits with the app's own pages.
+    case words
 
     var id: String { rawValue }
 
@@ -63,7 +66,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     static var sidebarGroups: [SidebarGroup] {
         [
-            SidebarGroup(title: String(localized: "Airlock"), panes: [.general, .appearance]),
+            SidebarGroup(title: String(localized: "Airlock"), panes: [.general, .appearance, .words]),
             SidebarGroup(title: String(localized: "Add-ons"), panes: AddOn.allCases.map(\.pane)),
             SidebarGroup(title: String(localized: "Account"), panes: [.permissions, .license]),
         ]
@@ -120,6 +123,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .permissions: return String(localized: "Permissions")
         case .license: return String(localized: "Plans")
         case .about: return String(localized: "About")
+        case .words: return String(localized: "Words")
         }
     }
 
@@ -166,6 +170,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .about: return "info.circle"
         case .guide: return "hand.point.up.left"
         case .privacy: return "hand.raised"
+        case .words: return "character.book.closed"
         }
     }
 
@@ -187,8 +192,9 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .privacy: return String(localized: "What the guide looks at")
         case .policy: return String(localized: "What runs without asking")
         case .permissions: return String(localized: "What macOS has allowed")
-        case .license: return String(localized: "Free, Plus and Pro")
+        case .license: return String(localized: "Free, Pro")
         case .about: return String(localized: "Version and links")
+        case .words: return String(localized: "Names and spellings for dictation and calls")
         }
     }
 }

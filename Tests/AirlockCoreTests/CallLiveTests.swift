@@ -23,6 +23,7 @@ final class CallLiveTests: XCTestCase {
         XCTAssertEqual(CallLive.stage(of: over, paused: false, outcome: .failed("Couldn't save the notes.")),
                        .failed("Couldn't save the notes."))
         XCTAssertEqual(CallLive.stage(of: over, paused: false, outcome: .saved(.later, todos: 0)), .later)
+        XCTAssertEqual(CallLive.stage(of: over, paused: false, outcome: .saved(.saved, todos: 0)), .saved)
     }
 
     /// A Mac that can't write notes, waiting to write them online, says the
@@ -32,9 +33,9 @@ final class CallLiveTests: XCTestCase {
         let waiting = MeetingNotesWriter.noNotes(.failed, at: start, notBefore: start.addingTimeInterval(3_600))
         XCTAssertEqual(CallNotesPanel.ready(of: over, notes: nil, writer: waiting), .later)
         XCTAssertEqual(CallNotesPanel.ready(of: over, notes: nil, writer: .mac(at: start, waitsForOnline: true)),
-                       CallNotesPanel.ready(of: over, notes: nil), "the Mac's own notes are ready as before")
+                       CallNotesPanel.ready(of: over, notes: nil), "a page without notes reads as saved, waiting or not")
         XCTAssertEqual(CallNotesPanel.ready(of: over, notes: nil, writer: CloudNotesRedo.stopped(waiting)),
-                       CallNotesPanel.ready(of: over, notes: nil), "and so is a page that stopped waiting")
+                       CallNotesPanel.ready(of: over, notes: nil), "and so does a page that stopped waiting")
         XCTAssertNil(CallNotesPanel.readyNotice(of: over, ready: .later, todos: 0),
                      "no \"Call notes ready\" until they are")
         XCTAssertEqual(CallNotesPanel.notesLater, "Call saved, notes later")

@@ -4,7 +4,7 @@ import Foundation
 import Observation
 
 /// The small voice-print model, and whether calls use it: "Remember
-/// voices", off until the person turns it on, on Plus and Pro, and only
+/// voices", off until the person turns it on, on every plan, and only
 /// while voices are told apart at all (`CallVoiceModel`).
 ///
 /// WeSpeaker's ResNet34 speaker model (pyannote), converted for Core ML by
@@ -45,10 +45,10 @@ enum VoicePrintModel {
         settings.bool(forKey: rememberKey)
     }
 
-    /// Whether a call under `plan` takes prints: voices told apart, the
-    /// switch on and the model here.
-    static func isOn(for plan: PlanSnapshot, in settings: UserDefaults = .standard) -> Bool {
-        CallVoiceModel.isOn(for: plan, in: settings) && isSwitchedOn(in: settings) && isInstalled
+    /// Whether a call takes prints: voices told apart, the switch on and
+    /// the model here.
+    static func isOn(in settings: UserDefaults = .standard) -> Bool {
+        CallVoiceModel.isOn(in: settings) && isSwitchedOn(in: settings) && isInstalled
     }
 
     static func verified() async -> Bool {

@@ -45,6 +45,10 @@ enum GalleryDictation {
             notice("T19", "Five-minute limit (holding)", .reachedLimit(minutes: 5)),
             notice("T19b", "Ten-minute limit (locked on)", .reachedLimit(minutes: 10)),
             notice("T20", "Clean-up failed / unavailable", .tidyingFailed),
+            notice("T20a", "Tidying up needs Apple Intelligence, which this Mac can't run (said once)",
+                   .tidyingNeedsAppleIntelligence(switchedOff: false, copied: false)),
+            notice("T20b", "Tidying up needs Apple Intelligence, switched off, words on the clipboard (said once)",
+                   .tidyingNeedsAppleIntelligence(switchedOff: true, copied: true)),
             GalleryState("T21", area, "Secure input on (above the hold it slowed down)") {
                 VStack(alignment: .leading, spacing: 8) {
                     HoldNoticeCard(notice: .secureInput(holder: "1Password"))

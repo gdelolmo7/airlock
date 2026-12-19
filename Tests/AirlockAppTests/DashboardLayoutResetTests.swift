@@ -58,22 +58,21 @@ final class DashboardLayoutResetTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: "widget.column"))
     }
 
-    /// The second move of the day: Sound to Home beside the controls. The
-    /// owner's stored `systemControls=full` has to go or the rail stays across
-    /// the whole tab; `keymap=full` is theirs and stays.
-    func testHomeSoundMoveForgetsTheControlsColumnOnly() throws {
+    /// Home became three rows across the panel (2026-12-17): a half kept from
+    /// when its cards sat side by side goes, once, and nothing else does.
+    func testHomeRowsForgetTheOldHalves() throws {
         let suite = "DashboardLayoutResetTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        defaults.set(["keymap": "full", "systemControls": "full"], forKey: "widget.column")
-        WidgetArrangement.applyHomeSoundLayoutOnce(defaults: defaults)
-        XCTAssertEqual(defaults.dictionary(forKey: "widget.column") as? [String: String], ["keymap": "full"])
+        let halves = ["sound": "trailing", "systemControls": "leading", "keymap": "leading"]
+        defaults.set(halves.merging(["system": "leading"]) { $1 }, forKey: "widget.column")
+        WidgetArrangement.applyHomeRowsLayoutOnce(defaults: defaults)
+        XCTAssertEqual(defaults.dictionary(forKey: "widget.column") as? [String: String], ["system": "leading"])
 
-        defaults.set(["keymap": "full", "systemControls": "full"], forKey: "widget.column")
-        WidgetArrangement.applyHomeSoundLayoutOnce(defaults: defaults)
-        XCTAssertEqual(defaults.dictionary(forKey: "widget.column") as? [String: String],
-                       ["keymap": "full", "systemControls": "full"], "runs once")
+        defaults.set(halves, forKey: "widget.column")
+        WidgetArrangement.applyHomeRowsLayoutOnce(defaults: defaults)
+        XCTAssertEqual(defaults.dictionary(forKey: "widget.column") as? [String: String], halves, "runs once")
     }
 
     func testLevelBarGoesWhereItIsPressed() {

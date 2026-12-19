@@ -7,6 +7,8 @@ import AirlockCore
 struct PermissionCardView: View {
     let session: AgentSession
     let request: PermissionRequest
+    /// Set by a list that draws only this card. See `ownsKeys`.
+    let holdsKeys: Bool?
     @Environment(AppModel.self) private var model
     @Environment(NotchUIState.self) private var uiState
 
@@ -26,9 +28,10 @@ struct PermissionCardView: View {
     @State private var settling = false
     @State private var settleGeneration = 0
 
-    init(session: AgentSession, request: PermissionRequest) {
+    init(session: AgentSession, request: PermissionRequest, holdsKeys: Bool? = nil) {
         self.session = session
         self.request = request
+        self.holdsKeys = holdsKeys
         _walk = State(initialValue: QuestionWalk(request.questions))
     }
 
@@ -50,7 +53,10 @@ struct PermissionCardView: View {
     /// Every other card passes `nil` and claims nothing, and this one keeps its
     /// claim while it settles: the answers are swallowed there (see `answer`),
     /// never handed on.
-    private var ownsKeys: Bool { model.focusedGate?.requestID == request.id }
+    ///
+    /// The inbox draws one card at a time and says so (`holdsKeys`): the keys
+    /// answer the card on screen, also after "Answer" opened a later one.
+    private var ownsKeys: Bool { holdsKeys ?? (model.focusedGate?.requestID == request.id) }
 
     /// A shortcut this card is allowed to claim, or nothing.
     private func key(_ shortcut: KeyboardShortcut) -> KeyboardShortcut? {
@@ -181,14 +187,9 @@ struct PermissionCardView: View {
                 .opacity(settling ? 0.45 : 1)
             }
             .id(liveWalk.step)
+
+            countdownLine
         }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Theme.running.opacity(0.07))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Theme.running.opacity(0.28), lineWidth: 1))
-        )
     }
 
     /// What the earlier questions were answered with, and the way back to them.
@@ -655,30 +656,31 @@ struct PermissionCardView: View {
                 riskLine(risk)
             }
 
-            HStack(spacing: 6) {
-                // A risky request turns the weights round: Deny is the filled
-                // button and Approve is outlined in the warning colour. The
+            HStack(spacing: 14) {
+                // One filled button, the rest plain words. A risky request
+                // turns the weights round: Deny is the filled
+                // button and Approve is tinted in the warning colour. The
                 // keys and the order stay put, so a hand that knows ⌘Y is not
                 // retrained — only the eye is told which one is the safe one.
                 actionButton(String(localized: "Approve"), shortcut: showsShortcuts ? "Y" : nil,
-                             fg: isRisky ? Theme.danger : Color(red: 0.02, green: 0.15, blue: 0.06),
-                             bg: isRisky ? Theme.danger.opacity(0.12) : Theme.done,
-                             bordered: isRisky, border: Theme.danger.opacity(0.5)) { answer(.allowOnce) }
+                             fg: isRisky ? Theme.danger : Theme.pill,
+                             bg: isRisky ? Theme.danger.opacity(0.2) : Theme.textPrimary) { answer(.allowOnce) }
                     .keyboardShortcut(key(KeyboardShortcut("y", modifiers: .command)))
                 actionButton(String(localized: "Deny"), shortcut: showsShortcuts ? "N" : nil,
-                             fg: isRisky ? Color(red: 0.08, green: 0.08, blue: 0.09) : Theme.textPrimary,
-                             bg: isRisky ? Theme.textPrimary : Color.white.opacity(0.08)) { answer(.deny) }
+                             fg: isRisky ? Theme.pill : Theme.textSecondary,
+                             bg: isRisky ? Theme.textPrimary : .clear) { answer(.deny) }
                     .keyboardShortcut(key(KeyboardShortcut("n", modifiers: .command)))
                 // Only where a rule would be honoured. The risk floor is read
                 // before any allow rule, so on a risky card "Always" wrote a
                 // rule that never fired and the card came back every time.
                 if request.offersAlways {
                     actionButton(String(localized: "Always"), shortcut: nil, fg: Theme.textSecondary,
-                                 bg: .clear, bordered: true) { answer(.alwaysAllow) }
+                                 bg: .clear) { answer(.alwaysAllow) }
                         .help(rulesInWords
                               ? "Allows \(Self.lowercasedFirst(alwaysRule.summary)) from now on"
                               : "Writes the rule \(alwaysRule.text) — \(alwaysRule.summary.lowercased())")
                 }
+                Spacer(minLength: 0)
             }
             .opacity(settling ? 0.45 : 1)
 
@@ -703,16 +705,33 @@ struct PermissionCardView: View {
                 .help(alwaysRule.summary)
                 .id(request.id)
             }
+
+            countdownLine
         }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Theme.needs.opacity(0.08))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Theme.needs.opacity(0.30), lineWidth: 1)
-                )
-        )
+    }
+
+    /// The card's last minute: how long until the request goes back to the
+    /// agent's own prompt (`GateCountdown`). Nothing before that, and nothing
+    /// for a card whose deadline the bridge never gave. Under the buttons, so
+    /// it never moves one from under the pointer.
+    @ViewBuilder
+    private var countdownLine: some View {
+        if let deadline = model.gateDeadlines[request.id] {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                if let left = GateCountdown.secondsLeft(until: deadline, now: context.date) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "clock")
+                            .font(.system(size: 9))
+                        Text(GateCountdown.line(secondsLeft: left))
+                            .monospacedDigit()
+                        Spacer(minLength: 0)
+                    }
+                    .font(Theme.chrome(10))
+                    .foregroundStyle(Theme.textTertiary)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
     }
 
     /// Why this card is red, in full view: it was a tooltip on a six-point
@@ -788,23 +807,17 @@ struct PermissionCardView: View {
     }
 
     private func actionButton(
-        _ title: String, shortcut: String?, fg: Color, bg: Color, bordered: Bool = false,
-        border: Color = Color.white.opacity(0.14), action: @escaping () -> Void
+        _ title: String, shortcut: String?, fg: Color, bg: Color, action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             (Text(title) + Text(shortcut.map { " ⌘\($0)" } ?? "").foregroundStyle(fg.opacity(0.55)))
                 .font(Theme.chrome(12, .semibold))
                 .foregroundStyle(fg)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 7)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(bg)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(bordered ? border : .clear, lineWidth: 1)
-                        )
-                )
+                // A pill when it is filled; plain words otherwise, which
+                // still get the pill's height so the row is one line.
+                .padding(.horizontal, bg == .clear ? 0 : 14)
+                .frame(height: 26)
+                .background(Capsule().fill(bg))
                 // INSIDE the label, not outside the Button. `.buttonStyle(.plain)`
                 // hit-tests the label's content, and a `.background` does not
                 // extend that — so Approve/Deny/Always only clicked on their

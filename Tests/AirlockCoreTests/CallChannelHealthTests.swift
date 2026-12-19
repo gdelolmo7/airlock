@@ -23,6 +23,53 @@ final class CallChannelHealthTests: XCTestCase {
         XCTAssertFalse(health.theirsMissing)
     }
 
+    /// Listening to the other side that never begins used to say nothing
+    /// for the whole call. Asked for and not begun for `beginLimit`, it is
+    /// missing once you talk, and it is never blamed on the permission,
+    /// which hands over silence rather than nothing.
+    func testTheOtherSideThatNeverBeginsIsMissingAndNotThePermission() {
+        let limit = CallChannelHealth.beginLimit
+        XCTAssertNil(CallChannelHealth.sinceAsked(began: nil, firstAsked: nil, now: at(100)))
+        XCTAssertNil(CallChannelHealth.sinceAsked(began: nil, firstAsked: at(0), now: at(limit - 1)),
+                     "a call app often has nothing to listen to at first")
+        XCTAssertEqual(CallChannelHealth.sinceAsked(began: nil, firstAsked: at(0), now: at(limit)), at(limit))
+        XCTAssertEqual(CallChannelHealth.sinceAsked(began: at(4), firstAsked: at(0), now: at(100)), at(4))
+
+        var health = CallChannelHealth()
+        func theirs(now: TimeInterval) -> CallChannelHealth.Side {
+            .init(since: CallChannelHealth.sinceAsked(began: nil, firstAsked: at(0), now: at(now)),
+                  neverBegan: true)
+        }
+        health.update(yours: side(input: 10, speech: 10), theirs: theirs(now: 10), youAreMuted: false, now: at(10))
+        XCTAssertFalse(health.theirsMissing)
+        let later = limit + CallChannelHealth.quietLimit
+        health.update(yours: side(input: later, speech: later), theirs: theirs(now: later),
+                      youAreMuted: false, now: at(later))
+        XCTAssertTrue(health.theirsMissing)
+        health.update(yours: side(input: 300, speech: 300), theirs: theirs(now: 300), youAreMuted: false, now: at(300))
+        XCTAssertTrue(health.theirsMissing)
+        XCTAssertFalse(health.theirsNotAllowed, "nothing arriving is not silence arriving")
+        // It begins at last, and sound arrives: no longer missing.
+        health.update(yours: side(input: 310, speech: 310),
+                      theirs: .init(since: at(305), lastInput: at(310), heardAnything: true),
+                      youAreMuted: false, now: at(310))
+        XCTAssertFalse(health.theirsMissing)
+    }
+
+    /// The window beside the call says which side isn't written down.
+    func testTheSideWindowSaysWhichSideIsNotHeard() {
+        XCTAssertEqual(CallPillNotice.notHeard(.them).line,
+                       "The other side isn't reaching Airlock. Only your side is being written down.")
+        XCTAssertEqual(CallPillNotice.notHeard(.you).line,
+                       "Your side isn't reaching Airlock. Only the other side is being written down.")
+        XCTAssertEqual(CallPillNotice.notHeard(.both).line,
+                       "Neither side is reaching Airlock. Nothing is being written down.")
+        XCTAssertEqual(CallPillNotice.notHeard(.room).line,
+                       "The microphone isn't reaching Airlock. Nothing is being written down.")
+        XCTAssertNil(CallPillNotice.off(.silence).line)
+        XCTAssertNil(CallPillNotice.limit(.stopsSoon).line)
+    }
+
     func testAQuietSideIsNotMissingWhenNobodyTalks() {
         var health = CallChannelHealth()
         health.update(yours: side(input: 10), theirs: side(input: 60, speech: 20),

@@ -54,14 +54,37 @@ final class CallsCardTests: XCTestCase {
         XCTAssertEqual(CallsCard.rows(from: calls, page: noPage).map(\.folder), ["h", "g", "f", "e", "d", "c"])
     }
 
-    /// One still going sits above the tabs as the notes banner and has no
-    /// notes to open yet; it does not take a place on the tab.
+    /// The call being taken now sits above the tabs as the notes banner and
+    /// has no notes to open yet; it does not take a place on the tab.
     func testACallStillGoingIsLeftOut() {
         let calls = [
             call("now", "2026-10-08 15:00", minutes: nil),
             call("earlier", "2026-10-08 11:00"),
         ]
-        XCTAssertEqual(CallsCard.rows(from: calls, page: noPage).map(\.folder), ["earlier"])
+        XCTAssertEqual(CallsCard.rows(from: calls, live: "now", page: noPage).map(\.folder), ["earlier"])
+    }
+
+    /// A call on disk whose notes never got their end (the app quit or
+    /// stopped during it) is still on the tab, never lost from it: it ends
+    /// at its last line heard, the locked lines past Free's limit included.
+    func testACallNeverFinishedIsListedUpToItsLastLine() throws {
+        var unfinished = call("stuck", "2026-10-08 15:00", minutes: nil)
+        unfinished.record.add(MeetingSegment(speaker: .them, start: 60, end: 600, text: "Hello"))
+        XCTAssertEqual(CallsCard.rows(from: [unfinished], live: "other", page: noPage).first?.endedAt,
+                       at("2026-10-08 15:10"))
+        unfinished.record.locked = LockedPart(
+            from: 3_600, keptUntil: at("2026-10-15 15:00"), machine: nil, key: nil,
+            lines: [.init(speaker: .them, start: 3_700, end: 4_200, sealed: "")])
+        let rows = CallsCard.rows(from: [unfinished], page: noPage)
+        XCTAssertEqual(rows.map(\.folder), ["stuck"])
+        XCTAssertEqual(rows.first?.endedAt, at("2026-10-08 16:10"))
+    }
+
+    /// A recording still being read is the importer's to show and finish.
+    func testARecordingStillBeingReadIsLeftOut() {
+        var reading = call("reading", "2026-10-08 15:00", minutes: nil)
+        reading.record.recording = MeetingRecording(fileName: "Site visit.m4a", seconds: 600)
+        XCTAssertEqual(CallsCard.rows(from: [reading], page: noPage), [])
     }
 
     func testFewerThanSixCallsListAllOfThem() {
@@ -324,8 +347,9 @@ final class CallsCardTests: XCTestCase {
 
     // MARK: - This week
 
-    /// Counted by the calendar's own week, from every finished call on disk.
-    func testTheWeekCountsFinishedCallsBegunThisWeek() {
+    /// Counted by the calendar's own week, from every call on disk but the
+    /// one being taken now.
+    func testTheWeekCountsCallsBegunThisWeekButTheLiveOne() {
         var monday = calendar
         monday.firstWeekday = 2
         let calls = [
@@ -335,7 +359,9 @@ final class CallsCardTests: XCTestCase {
             call("now", "2026-10-08 17:30", minutes: nil),
             call("next", "2026-10-12 09:00"),
         ]
-        XCTAssertEqual(CallsCard.thisWeek(calls, now: at("2026-10-08 18:00"), calendar: monday), 2)
+        XCTAssertEqual(CallsCard.thisWeek(calls, live: "now", now: at("2026-10-08 18:00"), calendar: monday), 2)
+        XCTAssertEqual(CallsCard.thisWeek(calls, now: at("2026-10-08 18:00"), calendar: monday), 3,
+                       "a call never finished counts, as it is listed")
         XCTAssertEqual(CallsCard.thisWeek([], now: at("2026-10-08 18:00"), calendar: monday), 0)
     }
 

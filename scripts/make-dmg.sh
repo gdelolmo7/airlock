@@ -26,6 +26,9 @@ cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 cp Resources/DMG/background.tiff "$STAGE/.background/background.tiff"
 cp Resources/DMG/DS_Store "$STAGE/.DS_Store"
-hdiutil create -volname "Airlock" -srcfolder "$STAGE" -ov -format UDZO \
+# ULMO (LZMA) rather than UDZO (zlib): 1.5.0 came out at 26.6 MB as UDZO,
+# over the website host's 25 MiB limit per file, and 16.3 MB as ULMO. Any
+# macOS from 10.15 opens it.
+hdiutil create -volname "Airlock" -srcfolder "$STAGE" -ov -format ULMO \
   "$OUT/Airlock-${VERSION}.dmg" > /dev/null
 rm -rf "$STAGE"

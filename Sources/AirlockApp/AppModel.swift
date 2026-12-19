@@ -23,26 +23,11 @@ final class AppModel {
 
     @ObservationIgnored let bridge: BridgeServer
 
-    /// Whether the notch answers one coding agent at a time (Free's
-    /// `PlanLimits.oneAgentAtATime`), set from the plan. The bridge hears it
-    /// before it starts and on every change; see `BridgeServer.answering`.
-    @ObservationIgnored var oneAgentAtATime = false {
-        didSet {
-            guard oneAgentAtATime != oldValue else { return }
-            Task { [bridge, oneAgentAtATime] in await bridge.setOneAgentAtATime(oneAgentAtATime) }
-        }
-    }
+    /// The state gallery's: the tab drawn over these sessions, with no bridge.
+    func preview(_ state: SessionState) { self.state = state }
 
-    /// Sessions whose question went to their own terminal because another
-    /// had the notch (Free answers one agent at a time). Their row says so
-    /// while they ask there.
-    private(set) var passedOver: Set<String> = []
-    /// Told each time it happens, with the two projects' names, for Free's
-    /// reminders (`UpgradeReminders.agentAskedInTerminal`).
-    @ObservationIgnored var onPassedOver: ((_ asking: String, _ answering: String?) -> Void)?
-
-    /// The state gallery's: rows drawn as passed over, with no bridge.
-    func previewPassedOver(_ ids: Set<String>) { passedOver = ids }
+    /// The state gallery's: the tab as it is with the link to the agents down.
+    func previewAgentLinkDown() { agentLinkDown = true }
 
     init(bridge: BridgeServer = BridgeServer()) {
         self.bridge = bridge
@@ -76,38 +61,10 @@ final class AppModel {
             await bridge.setAutoDecisionHandler { [weak self] gate in
                 Task { @MainActor in self?.record(gate) }
             }
-            await bridge.setPassedOverHandler { [weak self] asking, answering in
-                Task { @MainActor in self?.passedOver(asking, by: answering) }
+            await bridge.setGateClockHandler { [weak self] clock in
+                Task { @MainActor in self?.heard(clock) }
             }
-            await bridge.setOneAgentAtATime(self.oneAgentAtATime)
-            do {
-                try await bridge.start()
-            } catch {
-                // Was `NSLog("… \(error)")` — an INTERPOLATED string passed as
-                // a printf format. Every other site here passes %@ for exactly
-                // that reason: an error whose description contains a % makes
-                // NSLog read arguments that were never pushed.
-                Log.bridge.error("bridge failed to start — \(error.localizedDescription, privacy: .public)")
-                return
-            }
-            for await event in bridge.events {
-                // Private: an event kind carries the permission request, and
-                // that carries the command.
-                Log.bridge.debug("event ← \(event.sessionID, privacy: .private): \(String(describing: event.kind), privacy: .private)")
-                // A session superseded by a sibling in the same terminal loses
-                // its card and its queue here, and its hooks are still held on
-                // the other side. Nothing else can answer them now, so they go
-                // back to the agent — see `BridgeServer.releaseSession`. The
-                // terminal keeps its turn at the notch under its new session.
-                for superseded in self.state.apply(event) {
-                    await bridge.sessionSuperseded(superseded, by: event.sessionID)
-                }
-                self.stopSayingPassedOver(event.sessionID)
-                self.stateDidMutate()
-                if case .sessionStarted = event.kind {
-                    UsageCounts.shared.record(.agentSession(event.agent))
-                }
-            }
+            await self.runBridge()
         }
 
         livenessTask = Task { [weak self] in
@@ -115,6 +72,77 @@ final class AppModel {
                 try? await Task.sleep(nanoseconds: UInt64(Self.livenessInterval * 1_000_000_000))
                 guard let self else { return }
                 await self.reconcileLiveness()
+            }
+        }
+    }
+
+    /// Airlock's own end of the link to the agents could not be opened, after
+    /// every quiet try (`AgentLink.retryDelays`).
+    ///
+    /// It used to be one log line. Every hook then fails open, so agents ask
+    /// in their terminals and no session shows, while each agent's settings
+    /// still read "connected": the Agents tab and Settings both say it now.
+    private(set) var agentLinkDown = false {
+        didSet { if agentLinkDown != oldValue { onAgentLinkChange?(agentLinkDown) } }
+    }
+
+    /// For the settings window, which has its own model.
+    @ObservationIgnored var onAgentLinkChange: ((Bool) -> Void)?
+
+    /// `AgentLink.retryDelays`, except in tests, which cannot wait for them.
+    @ObservationIgnored var agentLinkRetryDelays = AgentLink.retryDelays
+
+    /// "Try again" on the card that says the link is down.
+    func retryAgentLink() {
+        guard agentLinkDown else { return }
+        bridgeTask?.cancel()
+        bridgeTask = Task { [weak self] in await self?.runBridge() }
+    }
+
+    /// Open the bridge, then apply what it hears until it stops.
+    private func runBridge() async {
+        guard await openBridge() else { return }
+        await consumeBridge()
+    }
+
+    /// Start listening, trying again a few times before saying it failed.
+    private func openBridge() async -> Bool {
+        for delay in [0] + agentLinkRetryDelays {
+            if delay > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                if Task.isCancelled { return false }
+            }
+            do {
+                try await bridge.start()
+                agentLinkDown = false
+                return true
+            } catch {
+                // Was `NSLog("… \(error)")` — an INTERPOLATED string passed as
+                // a printf format. Every other site here passes %@ for exactly
+                // that reason: an error whose description contains a % makes
+                // NSLog read arguments that were never pushed.
+                Log.bridge.error("bridge failed to start — \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        agentLinkDown = true
+        return false
+    }
+
+    private func consumeBridge() async {
+        for await event in bridge.events {
+            // Private: an event kind carries the permission request, and
+            // that carries the command.
+            Log.bridge.debug("event ← \(event.sessionID, privacy: .private): \(String(describing: event.kind), privacy: .private)")
+            // A session superseded by a sibling in the same terminal loses
+            // its card and its queue here, and its hooks are still held on
+            // the other side. Nothing else can answer them now, so they go
+            // back to the agent — see `BridgeServer.releaseSession`.
+            for superseded in self.state.apply(event) {
+                await bridge.sessionSuperseded(superseded)
+            }
+            self.stateDidMutate()
+            if case .sessionStarted = event.kind {
+                UsageCounts.shared.record(.agentSession(event.agent))
             }
         }
     }
@@ -211,9 +239,8 @@ final class AppModel {
     /// and prune long-done rows. A failed snapshot is "no information": skip.
     private func reconcileLiveness() async {
         var changed = false
-        // Ended here rather than by a hook, so the bridge hears it from us:
-        // on Free the notch answers one agent at a time, and a session that
-        // is gone must not keep everyone else asking in their terminals.
+        // Ended here rather than by a hook, so the bridge hears it from us
+        // and hands back anything it still holds for that session.
         var ended: [String] = []
         let tracked = state.sessions.values.compactMap { session in
             session.jumpTarget?.agentPID.map { (session.id, session.agent, $0) }
@@ -330,23 +357,6 @@ final class AppModel {
 
     var sessions: [AgentSession] { state.ordered }
 
-    /// `asking` was sent to its terminal while `answering` had the notch.
-    /// Sessions that are gone leave the set here, so it never outgrows the
-    /// list.
-    private func passedOver(_ asking: String, by answering: String) {
-        passedOver = passedOver.filter { state.sessions[$0] != nil }.union([asking])
-        let name = { (id: String) in self.state.sessions[id].map(SessionCardText.place(of:)) }
-        onPassedOver?(name(asking) ?? String(localized: "An agent"), name(answering))
-    }
-
-    /// Once the agent says anything else (it was answered there, or it moved
-    /// on), its row stops saying why it asked in its terminal. The hand-back
-    /// itself keeps it: that event and the bridge's word come in either order.
-    private func stopSayingPassedOver(_ sessionID: String) {
-        guard passedOver.contains(sessionID),
-              !(state.sessions[sessionID].map(SessionCardText.asksInItsTerminal) ?? false) else { return }
-        passedOver.remove(sessionID)
-    }
     var attentionCount: Int { state.attentionCount }
     /// The one card the keyboard answers — see `SessionState.focusedGate`.
     var focusedGate: SessionState.FocusedGate? { state.focusedGate }
@@ -437,7 +447,8 @@ final class AppModel {
             dropWork: ui.dropWork)
     }
 
-    /// Account-wide Claude rate-limit windows, fed by the status-line bridge.
+    /// Claude's rate-limit windows as one reading: the highest of each across
+    /// `usageAccounts`, or the status-line bridge's when no account answers.
     /// Settable for the state gallery, which draws the Agents tab's line on a
     /// model of its own.
     var usage: UsageSnapshot?
@@ -455,9 +466,48 @@ final class AppModel {
     /// heads-up is part of them and stays quiet while they are off.
     @ObservationIgnored var agentsOn: () -> Bool = { false }
 
+    /// The same figures per Claude account, asked of Anthropic directly
+    /// (`ClaudeAccounts`). Empty until the first answer, and on a Mac with no
+    /// Claude sign-in. Settable for the state gallery.
+    var usageAccounts: [AccountUsage] = []
+    /// Whether the figures are switched on, set by the notch controller.
+    /// Nothing is read or asked while they are off.
+    @ObservationIgnored var wantsUsage: () -> Bool = { false }
+    @ObservationIgnored private var usageAskedAt: Date?
+    @ObservationIgnored private var askingUsage = false
+
+    /// The accounts' figures when there are any; the status line's otherwise,
+    /// which is all a Mac whose sign-in cannot be read has.
     private func refreshUsage() {
-        let latest = UsageSnapshot.load()
+        askForUsageIfDue()
+        let latest = AccountUsage.tightest(usageAccounts, now: Date()) ?? UsageSnapshot.load()
         if latest != usage { usage = latest }
+    }
+
+    /// When to ask is `UsageRefresh`'s: soon after any Claude agent does
+    /// something, wherever it runs. `force` is the Agents tab being opened.
+    func askForUsageIfDue(force: Bool = false) {
+        guard wantsUsage(), !askingUsage else { return }
+        let now = Date()
+        let claude = state.sessions.values.filter { $0.agent == .claudeCode }
+        let due = UsageRefresh.isDue(lastAsked: usageAskedAt,
+                                     lastActivity: force ? now : claude.map(\.lastActivity).max(),
+                                     anyWorking: claude.contains { $0.status == .running }, now: now)
+        guard due else { return }
+        if usageAskedAt == nil, usageAccounts.isEmpty { usageAccounts = AccountUsage.load() }
+        askingUsage = true
+        usageAskedAt = now
+        let folders = Set(claude.compactMap { ClaudeUsageReader.configFolder(ofTranscript: $0.transcriptPath) })
+        let known = usageAccounts
+        Task { [weak self] in
+            let fresh = await ClaudeUsageReader.read(configFolders: folders, known: known)
+            guard let self else { return }
+            if fresh != self.usageAccounts {
+                self.usageAccounts = fresh
+                try? AccountUsage.save(fresh)
+            }
+            self.askingUsage = false
+        }
     }
 
     private let jumpService = TerminalJumpService()
@@ -497,6 +547,15 @@ final class AppModel {
         }
     }
 
+    /// Send a typed reply into a session's terminal. The panel stays open
+    /// (the answer is read here); a failure shows as terminal trouble.
+    /// Returns whether it was sent.
+    func reply(_ line: String, by route: ReplyRoute) async -> Bool {
+        terminalTrouble = await jumpService.send(line, by: route)
+        if case .didNotOpen(let app) = terminalTrouble { terminalTrouble = .didNotSend(app: app) }
+        return terminalTrouble == nil
+    }
+
     /// One-click usage seeding: new terminal window, `claude` typed in.
     func openTerminalForClaudeLogin() {
         startClaudeSession()
@@ -518,9 +577,53 @@ final class AppModel {
             if delivered || isDemo { self?.tally?.recordAnswer() }
             // Not the practice card's: that one has nothing behind it.
             if delivered, !isDemo { UsageCounts.shared.record(.questionAnswered(live.agent)) }
+            if !delivered, !isDemo {
+                self?.answerWentNowhere(sessionID: live.id, request: request, decision: .allowOnce)
+            }
         }
         state.resolveGate(sessionID: live.id, requestID: request.id, decision: .allowOnce, at: Date())
         stateDidMutate()
+    }
+
+    /// The bridge had nobody to give an answer to: the request had already
+    /// gone back to the agent's own prompt. The row says so instead of showing
+    /// the call as running — see `SessionState.answerNotDelivered`.
+    private func answerWentNowhere(sessionID: String, request: PermissionRequest,
+                                   decision: PermissionDecision, questionStep: Int? = nil) {
+        guard state.answerNotDelivered(sessionID: sessionID, request: request, decision: decision,
+                                       at: Date(), questionStep: questionStep) else { return }
+        stateDidMutate()
+    }
+
+    /// When the request on a card goes back to its agent's own prompt, by
+    /// request id, so the card can count its last minute down
+    /// (`GateCountdown`). Only what the bridge said: a card with no entry
+    /// shows no countdown.
+    private(set) var gateDeadlines: [String: Date] = [:]
+
+    /// A request took its card, or ran out of time on it.
+    ///
+    /// Running out of time is the one hand-back nobody chose, and it happens
+    /// exactly when nobody is looking at the notch: the row changes to "Asking
+    /// in its terminal instead" and the agent sits there. So it is also said
+    /// as a Mac notification, one per session, the newest replacing the last.
+    /// It names the agent and the conversation, never the command.
+    func heard(_ clock: GateClock) {
+        switch clock {
+        case let .started(_, requestID, deadline):
+            let now = Date()
+            gateDeadlines = gateDeadlines.filter { $0.value > now }
+            gateDeadlines[requestID] = deadline
+        case let .ranOut(sessionID, requestID, agent, waited):
+            gateDeadlines[requestID] = nil
+            guard let session = state.sessions[sessionID] else { return }
+            Notifications.post(title: GateTimeoutNotice.title,
+                               body: GateTimeoutNotice.body(agent: agent.displayName,
+                                                            name: SessionCardText.title(of: session),
+                                                            waited: waited),
+                               identifier: Notifications.ID.requestTimedOut(sessionID),
+                               opens: SettingsAnchor.givingUp)
+        }
     }
 
     /// The card a click was aimed at, if it is still the one waiting — with the
@@ -706,7 +809,12 @@ final class AppModel {
         Task { [weak self, bridge] in
             let delivered = await bridge.resolve(sessionID: session.id, requestID: request.id,
                                                  decision: decision)
-            guard let self, delivered || isDemo else { return }
+            guard let self else { return }
+            guard delivered || isDemo else {
+                self.answerWentNowhere(sessionID: session.id, request: request,
+                                       decision: decision, questionStep: step)
+                return
+            }
             // Approvals only. A deny is work YOU did, and the trial card's
             // argument is about work done for you — see `UsageTally`.
             if decision == .allowOnce || decision == .alwaysAllow { self.tally?.recordApproval() }
@@ -844,6 +952,9 @@ final class AppModel {
         // which clears the card without recording a decision the user never
         // made. Re-seeding restarts the clock rather than stacking timers.
         demoGateExpiry?.cancel()
+        // The practice card counts its last minute down like a real one.
+        heard(.started(sessionID: "demo-claude", requestID: "req-1",
+                       deadline: now.addingTimeInterval(TimeInterval(gateTimeout.components.seconds))))
         demoGateExpiry = Task { [weak self] in
             try? await Task.sleep(for: gateTimeout)
             guard !Task.isCancelled else { return }

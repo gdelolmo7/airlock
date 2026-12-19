@@ -100,25 +100,14 @@ public struct DeskClips: Codable, Equatable, Sendable {
     /// A click anywhere but a copy: the notch, on the Clipboard.
     public static let openURL = URL(string: "airlock://clip")!
 
-    /// The copies a plan shows, in the history's order: every pinned copy,
-    /// and unpinned ones up to `planShows`. The same rule as the notch.
-    public static func shown(_ items: [ClipboardItem], planShows: Int?) -> [ClipboardItem] {
-        var unpinned = 0
-        return items.filter { item in
-            if item.pinned { return true }
-            unpinned += 1
-            return planShows.map { unpinned <= $0 } ?? true
-        }
-    }
-
-    /// The snapshot for what the plan shows, newest copy first. Off, nothing
+    /// The snapshot of the history, newest copy first. Off, nothing
     /// is carried at all, so an old copy cannot linger on the desk.
     /// `thumb` names the picture made for a copied image, or nil.
-    public static func make(_ items: [ClipboardItem], planShows: Int?, isOn: Bool, surface: DeskSurface?,
+    public static func make(_ items: [ClipboardItem], isOn: Bool, surface: DeskSurface?,
                             limit: Int = limit,
                             thumb: (ClipboardItem) -> String? = { _ in nil }) -> DeskClips {
         guard isOn else { return DeskClips(clips: [], isOn: false, surface: surface) }
-        let newest = shown(items, planShows: planShows).sorted { $0.copiedAt > $1.copiedAt }
+        let newest = items.sorted { $0.copiedAt > $1.copiedAt }
         return DeskClips(clips: newest.prefix(limit).map { clip(for: $0, thumb: thumb($0)) },
                          isOn: true, surface: surface)
     }

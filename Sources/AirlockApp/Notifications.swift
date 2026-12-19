@@ -114,8 +114,23 @@ enum Notifications {
         /// The hold key is dead. Its own identifier: a distinct permission
         /// with a distinct pane.
         static let inputMonitoringMissing = "dictation.inputMonitoring"
+        static let windowLayoutsNeedAccess = "windowLayouts.accessibility"
+        /// A layout that did nothing, whatever the reason: the newest replaces
+        /// the last, so a run of presses on a window that won't move is one.
+        static let windowLayoutDidNothing = "windowLayouts.didNothing"
+        /// A copy onto the shelf that failed after the drop box had gone.
+        static let shelfDropFailed = "shelf.dropFailed"
+        /// One per agent session: a second request running out in the same
+        /// session replaces the first, and two agents each keep their own.
+        static func requestTimedOut(_ sessionID: String) -> String { "agents.requestTimedOut.\(sessionID)" }
         /// One per call, so two calls' notes both stay in the list until read.
         static func notesReady(_ folder: String) -> String { "meetings.notesReady.\(folder)" }
+        /// A call's locked part going tomorrow, or gone: one per call.
+        static func callLock(_ folder: String) -> String { "meetings.callLock.\(folder)" }
+        /// How a call's notes came out, when the notch couldn't say it.
+        static func notesOutcome(_ folder: String) -> String { "meetings.notesOutcome.\(folder)" }
+        /// Online notes that stopped being tried for a call.
+        static func notesGaveUp(_ folder: String) -> String { "meetings.notesGaveUp.\(folder)" }
     }
 
     /// Opens the settings window at a pane. Set once, at launch, by

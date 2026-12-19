@@ -54,7 +54,7 @@ public struct AppleIntelligenceSetup: Equatable, Sendable {
         case .deviceNotEligible:
             return AppleIntelligenceSetup(
                 tag: String(localized: "not on this Mac"),
-                detail: String(localized: "This Mac can't run it. On Free, calls get a transcript but no notes. Plus writes notes online on any Mac."),
+                detail: String(localized: "This Mac can't run it. On Free, calls get a transcript but no notes. Pro writes notes online on any Mac."),
                 button: nil, isOn: false)
         case .modelNotReady:
             return AppleIntelligenceSetup(

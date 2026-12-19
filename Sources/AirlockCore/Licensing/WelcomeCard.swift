@@ -1,6 +1,6 @@
 import Foundation
 
-/// "You're on Plus. Thank you." The notch card after paying: what just
+/// "You're on Pro. Thank you." The notch card after paying: what just
 /// unlocked, in the words of the plan's own card, and an offer to write the
 /// last call's notes again with the better model.
 ///
@@ -17,75 +17,56 @@ public struct WelcomeCard: Equatable, Sendable {
         public let sentence: String
     }
 
-    /// Plus, Pro or Lifetime.
+    /// Pro or Lifetime.
     public let plan: AirlockPlan
 
-    /// The plan before, so the rows are what changed: Pro over Plus lists
-    /// what Pro adds, Pro straight from Free lists everything Free left out.
-    public let from: AirlockPlan
-
-    /// Nil for Free, which nobody is welcomed to. Without `from`, the plan
-    /// below this one.
-    public init?(_ plan: AirlockPlan, from: AirlockPlan? = nil) {
+    /// Nil for Free, which nobody is welcomed to.
+    public init?(_ plan: AirlockPlan) {
         guard plan != .free else { return nil }
         self.plan = plan
-        self.from = from ?? (plan == .pro ? .plus : .free)
     }
 
     /// The small line above the title.
     public var label: String { String(localized: "Welcome to \(plan.label)") }
     public var title: String { String(localized: "You're on \(plan.label). Thank you.") }
 
+    /// What the plan adds over Free, and nothing else. Since
+    /// 2026-12-18 Free has every part of Airlock, so a paid plan's rows are
+    /// about call notes only: thanking somebody for the clipboard or for
+    /// answering every agent would say those had been held back.
     public var rows: [Row] {
         switch plan {
         case .free:
             return []
-        case .plus:
-            return [clipboard, agents,
-                    Row(symbol: "waveform", sentence: String(localized: "Notes cover the whole call, written online by a better model.")),
-                    Row(symbol: "laptopcomputer", sentence: String(localized: "Works on every Mac, with or without Apple Intelligence.")),
-                    dropBox]
         case .lifetime:
             // Nothing about notes online: Lifetime writes them on the Mac.
-            return [clipboard, agents,
-                    Row(symbol: "person.2", sentence: String(localized: "Calls tell each voice on the other side apart.")),
-                    Row(symbol: "rectangle.split.2x1", sentence: String(localized: "Drag a window to the notch to put it in place.")),
-                    dropBox]
-        case .pro where from == .plus:
-            return [Row(symbol: "sparkles", sentence: String(localized: "Call notes are written by the best model we've tested.")),
-                    Row(symbol: "doc.on.doc", sentence: String(localized: "Twice as many online notes each month.")),
-                    Row(symbol: "checkmark.seal", sentence: String(localized: "Everything Plus has stays as it is."))]
+            return [wholeCall,
+                    Row(symbol: "waveform", sentence: String(localized: "Notes and to-dos are written on this Mac."))]
         case .pro:
-            // Straight from Free: "twice as many" and "stays as it is" would
-            // be measured against a plan this person never had.
-            return [Row(symbol: "sparkles",
-                        sentence: String(localized: "Notes cover the whole call, written online by the best model we've tested.")),
-                    clipboard, agents, dropBox]
+            return [wholeCall,
+                    Row(symbol: "sparkles",
+                        sentence: String(localized: "Notes and to-dos are written online by the best model we've tested.")),
+                    redo, everyMac]
         }
     }
 
-    private var clipboard: Row {
-        let most = PlanCatalog.thousands(ClipboardHistory.capacityRange.upperBound)
-        return Row(symbol: "doc.on.clipboard",
-                   sentence: String(localized: "The clipboard can keep up to \(most). Choose how many in Settings › Clipboard."))
+    private var wholeCall: Row {
+        Row(symbol: "phone", sentence: String(localized: "Calls are taken whole, however long they run."))
     }
 
-    private var agents: Row {
-        Row(symbol: "terminal", sentence: String(localized: "Every coding agent can ask you here, not only one."))
+    private var redo: Row {
+        Row(symbol: "arrow.clockwise", sentence: String(localized: "Past calls can have their notes written again."))
     }
 
-    private var dropBox: Row {
-        Row(symbol: "tray.and.arrow.down",
-            sentence: String(localized: "The drop box removes backgrounds and makes WebP copies."))
+    private var everyMac: Row {
+        Row(symbol: "laptopcomputer", sentence: String(localized: "Works on every Mac, with or without Apple Intelligence."))
     }
 
     /// The question on the redo row, about one call: "Redo the notes of
-    /// “Budget review” (today, 42 min) with the better model?" `when` is
+    /// “Budget review” (today, 42 min) with the best model?" `when` is
     /// the call's day as the window writes it ("today", "15 October").
     public func redoQuestion(title: String, when: String, minutes: Int) -> String {
-        plan == .pro
-            ? String(localized: "Redo the notes of “\(title)” (\(when), \(minutes) min) with the best model?")
-            : String(localized: "Redo the notes of “\(title)” (\(when), \(minutes) min) with the better model?")
+        String(localized: "Redo the notes of “\(title)” (\(when), \(minutes) min) with the best model?")
     }
 
     /// The question about `record`: its name, its day as the Calls tab says
@@ -135,13 +116,13 @@ extension WelcomeCard {
     ///
     /// Only money known to be flowing is welcomed, and only to a plan bigger
     /// than the one before. A trial counts as Free here, because it paid for
-    /// nothing: buying Plus at the end of one is the purchase this card
-    /// thanks. A late payment going through is not: an overdue Plus was Plus
+    /// nothing: buying Pro at the end of one is the purchase this card
+    /// thanks. A late payment going through is not: an overdue Pro was Pro
     /// all along, so the card would announce nothing new.
     public static func due(before: Entitlement, after: Entitlement) -> WelcomeCard? {
         guard after.isPaid else { return nil }
         let was: AirlockPlan
         if case .trialing = before { was = .free } else { was = before.plan }
-        return after.plan.rank > was.rank ? WelcomeCard(after.plan, from: was) : nil
+        return after.plan.rank > was.rank ? WelcomeCard(after.plan) : nil
     }
 }

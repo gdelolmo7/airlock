@@ -13,9 +13,8 @@ import AirlockCore
 enum InlineMarkdown {
     /// Memoised, because every caller is inside a `body`.
     ///
-    /// `SessionRowView` re-renders on hover — `showsFullExchange` is derived
-    /// from `isHovered` — so moving the pointer down the agents tab re-parsed
-    /// markdown for every row it passed, twice per row. Parsing is pure in
+    /// A list row re-renders on hover, so moving the pointer down the agents
+    /// tab would re-parse markdown for every row it passed. Parsing is pure in
     /// (text, size), so the result is cacheable outright.
     ///
     /// Bounded and FIFO-evicted rather than unbounded: the inputs are agent

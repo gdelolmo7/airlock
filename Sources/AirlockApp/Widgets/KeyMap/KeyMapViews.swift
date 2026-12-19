@@ -121,7 +121,7 @@ struct KeyMapCard: View {
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Theme.textSecondary)
                 .frame(width: 20, height: 20)
-            // Two lines, not one: in the half-width column beside Sound the
+            // Two lines, not one: at half the panel's width the
             // Shelf row was cut to "…to shel…". The row grows instead.
             Text(row.title)
                 .font(Theme.chrome(12))

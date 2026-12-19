@@ -29,13 +29,18 @@ public struct CallChannelHealth: Equatable, Sendable {
         public var lastSpeech: Date?
         /// Whether a single sample above zero has ever arrived.
         public var heardAnything: Bool
+        /// Asked for and never begun (`sinceAsked`): missing, like a side
+        /// that went quiet, but not the permission, which hands over
+        /// silence rather than nothing.
+        public var neverBegan: Bool
 
         public init(since: Date? = nil, lastInput: Date? = nil, lastSpeech: Date? = nil,
-                    heardAnything: Bool = false) {
+                    heardAnything: Bool = false, neverBegan: Bool = false) {
             self.since = since
             self.lastInput = lastInput
             self.lastSpeech = lastSpeech
             self.heardAnything = heardAnything
+            self.neverBegan = neverBegan
         }
     }
 
@@ -48,6 +53,24 @@ public struct CallChannelHealth: Equatable, Sendable {
     /// "System Audio Recording" permission looks like. Long, because a call
     /// can open with a minute of nobody saying anything.
     public static let permissionLimit: TimeInterval = 45
+    /// The call's sound has been asked for this long and listening to it
+    /// has never begun. A call app often has nothing to listen to until the
+    /// first person speaks, so a few tries failing is normal; this long,
+    /// with you talking, the other side is being lost and it is said.
+    public static let beginLimit: TimeInterval = 15
+
+    /// The other side's `Side.since`: when listening to it began, or, when
+    /// it never has, `beginLimit` after it was first asked for. Nil before
+    /// that, while there may simply be nothing to listen to yet. Listening
+    /// that keeps failing used to leave this nil for the whole call, so the
+    /// other side was lost without a word.
+    public static func sinceAsked(began: Date?, firstAsked: Date?, now: Date) -> Date? {
+        if let began { return began }
+        guard let firstAsked else { return nil }
+        let late = firstAsked.addingTimeInterval(beginLimit)
+        return now >= late ? late : nil
+    }
+
     /// Loud enough to be someone talking: about -40 dB below full scale, as
     /// a root-mean-square over one buffer. A room's hum and a fan sit below
     /// it; a voice at a laptop's microphone, or out of a call, sits well
@@ -78,7 +101,7 @@ public struct CallChannelHealth: Equatable, Sendable {
         } else if Self.isTalking(yours, now: now) {
             theirsMissing = true
         }
-        if let since = theirs.since, !theirs.heardAnything {
+        if let since = theirs.since, !theirs.heardAnything, !theirs.neverBegan {
             theirsNotAllowed = now.timeIntervalSince(since) >= Self.permissionLimit
         } else {
             theirsNotAllowed = false

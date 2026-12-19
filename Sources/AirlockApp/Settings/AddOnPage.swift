@@ -237,7 +237,7 @@ private struct AddOnOffCard: View {
                 Text(addOn.notchPlace)
                 Text(addOn.asks)
                 if let badge = addOn.planBadge {
-                    Text(badge).foregroundStyle(PlanTag.text(.plus))
+                    Text(badge).foregroundStyle(PlanTag.text(.pro))
                 }
             }
             .font(Theme.chrome(11))

@@ -53,8 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// its delegate weakly.
     private lazy var windowLayoutsMenu = WindowLayoutsMenu(
         model: .shared,
-        openSettings: { [weak self] in self?.appWindow?.show(anchor: .windowLayouts) },
-        openPlans: { [weak self] in self?.license?.showPlans(from: "window_layouts") })
+        openSettings: { [weak self] in self?.appWindow?.show(anchor: .windowLayouts) })
     private var tally: UsageTallyStore?
     /// The desktop widget's to-dos. Nil on a build without the widget.
     private var deskTodos: DeskTodosPublisher?
@@ -121,8 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let id = urls.lazy.compactMap(DeskClips.clipID(from:)).first {
             Task { @MainActor [weak self] in
                 guard let clipboard = self?.clipboardWidget, clipboard.isEnabled,
-                      DeskClips.shown(clipboard.history.items, planShows: clipboard.planShows)
-                        .contains(where: { $0.id == id }) else { return }
+                      clipboard.history.items.contains(where: { $0.id == id }) else { return }
                 clipboard.recopy(id: id)
             }
             return
@@ -169,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // A key that went in shows Settings › Plans already on the new plan,
         // where "Finish paying in your browser" has turned into "You're on
-        // Plus". One that failed to verify leaves the page waiting, which is
+        // Pro". One that failed to verify leaves the page waiting, which is
         // the truth — the browser said something and it was not a licence.
         Task { @MainActor [weak self] in
             if await license.apply(key) { self?.appWindow?.show(pane: .license) }
@@ -214,6 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The hand over buttons, with another app in front — see the type.
         let cursorOK = BackgroundCursor.enable()
         HoverTrace.note("background cursor \(cursorOK ? "enabled" : "unavailable")")
+        restoreMissingHook()
         refreshStagedHook()
         upgradeInstalledHooks()
 
@@ -243,7 +242,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // says why.
         let model = AppModel(bridge: BridgeServer(path: SocketPath.listening(demo: Self.isDemoMode)))
         self.model = model
-        model.oneAgentAtATime = license.entitlement.limits.oneAgentAtATime
         model.start()
 
         if Self.isDemoMode { model.seedDemo() }
@@ -345,7 +343,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let clipboardWidget = ClipboardWidgetModel()
         self.clipboardWidget = clipboardWidget
-        clipboardWidget.plan = { [weak license] in license?.entitlement.limits }
         clipboardWidget.start()
         AirlockCopy.history = clipboardWidget
         // The Last copied widget. Not in the demo, like the others.
@@ -366,6 +363,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dictation.onCopyTranscript = { text in AirlockCopy.put(text) }
         dictation.onChooseInput = { [weak self] in self?.appWindow?.show(anchor: .microphoneInput) }
         dictation.onChooseLanguage = { [weak self] in self?.appWindow?.show(anchor: .language) }
+        dictation.onShowTidySettings = { [weak self] in self?.appWindow?.show(anchor: .cleanup) }
         // Follows the sessions' working directories, so the git rows describe
         // exactly the checkouts agents are in.
         let repositoryWidget = RepositoryWidgetModel()
@@ -381,7 +379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         cloudNotes.access = { [weak license] in license?.notesAccess }
         cloudNotes.hasServer = { [weak license] in license?.hasServer ?? false }
         cloudNotes.start()
-        // A Free call locked past its limit opens on Plus or Pro, and
+        // A Free call locked past its limit opens on Pro, and
         // goes at the end of its week (`CallUnlockService`).
         let unlock = CallUnlockService.shared
         unlock.plan = { [weak license] in license?.entitlement.snapshot ?? .free }
@@ -389,7 +387,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         unlock.isHolding = { [weak model] in model?.meetings.isHolding($0) ?? true }
         unlock.onChanged = { [weak model] in model?.meetings.callsChangedOnDisk() }
         if !Self.isDemoMode { unlock.start() }
-        // Plus and Pro download the voice model by themselves
+        // The voice model downloads by itself, on every plan
         // (`CallVoiceDownload`, started from `watchPlanLimits`), never while a
         // call is being written down.
         CallVoiceDownload.shared.isBusy = { [weak model] in model?.meetings.takingNotes != nil }
@@ -433,7 +431,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // drops out of the notch for a window dragged up to it, the grid on a
         // window's green button, and a row in the menu bar's menu
         // (`makeStatusMenu`).
-        WindowLayoutModel.shared.plan = { [weak license] in license?.entitlement.limits }
         WindowLayoutModel.shared.start()
         let windowDrag = WindowDragToNotch(model: .shared)
         self.windowDrag = windowDrag
@@ -443,10 +440,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowButtonHover.start()
 
         WidgetArrangement.applyDashboardLayoutOnce()
-        WidgetArrangement.applyHomeSoundLayoutOnce()
+        WidgetArrangement.applyHomeRowsLayoutOnce()
         var widgets: [any NotchWidget] = [
             AgentsWidget(model: model, agents: agentsWidget),
             RepositoryWidget(repository: repositoryWidget, agents: agentsWidget),
+            WeekStripWidget(calendar: calendarWidget),
             CalendarWidget(calendar: calendarWidget,
                            onChooseCalendars: { [weak self] in self?.appWindow?.show(anchor: .calendars) }),
             CallsWidget(meetings: model.meetings),
@@ -524,6 +522,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             usageConnection?.sync(wantsUsage: appearance?.showsClaudeUsage ?? false)
         }
         settingsModel.onOpenPastCalls = { [weak model] in model?.meetings.showPastCalls() }
+        // The link to the agents failing is known to the app model; Settings
+        // has its own, and says it over its "Connected" rows.
+        settingsModel.agentLinkDown = model.agentLinkDown
+        settingsModel.onRetryAgentLink = { [weak model] in model?.retryAgentLink() }
+        model.onAgentLinkChange = { [weak settingsModel] down in settingsModel?.agentLinkDown = down }
         // The day-one card installs hooks without going through Settings.
         agentsWidget.onHooksInstalled = { [weak usageConnection, weak appearance] in
             usageConnection?.sync(wantsUsage: appearance?.showsClaudeUsage ?? false)
@@ -575,14 +578,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // for the panel to open: never during a call, never over a question.
         let reminders = license.reminders
         // Usage counts hear them too, by the name of the row in `PlanLimits`.
-        clipboardWidget.onCopiesLetGo = { [weak reminders] count in
-            reminders?.copiesLetGo(count)
-            UsageCounts.shared.recordOnceADay(.freeLimitHit("clipboard_shows"), key: "clipboard_shows")
-        }
-        model.onPassedOver = { [weak reminders] asking, answering in
-            reminders?.agentAskedInTerminal(asking: asking, answering: answering)
-            UsageCounts.shared.record(.freeLimitHit("one_agent_at_a_time"))
-        }
         model.meetings.onNotesStopped = { [weak reminders] in
             reminders?.notesStopped()
             UsageCounts.shared.record(.freeLimitHit("notes_listen_for"))
@@ -597,14 +592,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return status == .needsAttention || status == .waitingQuestion
             } ?? false
         }
-        reminders.uses = { [weak model, weak agentsWidget, weak clipboardWidget] in
-            var uses: Set<UpgradeReminder.Use> = []
-            if model?.meetings.isEnabled == true { uses.insert(.callNotes) }
-            if (agentsWidget?.connection.connected.count ?? 0) > 0 { uses.insert(.agents) }
-            if let clipboardWidget, clipboardWidget.isEnabled, !clipboardWidget.items.isEmpty {
-                uses.insert(.clipboard)
-            }
-            return uses
+        reminders.uses = { [weak model] in
+            model?.meetings.isEnabled == true ? [.callNotes] : []
         }
         reminders.panelTaken = { [weak notch] in notch?.panelIsTaken ?? false }
         reminders.onShown = { UsageCounts.shared.record(.reminderShown($0)) }
@@ -882,6 +871,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Puts the hook program back when an agent's settings still run it and
+    /// the file has gone (a cleaner app, a tidied home folder). Without it
+    /// every hook fails open and no session shows. Only ever restores what was
+    /// connected; when this build has no copy to restore from, the rows read
+    /// "Not connected" and Connect is the way back (`connectionStatus`).
+    private func restoreMissingHook() {
+        let pointed = AgentRegistry.shared.all.flatMap { $0.installer.hookProgramPaths() }
+        do {
+            if try HookBinaryStager.restoreIfMissing(near: Bundle.main.executableURL, pointedAtBy: pointed) {
+                Log.app.notice("restored the staged hook binary, which had gone missing")
+            }
+        } catch {
+            Log.app.error("could not restore the staged hook — \(error.localizedDescription, privacy: .private)")
+        }
+    }
+
     /// Keeps an installed hook in step with this build, silently.
     ///
     /// No prompt and no button, because which binary the hook command points at
@@ -1017,12 +1022,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let addRecording = makeItem(String(localized: "Add Recording…"), #selector(addRecording), "")
         addRecording.tag = Self.addRecordingMenuTag
         menu.addItem(addRecording)
-        // On Free, the one way to Plus that is always there: the reminders
+        // On Free, the one way to Pro that is always there: the reminders
         // and the notes window's buttons show only after a limit is met.
         // Under the call rows, so "Call Notes…" keeps its place after
         // Settings; with call notes off it is the row after Settings.
         // Shown only on Free (`menuNeedsUpdate`).
-        let upgrade = makeItem(String(localized: "Upgrade to Plus…"), #selector(openPlans), "")
+        let upgrade = makeItem(String(localized: "Upgrade to Pro…"), #selector(openPlans), "")
         upgrade.tag = Self.upgradeMenuTag
         menu.addItem(upgrade)
         // Findable again on purpose: "walk me through it" is the first thing
@@ -1098,19 +1103,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Marks "Window Layouts", for `menuNeedsUpdate`.
     static let windowLayoutsMenuTag = 6
 
-    /// Marks "Upgrade to Plus…", for `menuNeedsUpdate`.
+    /// Marks "Upgrade to Pro…", for `menuNeedsUpdate`.
     static let upgradeMenuTag = 5
 
-    /// Shows "Upgrade to Plus…" only on Free. Plus and Pro change plan in
+    /// Shows "Upgrade to Pro…" only on Free. Pro change plan in
     /// Settings › Plans, like everybody, without a row asking them to.
     static func showUpgrade(in menu: NSMenu, onFree: Bool) {
         menu.items.first { $0.tag == upgradeMenuTag }?.isHidden = !onFree
     }
 
     /// A plan change reaches what it limits at once, not at the next launch:
-    /// the clipboard shows or hides its older copies, the bridge starts or
-    /// stops answering one agent at a time, and Plus or Pro fetch the voice
-    /// model if it isn't here. None of it takes away anything open.
+    /// a call held past Free's limit is looked at again. The voice model is
+    /// fetched on every plan, if it isn't here. None of it takes away
+    /// anything open.
     ///
     /// Re-arms itself: `withObservationTracking` fires once per change.
     private func watchPlanLimits() {
@@ -1123,13 +1128,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard limits != planLimits else { return }
         let first = planLimits == nil
         planLimits = limits
-        model?.oneAgentAtATime = limits.oneAgentAtATime
         if !first {
-            clipboardWidget?.planDidChange()
-            WindowLayoutModel.shared.planDidChange()
             Task { await CallUnlockService.shared.look() }
         }
-        if limits.tellsVoicesApart, !Self.isDemoMode {
+        if !Self.isDemoMode {
             CallVoiceDownload.shared.startSoon()
             CallVoiceDownload.prints.startSoon()
         }

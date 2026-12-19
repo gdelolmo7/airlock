@@ -8,25 +8,10 @@ struct WindowLayoutsSection: View {
     /// Read when the page appears and on every redraw; the permission is
     /// granted in System Settings, which the page comes back from.
     private var canMove: Bool { WindowMover.canMove }
-    @Environment(LicenseModel.self) private var license: LicenseModel?
-    @Environment(SettingsModel.self) private var settings: SettingsModel?
-
-    /// Read from the licence, so the page redraws when the plan changes.
-    private var movesWindows: Bool { license?.entitlement.limits.movesWindows ?? layouts.movesWindows }
 
     var body: some View {
         // The add-on page's big switch is the switch for all of it.
-        if !movesWindows {
-            // Free keeps the switch, so the strip can be turned off, and is
-            // told here what it needs; the shortcuts wait for Plus.
-            LookRow("Put windows in place",
-                    subtitle: String(localized: "On Free, the strip shows where a window would go, and it stays put. Plus moves it, and adds the keyboard shortcuts.")) {
-                PlanTagButton(.plus) { settings?.reveal(.plans) }
-            }
-            .settingsAnchor(.windowLayouts)
-        } else {
-            placingRows
-        }
+        placingRows
     }
 
     @ViewBuilder private var placingRows: some View {

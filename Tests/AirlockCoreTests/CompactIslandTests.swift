@@ -654,6 +654,8 @@ final class CompactIslandCallNotesTests: XCTestCase {
         XCTAssertEqual(CompactSlot.callNotes(.ready(todos: 2)).accessibilityLabel, "Call notes ready, 2 to-dos")
         XCTAssertEqual(CompactSlot.callNotes(.tooLittleSaid).accessibilityLabel, "Not enough was said for notes")
         XCTAssertEqual(CompactSlot.callNotes(.later).accessibilityLabel, "Call saved, notes later")
+        XCTAssertEqual(CompactSlot.callNotes(.saved).accessibilityLabel, "Transcript saved")
+        XCTAssertEqual(CompactSlot.callNotes(.notKept).accessibilityLabel, "Short call, not kept")
     }
 
     /// Too little said is the same news as "Notes ready", told the other

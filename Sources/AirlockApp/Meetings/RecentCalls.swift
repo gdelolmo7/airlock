@@ -16,7 +16,7 @@ import Observation
 @Observable
 final class RecentCalls {
     private(set) var rows: [CallsCard.Row] = []
-    /// Finished calls begun this week, every one on disk rather than only
+    /// Calls begun this week, every one on disk rather than only
     /// the rows: the "5 calls this week" beside the tab's name.
     private(set) var week = 0
     /// False until the first read finishes, so "No calls yet" is not said for
@@ -31,6 +31,9 @@ final class RecentCalls {
     /// island preview in Settings when it shows the Calls tab. The watch runs
     /// while any of them is up and stops with the last.
     @ObservationIgnored private var watchers = 0
+    /// The folder name of the call being taken now, left off the list: it
+    /// shows as the notes banner above the tabs.
+    @ObservationIgnored var liveFolder: () -> String? = { nil }
 
     init(store: MeetingStore) {
         self.store = store
@@ -48,12 +51,13 @@ final class RecentCalls {
     /// dropped for this one, which sees everything it would have.
     func refresh() {
         guard let store else { return }
+        let live = liveFolder()
         loading?.cancel()
         loading = Task { [weak self] in
             let found = await Task.detached(priority: .utility) {
                 let calls = store.calls()
-                return (rows: CallsCard.rows(from: calls) { store.notesPage(in: $0) },
-                        week: CallsCard.thisWeek(calls))
+                return (rows: CallsCard.rows(from: calls, live: live) { store.notesPage(in: $0) },
+                        week: CallsCard.thisWeek(calls, live: live))
             }.value
             guard !Task.isCancelled, let self else { return }
             if found.rows != rows { rows = found.rows }

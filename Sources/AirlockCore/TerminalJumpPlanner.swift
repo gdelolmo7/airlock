@@ -26,6 +26,10 @@ public enum TerminalJumpPlanner {
             return .iterm(tty: terminal.tty, sessionID: terminal.sessionID)
         case "Apple_Terminal":
             return .terminalApp(tty: terminal.tty)
+        case HostApp.unknown:
+            // Nobody said where this session lives. Activating an app by that
+            // word opened the Mac's Terminal with an empty window.
+            return .none
         default:
             return .activate(app: terminal.app)
         }

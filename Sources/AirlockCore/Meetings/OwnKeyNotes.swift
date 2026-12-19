@@ -6,7 +6,7 @@ import Foundation
 /// Opus or Haiku), and never through
 /// Airlock's server. On every plan, Free included: the person pays for it.
 ///
-/// Asked first, before the usual path (online notes on Plus and Pro, the
+/// Asked first, before the usual path (online notes on Pro, the
 /// Mac's own model otherwise). Any failure falls back to that usual path,
 /// and the page says why in plain words (`Problem.line`), so a call's notes
 /// are never lost to a bad key.

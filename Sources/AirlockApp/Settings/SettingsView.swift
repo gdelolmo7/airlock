@@ -55,6 +55,7 @@ struct SettingsColumn: View {
         case .voice: DictationPane()
         case .permissions: PermissionsPane()
         case .license: PlansPane()
+        case .words: WordsPane()
         // The screen guide's two panes, which are gone; never in the column.
         case .guide, .privacy: EmptyView()
         // `resolved` never returns these; they are listed so the switch
@@ -455,7 +456,16 @@ private struct NotchLookRows: View {
             .onChange(of: appearance.showsClaudeUsage) { _, on in
                 usage.sync(wantsUsage: on)
             }
-        if appearance.showsClaudeUsage, agents.isEnabled { usageConnection }
+        // The status line's state only matters while it is the figures' only
+        // source: with a Claude account answering directly, they update
+        // whoever holds it.
+        if appearance.showsClaudeUsage, agents.isEnabled {
+            if !agents.accountsAnswer() {
+                usageConnection
+            } else {
+                LookNote("Connected. The figures come from your Claude account and update whenever a Claude agent works.")
+            }
+        }
         // Naming the switch that is actually in the way, rather than leaving
         // a dead control to be poked at. The switches are further down this
         // same page, so the way there scrolls to them rather than "opening"
@@ -1004,15 +1014,14 @@ struct AgentsPane: View {
     // not alphabetical: nothing below matters until a hook exists above.
     @ViewBuilder private var agentRows: some View {
         LookGroupLabel("Connected")
-        ForEach(model.agents) { row in connectionRows(row) }
-        if license?.entitlement.limits.oneAgentAtATime == true {
-            // Under the agents it limits, tagged, rather than a surprise the
-            // second agent meets in its terminal.
-            LookRow("Answer every agent from the notch",
-                    subtitle: String(localized: "On Free, the notch answers one coding agent at a time. Others ask in their own terminal.")) {
-                PlanTagButton(.plus) { model.reveal(.plans) }
-            }
+        // Over the rows it contradicts: each can truthfully read "Connected"
+        // while nothing reaches Airlock.
+        if model.agentLinkDown {
+            ProblemCard(sentence: AgentLink.downSentence, tone: .stopped,
+                        button: AgentLink.tryAgain,
+                        action: { model.onRetryAgentLink?() })
         }
+        ForEach(model.agents) { row in connectionRows(row) }
 
         answering
 

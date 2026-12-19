@@ -102,23 +102,23 @@ public enum CallsCard {
 
     // MARK: - Which calls
 
-    /// The tab's rows, newest first, from every call on disk.
-    ///
-    /// Only finished calls. One still going is already in the panel, as the
-    /// notes banner above the tabs, and has no notes to open yet; one the app
-    /// quit during is finished at the next launch and joins then. `page`
-    /// reads a call's notes page and is asked only for the calls that make
-    /// the tab, so a long history costs six small reads, not one per call.
-    public static func rows(from calls: [(folder: URL, record: MeetingRecord)],
+    /// The tab's rows, newest first, from every call on disk but the one
+    /// being taken now (`live`, its folder's name): that one is already in the panel, as the notes banner above
+    /// the tabs, and has no notes to open yet. A call on disk is never left
+    /// off the tab for missing its end: one the notes never finished (the
+    /// app quit or stopped during it) is listed up to its last line heard.
+    /// `page` reads a call's notes page and is asked only for the calls that
+    /// make the tab, so a long history costs six small reads, not one per call.
+    public static func rows(from calls: [(folder: URL, record: MeetingRecord)], live: String? = nil,
                             page: (URL) -> String?) -> [Row] {
-        let finished = calls.compactMap { call -> (folder: URL, record: MeetingRecord, end: Date)? in
-            guard let end = call.record.endedAt else { return nil }
+        let shown = calls.compactMap { call -> (folder: URL, record: MeetingRecord, end: Date)? in
+            guard let end = tabEnd(of: call, live: live) else { return nil }
             return (call.folder, call.record, end)
         }
         // Newest first by when the call began, as the notes window lists them.
         // Two calls begun in the same second keep a fixed order (the later
         // folder name, "… 2", first) rather than swapping between reads.
-        let newest = finished.sorted {
+        let newest = shown.sorted {
             $0.record.startedAt != $1.record.startedAt
                 ? $0.record.startedAt > $1.record.startedAt
                 : $0.folder.lastPathComponent > $1.folder.lastPathComponent
@@ -136,12 +136,22 @@ public enum CallsCard {
         }
     }
 
-    /// Finished calls begun this week, by the calendar's own week: what the
+    /// Calls begun this week, by the calendar's own week: what the
     /// tab's header counts, from every call on disk rather than its rows.
-    public static func thisWeek(_ calls: [(folder: URL, record: MeetingRecord)], now: Date = Date(),
-                                calendar: Calendar = .current) -> Int {
+    public static func thisWeek(_ calls: [(folder: URL, record: MeetingRecord)], live: String? = nil,
+                                now: Date = Date(), calendar: Calendar = .current) -> Int {
         guard let week = calendar.dateInterval(of: .weekOfYear, for: now) else { return 0 }
-        return calls.filter { $0.record.endedAt != nil && week.contains($0.record.startedAt) }.count
+        return calls.filter { week.contains($0.record.startedAt) && tabEnd(of: $0, live: live) != nil }.count
+    }
+
+    /// Where a call on the tab ends: its end, or for one the notes never
+    /// finished, its last line heard, sealed lines included. Nil for the call
+    /// being taken now and for a recording still being read, which the
+    /// importer shows and finishes itself.
+    private static func tabEnd(of call: (folder: URL, record: MeetingRecord), live: String?) -> Date? {
+        if let end = call.record.endedAt { return end }
+        guard call.folder.lastPathComponent != live, call.record.recording == nil else { return nil }
+        return call.record.lastHeard
     }
 
     /// The rows by the day each call began, newest day first, each day's

@@ -2,7 +2,7 @@ import Foundation
 
 /// The voices Airlock remembers, so a voice named once is known at the next
 /// meeting. Only kept while the person has said it may ("Remember voices",
-/// Plus and Pro, off until then), and only ever on this Mac.
+/// off until then), and only ever on this Mac.
 ///
 /// What is kept is a voice print, 256 numbers a voice model makes from a
 /// few seconds of someone talking. It cannot be played back or turned into

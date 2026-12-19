@@ -37,13 +37,13 @@ final class SettingsAnchorTests: XCTestCase {
         XCTAssertEqual(SettingsAnchor.pastCalls.pane, .callNotes)
     }
 
-    /// The words meetings spell their way sit with the other call rows.
-    func testWordsToKnowOnlyWhileCallNotesAreOn() {
-        XCTAssertFalse(SettingsAnchor.search("words to know", callNotesOn: false)
-            .contains(.knownWords))
+    /// The words dictation and calls spell their way have a page of their
+    /// own, found with call notes on or off.
+    func testWordsToKnowAreOnTheWordsPage() {
+        XCTAssertEqual(SettingsAnchor.search("words to know", callNotesOn: false).first, .knownWords)
         XCTAssertEqual(SettingsAnchor.search("words to know", callNotesOn: true).first, .knownWords)
         XCTAssertEqual(SettingsAnchor.search("spelling", callNotesOn: true).first, .knownWords)
-        XCTAssertEqual(SettingsAnchor.knownWords.pane, .callNotes)
+        XCTAssertEqual(SettingsAnchor.knownWords.pane, .words)
     }
 
     /// "Write notes online" sits with the other call rows, and only while

@@ -33,7 +33,7 @@ func fail(_ message: String) -> Never {
 /// for the licence server — all at once.
 let defaultGraceDays = 14.0
 
-/// `--plan <plus|pro>`, taken out wherever it appears so the positional
+/// `--plan <pro|lifetime>`, taken out wherever it appears so the positional
 /// arguments keep the meaning they always had. Nil when it is not given.
 func takePlan(from arguments: inout [String]) -> License.Plan? {
     guard let flag = arguments.firstIndex(of: "--plan") else { return nil }
@@ -52,10 +52,10 @@ guard let command = arguments.first else {
     usage:
       new-key                                  create a signing key pair
       pubkey                                   print the public half of $AIRLOCK_LICENSE_KEY
-      issue <email> <monthly|yearly> [grace] [--plan plus|pro|lifetime]
+      issue <email> <monthly|yearly> [grace] [--plan pro|lifetime]
                                                mint a licence, grace in days (default \(Int(defaultGraceDays))),
-                                               plan Plus unless named
-      reissue <token> [--plan plus|pro|lifetime]        the same licence signed again, plan changed if named:
+                                               plan Pro unless named
+      reissue <token> [--plan pro|lifetime]    the same licence signed again, plan changed if named:
                                                same id, email, dates, key and Mac
       check <token>                            verify against the public key
 
@@ -116,7 +116,7 @@ case "pubkey":
     print(signerFromEnvironment().publicKey.rawRepresentation.base64EncodedString())
 
 case "issue":
-    guard arguments.count >= 3 else { fail("usage: issue <email> <monthly|yearly> [grace days] [--plan plus|pro|lifetime]") }
+    guard arguments.count >= 3 else { fail("usage: issue <email> <monthly|yearly> [grace days] [--plan pro|lifetime]") }
     let signer = signerFromEnvironment()
 
     let email = arguments[1]
@@ -134,9 +134,8 @@ case "issue":
                           email: email, product: "airlock", period: period,
                           issued: now, renewsAt: renewsAt,
                           checkBy: renewsAt.addingTimeInterval(graceDays * 86_400),
-                          // Plus unless named, which is what every key issued
-                          // before plans existed reads as anyway.
-                          plan: plan ?? .plus)
+                          // Pro unless named: the one plan sold.
+                          plan: plan ?? .pro)
     print(try sign(license, with: signer))
 
 case "reissue":
@@ -144,7 +143,7 @@ case "reissue":
     // the id: the licence server matches licences by id (ADMIN_LICENCES, the
     // online-notes ledger), so a fresh `issue` would be a different licence
     // there. Everything but `issued` and the plan is carried across.
-    guard arguments.count >= 2 else { fail("usage: reissue <token> [--plan plus|pro|lifetime]") }
+    guard arguments.count >= 2 else { fail("usage: reissue <token> [--plan pro|lifetime]") }
     let signer = signerFromEnvironment()
     // Only a genuine key is signed again, so this can never launder an edited
     // one. Checked against the public key on disk, like `check`.

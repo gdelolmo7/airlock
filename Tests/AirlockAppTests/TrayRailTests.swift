@@ -13,51 +13,45 @@ import AppKit
 @MainActor
 final class TrayRailTests: XCTestCase {
 
-    override func tearDown() {
-        Theme.setTextScale(1)
-        super.tearDown()
-    }
+    /// Three cards of 200 with 8 between them.
+    private let size = CGSize(width: 616, height: 40)
 
-    private let size = CGSize(width: TrayRailMetrics.width, height: 200)
-
-    private func hit(_ y: CGFloat, hasDestinations: Bool = true) -> TrayRailDestination? {
-        TrayRailLayout.destination(atRailLocal: CGPoint(x: 50, y: y),
+    private func hit(_ x: CGFloat, hasDestinations: Bool = true) -> TrayRailDestination? {
+        TrayRailLayout.destination(atRailLocal: CGPoint(x: x, y: 20),
                                    size: size, hasDestinations: hasDestinations)
     }
 
     // MARK: - Routing
 
-    /// Laid out from the bottom: Trash last, Downloads above it, AirDrop takes
-    /// what is left. The view stacks them the same way and the two MUST agree.
-    func testTheThreeBandsAreWhereTheViewDrawsThem() {
-        XCTAssertEqual(hit(size.height - 1), .trash)
-        XCTAssertEqual(hit(size.height - TrayRailMetrics.rowHeight + 1), .trash)
-
-        let downloadsMid = size.height - TrayRailMetrics.rowHeight
-            - TrayRailMetrics.spacing - TrayRailMetrics.rowHeight / 2
-        XCTAssertEqual(hit(downloadsMid), .downloads)
-
-        XCTAssertEqual(hit(10), .airDrop)
+    /// AirDrop, Downloads, Trash, left to right in equal shares. The view lays
+    /// them out the same way and the two MUST agree.
+    func testTheThreeCardsAreWhereTheViewDrawsThem() {
+        XCTAssertEqual(hit(0), .airDrop)
+        XCTAssertEqual(hit(199), .airDrop)
+        XCTAssertEqual(hit(209), .downloads)
+        XCTAssertEqual(hit(407), .downloads)
+        XCTAssertEqual(hit(417), .trash)
+        XCTAssertEqual(hit(616), .trash)
     }
 
     /// A point in a gap is not a vote for the nearer card. Falling through to the
     /// shelf is harmless; guessing between Downloads and Trash is not.
     func testGapsBetweenCardsRouteNowhere() {
-        let gap = size.height - TrayRailMetrics.rowHeight - TrayRailMetrics.spacing / 2
-        XCTAssertNil(hit(gap))
+        XCTAssertNil(hit(204))
+        XCTAssertNil(hit(412))
     }
 
-    /// An empty shelf has nothing to send anywhere, so the rail is the AirDrop
-    /// box it has always been — and the whole column is that one target, which is
-    /// what stops a drop finding a Trash card that is not drawn.
+    /// An empty shelf has nothing to send anywhere, so the whole row is AirDrop,
+    /// which is what stops a drop finding a Trash card that is not drawn.
     func testAnEmptyShelfIsAllAirDrop() {
-        XCTAssertEqual(hit(size.height - 1, hasDestinations: false), .airDrop)
-        XCTAssertEqual(hit(10, hasDestinations: false), .airDrop)
+        XCTAssertEqual(hit(1, hasDestinations: false), .airDrop)
+        XCTAssertEqual(hit(412, hasDestinations: false), .airDrop)
+        XCTAssertEqual(hit(616, hasDestinations: false), .airDrop)
     }
 
     func testPointsOutsideTheRailRouteNowhere() {
-        XCTAssertNil(TrayRailLayout.destination(
-            atRailLocal: CGPoint(x: -1, y: 10), size: size, hasDestinations: true))
+        XCTAssertNil(hit(-1))
+        XCTAssertNil(hit(617))
         XCTAssertNil(TrayRailLayout.destination(
             atRailLocal: CGPoint(x: 50, y: size.height + 1), size: size, hasDestinations: true))
     }
@@ -66,13 +60,13 @@ final class TrayRailTests: XCTestCase {
     /// off. If these disagree, an inbound drop lands on a different card than the
     /// one that lit up.
     func testPanelSpaceAgreesWithRailLocal() {
-        let rail = CGRect(x: 300, y: 80, width: TrayRailMetrics.width, height: 200)
-        for y in stride(from: 2.0, to: 198.0, by: 7) {
+        let rail = CGRect(origin: CGPoint(x: 12, y: 280), size: size)
+        for x in stride(from: 2.0, to: 614.0, by: 7) {
             XCTAssertEqual(
-                TrayRailLayout.destination(atPanelPoint: CGPoint(x: 300 + 50, y: 80 + y),
+                TrayRailLayout.destination(atPanelPoint: CGPoint(x: 12 + x, y: 300),
                                            rail: rail, hasDestinations: true),
-                hit(y),
-                "disagreement at rail-local y=\(y)")
+                hit(x),
+                "disagreement at rail-local x=\(x)")
         }
     }
 
@@ -104,38 +98,5 @@ final class TrayRailTests: XCTestCase {
         let mixed = [tray.appendingPathComponent("keep.png"),
                      URL(fileURLWithPath: "/Users/x/Documents/nope.png")]
         XCTAssertEqual(TrayShelfOwnership.filter(mixed, tray: tray), [mixed[0]])
-    }
-
-    // MARK: - The budget
-
-    /// "Downloads" is 56pt at scale 1.0 and 75 at 1.4 against a 67pt budget, so
-    /// the icon-only fallback is required rather than defensive. This is what
-    /// says so if a label is ever renamed.
-    func testTheLongestLabelOverflowsAtMaximumTextScale() {
-        Theme.setTextScale(1)
-        XCTAssertLessThan(TrayRailMetrics.labelWidth("Downloads"), TrayRailMetrics.labelBudget)
-        Theme.setTextScale(Theme.maxTextScale)
-        XCTAssertGreaterThan(TrayRailMetrics.labelWidth("Downloads"), TrayRailMetrics.labelBudget,
-                             "if this now fits, the ViewThatFits ladder is untested")
-    }
-
-    /// The shelf's floor has to cover the rail, or the two lower cards draw
-    /// outside their own rounded rect on a one-row shelf.
-    func testTheShelfFloorCoversTheRailAtBothTextScales() {
-        for scale in [1.0, Theme.maxTextScale] {
-            Theme.setTextScale(scale)
-            XCTAssertEqual(TrayRailMetrics.shelfContentMinimum + 16,
-                           TrayRailMetrics.intrinsicHeight, accuracy: 0.01)
-            XCTAssertGreaterThan(TrayRailMetrics.intrinsicHeight,
-                                 TrayRailMetrics.rowHeight * 2 + TrayRailMetrics.spacing * 2)
-        }
-    }
-
-    /// The rail keeps the 104pt the AirDrop box had, so the shelf beside it is
-    /// unchanged at the 460pt floor — this is not a width change.
-    func testTheRailDidNotGetWider() {
-        XCTAssertEqual(TrayRailMetrics.width, 104)
-        // 440 content at the floor, minus rail and gap, still leaves a usable shelf.
-        XCTAssertGreaterThan(440 - TrayRailMetrics.width - 8, 300)
     }
 }

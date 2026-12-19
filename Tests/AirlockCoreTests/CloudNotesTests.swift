@@ -406,24 +406,15 @@ final class CloudNotesSettingTests: XCTestCase {
         XCTAssertFalse(CloudNotesSetting.isOn(false))
     }
 
-    /// Says where the transcript goes, that nobody keeps it, and what off means.
+    /// Says where the transcript goes, which companies run it, that none of
+    /// them keeps it, and what off means: Pro's notes go to OpenAI's model on
+    /// Microsoft's computers, the only model there is since Plus went.
     func testTheWordsSayWhereItGoesAndThatNobodyKeepsIt() {
         XCTAssertEqual(CloudNotesSetting.title, "Write notes online")
         XCTAssertEqual(CloudNotesSetting.subtitle,
-                       "When a meeting ends, its transcript goes through Airlock's server to Google's Gemini to "
-                       + "write better notes. Neither Airlock nor Google keeps it, and it isn't used to train AI. "
-                       + "Off, or without internet, notes are written on this Mac.")
-        XCTAssertEqual(CloudNotesSetting.subtitle(for: .plus), CloudNotesSetting.subtitle)
-        XCTAssertEqual(CloudNotesSetting.subtitle(for: nil), CloudNotesSetting.subtitle, "unknown reads as Plus")
-    }
-
-    /// Pro's notes go to another company's model, by another company's
-    /// computers: the switch names both, and that neither keeps it.
-    func testProSaysItsNotesGoToOpenAIRunByMicrosoft() {
-        XCTAssertEqual(CloudNotesSetting.subtitle(for: .pro),
-                       "When a meeting ends, its transcript goes through Airlock's server to OpenAI's GPT, run by "
-                       + "Microsoft Azure, to write better notes. Neither Airlock, OpenAI nor Microsoft keeps it, "
-                       + "and it isn't used to train AI. Off, or without internet, notes are written on this Mac.")
+                       "When a call ends, its transcript goes through Airlock's server to OpenAI's GPT, run by "
+                       + "Microsoft Azure, to write its notes and to-dos. Neither Airlock, OpenAI nor Microsoft "
+                       + "keeps it, and it isn't used to train AI. Off, calls keep their transcript and a title.")
     }
 }
 
@@ -837,8 +828,8 @@ final class CloudNotesFilesTests: XCTestCase {
                 XCTAssertFalse(page.contains(MeetingFiles.transcriptName), plan.label)
             }
         }
-        XCTAssertTrue(emptyPage(nil).contains("_Written on this Mac by Airlock. No audio was kept."),
-                      "a page without notes names no model")
+        XCTAssertTrue(emptyPage(nil).hasSuffix("---\n\n_No audio was kept._\n"),
+                      "a page without notes names no model, and warns of no summary")
         XCTAssertFalse(emptyPage(nil).contains(MeetingFiles.transcriptName))
     }
 

@@ -117,7 +117,10 @@ enum ClaudeStyleHookDecoder {
                 return [make(.activity(summary: String(localized: "Plan ready for review in Claude")))]
             }
             guard Self.promptOpensCard(tool: tool, mode: root["permission_mode"] as? String) else {
-                return []
+                // Asked at PreToolUse already; see `permissionAskedAgain`.
+                guard tool != Self.questionTool else { return [] }
+                return [make(.permissionAskedAgain(permissionRequest(
+                    tool: tool, input: root["tool_input"] as? [String: Any], at: context.receivedAt)))]
             }
             // No `tool_use_id` on this event, so the id takes a fresh one.
             let request = permissionRequest(tool: tool, input: root["tool_input"] as? [String: Any],
@@ -235,10 +238,10 @@ enum ClaudeStyleHookDecoder {
     ///
     /// The event carries no `tool_use_id`, so it cannot be matched to its
     /// PreToolUse call for call; the mode tells them apart, read exactly as
-    /// PreToolUse reads it. A missing or unknown mode gated there, so it passes
-    /// here — the safe side, because passing leaves Claude's dialog asking. And
-    /// a question was a card at PreToolUse in every mode, so it is never one
-    /// twice.
+    /// PreToolUse reads it. A missing or unknown mode gated there, so it is
+    /// Claude asking again here (`permissionAskedAgain`): answered only with
+    /// an Allow just given, otherwise left to Claude's dialog. And a question
+    /// was a card at PreToolUse in every mode, so it is never one twice.
     static func promptOpensCard(tool: String, mode: String?) -> Bool {
         guard tool != questionTool, let mode else { return false }
         return nonGatingModes.contains(mode)

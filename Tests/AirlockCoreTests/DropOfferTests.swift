@@ -114,24 +114,6 @@ final class DropOfferTests: XCTestCase {
         XCTAssertTrue(offer([.other]).isEmpty)
     }
 
-    // MARK: - Plans
-
-    func testWebPAndCutOutAreForPlus() {
-        XCTAssertEqual(DropChoice.picture(.webp).needs, .plus)
-        XCTAssertEqual(DropChoice.cutOut.needs, .plus)
-        XCTAssertNil(DropChoice.picture(.jpeg).needs)
-        XCTAssertNil(DropChoice.notesFromIt.needs, "reading recordings into notes is already free")
-        XCTAssertFalse(PlanSnapshot.free.limits.dropBoxExtras)
-        XCTAssertTrue(PlanSnapshot(plan: .plus, isPaid: true).limits.dropBoxExtras)
-        XCTAssertTrue(PlanSnapshot(plan: .pro, isPaid: true).limits.dropBoxExtras)
-    }
-
-    func testGoingToFreeSaysTheDropBoxChanged() {
-        let lost = PlanSnapshot(plan: .plus, isPaid: true).limits.lost(goingTo: PlanSnapshot.free.limits)
-        XCTAssertTrue(lost.contains(.dropBoxBasics))
-        XCTAssertFalse(PlanSnapshot(plan: .pro, isPaid: true).limits.lost(goingTo: PlanSnapshot(plan: .plus, isPaid: true).limits).contains(.dropBoxBasics))
-    }
-
     // MARK: - Sentences
 
     func testTheSentencesReadRight() {

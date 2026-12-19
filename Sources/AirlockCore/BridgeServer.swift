@@ -11,8 +11,7 @@ import Foundation
 /// at which point the hook is told to defer to the agent's own prompt. Several
 /// can wait in one session; they queue, oldest first, one card at a time.
 /// `GateHolding.handBack` stops holding them at all; nothing sets it today.
-/// On a plan that answers one agent at a time, only the session that asked
-/// first is held, and the others ask in their own terminal (`answering`).
+/// Every session is held on every plan: the notch answers every agent.
 public actor BridgeServer {
     /// Domain events, ready for `SessionState.apply`. Consumed by the app.
     public nonisolated let events: AsyncStream<AgentEvent>
@@ -24,9 +23,9 @@ public actor BridgeServer {
     /// Called for gates the policy settled without a human. The app writes them
     /// to the gate log; the actor stays off the filesystem.
     private var onAutoDecision: (@Sendable (GateRecord) -> Void)?
-    /// Called when an agent asks in its own terminal because another has the
-    /// notch (`oneAgentAtATime`): the asking session, then the answered one.
-    private var onPassedOver: (@Sendable (_ asking: String, _ answering: String) -> Void)?
+    /// Called when a request takes its card (with when it will go back) and
+    /// when one runs out of time — see `GateClock`.
+    private var onGateClock: (@Sendable (GateClock) -> Void)?
 
     /// One held permission gate: the blocked hook connection, the request it
     /// is waiting on, and enough to end it on its own — its clock, a rule
@@ -41,6 +40,9 @@ public actor BridgeServer {
         let arrivedAt: Date
         /// The policy's `ask_timeout` on arrival. Zero holds until answered.
         let askTimeout: TimeInterval
+        /// When it took the card, which is when `ask_timeout` started. Nil
+        /// while it waits behind others.
+        var shownAt: Date?
         var timeout: Task<Void, Never>?
 
         var requestID: String { request.id }
@@ -58,27 +60,18 @@ public actor BridgeServer {
     /// `ask_timeout`, a rule, or its hook going away. Every one of those is
     /// addressed by request id, which is why the decoder makes ids unique.
     private var gates: [String: [Gate]] = [:]
+    /// The calls the person allowed lately, by session (`callKey` and when),
+    /// for Claude asking again about one (`answerAgain`).
+    private var allowed: [String: [(key: String, at: Date)]] = [:]
+    /// How long an Allow answers Claude asking again: the moment between the
+    /// two, with room to spare.
+    static let allowAnswersAgainFor: TimeInterval = 120
 
     /// Whether a gate that asks is held for a card at all. Holding until the
     /// app says otherwise is what every copy did before it knew its licence,
     /// and it is the right side to be wrong on: a held gate can still be
     /// handed back, a handed-back one cannot be asked again.
     private var holding: GateHolding = .holdForPerson
-
-    /// Whether the notch answers one agent at a time (`PlanLimits
-    /// .oneAgentAtATime`, Free). Off until the app says, the same side to be
-    /// wrong on as `holding`.
-    private var oneAgentAtATime = false
-
-    /// The session the notch is answering: the first whose gate was held, kept
-    /// until that session ends. Tracked on every plan, so a plan that drops to
-    /// one agent at a time keeps the one already being answered.
-    ///
-    /// On that plan, a gate from any other session goes straight back with no
-    /// decision, and its agent asks in its own terminal. Never approved, never
-    /// left waiting, and only after the deny rules and the risk floor, which
-    /// run first for every agent.
-    private var answering: String?
 
     /// How long any gate may be held, from its arrival: a minute short of the
     /// hook's own wait (`HookDirective.blockingWait`, which is also what the
@@ -129,14 +122,20 @@ public actor BridgeServer {
         //
         // Started BEFORE the listener, though the `.unbounded` buffer means the
         // reverse would also be safe. Cheap to be obvious about it.
-        ingestTask = Task { [weak self, events = server.events] in
-            for await event in events {
-                guard let self else { return }
-                switch event {
-                case let .envelope(envelope, connection):
-                    await self.handle(envelope, from: connection)
-                case let .disconnected(connection):
-                    await self.forget(connection)
+        //
+        // Once, however many times this is called: the app tries again when
+        // the listener cannot open, and a second drain of the same stream
+        // would bring back the unordered ingest this exists to prevent.
+        if ingestTask == nil {
+            ingestTask = Task { [weak self, events = server.events] in
+                for await event in events {
+                    guard let self else { return }
+                    switch event {
+                    case let .envelope(envelope, connection):
+                        await self.handle(envelope, from: connection)
+                    case let .disconnected(connection):
+                        await self.forget(connection)
+                    }
                 }
             }
         }
@@ -148,7 +147,6 @@ public actor BridgeServer {
             for gate in queue { deferGate(gate, sessionID: sessionID) }
         }
         gates.removeAll()
-        answering = nil
         // Before cancelling ingest: `server.stop()` closes the connections and
         // finishes the transport stream, which ends the `for await` on its own.
         // Cancelling first would abandon disconnects still in the buffer.
@@ -207,8 +205,35 @@ public actor BridgeServer {
         guard let gate = release(sessionID: sessionID, requestID: requestID) else { return false }
         gate.connection.send(.directive(.from(decision)))
         gate.connection.close()
+        if decision == .allowOnce || decision == .alwaysAllow {
+            allowed[sessionID] = recentAllows(sessionID) + [(gate.request.callKey, Date())]
+        }
         if decision == .alwaysAllow { settleByPolicy(sessionID: sessionID) }
         return true
+    }
+
+    /// Claude asking again about a call PreToolUse gated: an Allow the person
+    /// gave that very call in the last `allowAnswersAgainFor` answers it, once.
+    /// Anything else is left to Claude's own window, as before: a question
+    /// nobody saw in the notch is not answered for them.
+    private func answerAgain(_ request: PermissionRequest, sessionID: String, wantsDirective: Bool,
+                             connection: ClientConnection) {
+        var recent = recentAllows(sessionID)
+        let key = request.callKey
+        if wantsDirective, let index = recent.firstIndex(where: { $0.key == key }) {
+            recent.remove(at: index)
+            connection.send(.directive(.from(.allowOnce)))
+        } else {
+            connection.send(.ack)
+        }
+        allowed[sessionID] = recent.isEmpty ? nil : recent
+        connection.close()
+    }
+
+    /// The session's Allows still young enough to answer Claude asking again.
+    private func recentAllows(_ sessionID: String) -> [(key: String, at: Date)] {
+        let now = Date()
+        return (allowed[sessionID] ?? []).filter { now.timeIntervalSince($0.at) < Self.allowAnswersAgainFor }
     }
 
     /// Set once at startup. Separate from `init` because the app builds the
@@ -217,10 +242,10 @@ public actor BridgeServer {
         onAutoDecision = handler
     }
 
-    /// Set once at startup, like `setAutoDecisionHandler`. Free's agents row
-    /// and its reminders say which agent had the notch.
-    public func setPassedOverHandler(_ handler: @escaping @Sendable (_ asking: String, _ answering: String) -> Void) {
-        onPassedOver = handler
+    /// Set once at startup, like the handler above. The hook hears nothing
+    /// new: this is between the bridge and the app.
+    public func setGateClockHandler(_ handler: @escaping @Sendable (GateClock) -> Void) {
+        onGateClock = handler
     }
 
     /// See `GateHolding`.
@@ -234,44 +259,17 @@ public actor BridgeServer {
         for sessionID in Array(gates.keys) { releaseSession(sessionID) }
     }
 
-    /// Whether the notch answers one agent at a time. A gate already held is
-    /// never handed back for this: a plan change never takes an open card away.
-    ///
-    /// Turned on, the notch goes on answering the session it is answering if
-    /// that one has a card up; otherwise the one whose card has waited
-    /// longest, or failing that the next to ask. Who asked first on a plan
-    /// that answered everyone says nothing about who is still there.
-    public func setOneAgentAtATime(_ on: Bool) {
-        if on, !oneAgentAtATime, answering.map({ gates[$0] == nil }) ?? true {
-            answering = longestWaiting()
-        }
-        oneAgentAtATime = on
-    }
-
-    /// The session the notch is answering, if any. For tests and the log.
-    public func answeringSession() -> String? { answering }
-
-    /// A session ended, however the app found out: its gates go back, and if
-    /// the notch was answering it, the session waiting longest takes over, or
-    /// failing that the next one to ask.
+    /// A session ended, however the app found out: its gates go back.
     public func sessionEnded(_ sessionID: String) {
         releaseSession(sessionID)
-        if answering == sessionID { answering = longestWaiting() }
-    }
-
-    /// The session whose card has waited longest, if any is up.
-    private func longestWaiting() -> String? {
-        gates
-            .compactMap { id, queue in queue.first.map { (id, $0.arrivedAt) } }
-            .min { $0.1 < $1.1 }?.0
+        allowed[sessionID] = nil
     }
 
     /// A session was replaced by another in the same terminal (`/clear`, a
-    /// resume): its gates go back, and the notch goes on answering that
-    /// terminal under its new session.
-    public func sessionSuperseded(_ sessionID: String, by successor: String) {
+    /// resume): its gates go back.
+    public func sessionSuperseded(_ sessionID: String) {
         releaseSession(sessionID)
-        if answering == sessionID { answering = successor }
+        allowed[sessionID] = nil
     }
 
     // MARK: - Ingest
@@ -324,6 +322,13 @@ public actor BridgeServer {
             ), at: 0)
         }
 
+        if let again = decoded.last, case let .permissionAskedAgain(request) = again.kind {
+            for event in decoded.dropLast() { emit(event) }
+            answerAgain(request, sessionID: again.sessionID, wantsDirective: payload.wantsDirective,
+                        connection: connection)
+            return
+        }
+
         // Fast path: nothing is blocked on us.
         guard payload.wantsDirective,
               let gateEvent = decoded.last,
@@ -371,9 +376,7 @@ public actor BridgeServer {
                                        decidedAt: Date()))
 
         case .ask:
-            let sessionID = gateEvent.sessionID
-            let anotherIsAnswered = oneAgentAtATime && answering.map { $0 != sessionID } == true
-            guard holding == .holdForPerson, !anotherIsAnswered else {
+            guard holding == .holdForPerson else {
                 // Nobody can answer it from the notch, so it goes straight
                 // back with no decision and the agent asks in its own
                 // terminal. No card, so nothing opens the island; the row
@@ -383,12 +386,8 @@ public actor BridgeServer {
                 connection.send(.directive(HookDirective(action: .deferToAgent)))
                 connection.close()
                 emit(gateEvent.replacing(kind: .activity(summary: SessionCardText.handedBack)))
-                if holding == .holdForPerson, anotherIsAnswered, let answering {
-                    onPassedOver?(sessionID, answering)
-                }
                 return
             }
-            if answering == nil { answering = sessionID }
             emit(gateEvent)
             hold(request: request, event: gateEvent, connection: connection,
                  askTimeout: decision.askTimeout, projectRoot: payload.cwd)
@@ -403,7 +402,8 @@ public actor BridgeServer {
         let sessionID = event.sessionID
         gates[sessionID, default: []].append(Gate(
             connection: connection, request: request, agent: event.agent,
-            projectRoot: projectRoot, arrivedAt: Date(), askTimeout: askTimeout, timeout: nil))
+            projectRoot: projectRoot, arrivedAt: Date(), askTimeout: askTimeout,
+            shownAt: nil, timeout: nil))
         startClock(sessionID: sessionID, requestID: request.id)
     }
 
@@ -430,6 +430,10 @@ public actor BridgeServer {
             deadline = min(deadline, now.addingTimeInterval(gate.askTimeout))
         }
         let delay = max(0, deadline.timeIntervalSince(now))
+        if index == 0 {
+            queue[index].shownAt = now
+            onGateClock?(.started(sessionID: sessionID, requestID: requestID, deadline: deadline))
+        }
         queue[index].timeout = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             guard !Task.isCancelled else { return }
@@ -471,6 +475,10 @@ public actor BridgeServer {
     private func expireGate(sessionID: String, requestID: String) {
         guard let gate = release(sessionID: sessionID, requestID: requestID) else { return }
         deferGate(gate, sessionID: sessionID)
+        // After the event, so whoever hears this finds the row already saying
+        // where the request went.
+        onGateClock?(.ranOut(sessionID: sessionID, requestID: requestID, agent: gate.agent,
+                             waited: Date().timeIntervalSince(gate.shownAt ?? gate.arrivedAt)))
     }
 
     /// "Always" has just written an allow rule. Every other gate waiting in the

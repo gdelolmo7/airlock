@@ -45,6 +45,20 @@ extension SessionStatus {
 /// under it, which it did for every conversation's first prompt because the
 /// first prompt is what names it.
 public enum SessionCardText {
+    /// "4h1m", "23m", "6d1h": the tightest honest form.
+    public static func compactDuration(_ interval: TimeInterval) -> String {
+        let minutes = Int(interval / 60)
+        if minutes < 60 { return String(localized: "\(max(minutes, 1))m") }
+        let hours = minutes / 60
+        if hours < 24 {
+            let rem = minutes % 60
+            return rem == 0 ? String(localized: "\(hours)h") : String(localized: "\(hours)h\(rem)m")
+        }
+        let days = hours / 24
+        let remHours = hours % 24
+        return remHours == 0 ? String(localized: "\(days)d") : String(localized: "\(days)d\(remHours)h")
+    }
+
     /// The row's line after a request was handed back to the agent's own
     /// prompt — by the card's ×, or by running out of time.
     ///
@@ -200,7 +214,7 @@ public enum TerminalName {
         case "vscode": return "VS Code"
         case "ghostty": return "Ghostty"
         case "WezTerm": return "WezTerm"
-        case "terminal": return nil
+        case HostApp.unknown: return nil
         default: return app.replacingOccurrences(of: ".app", with: "")
         }
     }

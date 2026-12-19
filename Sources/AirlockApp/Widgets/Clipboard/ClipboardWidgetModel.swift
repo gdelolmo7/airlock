@@ -48,8 +48,9 @@ final class ClipboardWidgetModel {
     /// history on disk is never read.
     init(previewing history: ClipboardHistory, filter: ClipboardFilter = .all, query: String = "",
          isEnabled: Bool = true, pastesAutomatically: Bool = false, pasteTrusted: Bool = true,
-         lastSkip: ClipboardSkipReason? = nil, hotkeyError: String? = nil,
-         missingPictures: Set<String> = [], pictureGoneNotice: Bool = false, planShows: Int? = nil) {
+         lastSkip: ClipboardSkipReason? = nil, keptNotice: ClipboardNotice? = nil,
+         hotkeyError: String? = nil,
+         missingPictures: Set<String> = [], pictureGoneNotice: Bool = false) {
         self.history = history
         pasteboard = .general
         frontmostApp = { nil }
@@ -57,11 +58,11 @@ final class ClipboardWidgetModel {
         self.filter = filter
         self.query = query
         self.lastSkip = lastSkip
+        self.keptNotice = keptNotice
         self.hotkeyError = hotkeyError
         _isEnabled = isEnabled
         _pastesAutomatically = pastesAutomatically
         _capacity = ClipboardHistory.defaultCapacity
-        _planShows = planShows
         _hotkeyEnabled = true
         _hotkey = .commandShiftC
         _ignoresPasswordManagerTypes = true
@@ -115,14 +116,21 @@ final class ClipboardWidgetModel {
     }
     /// Set by the notice's Close; any later skip brings a notice back.
     private var skipNoticeDismissed = false
+    /// Something that happened to a copy that WAS kept, or to what was
+    /// already kept: only the first files of many, older pictures let go.
+    /// Cleared by the next copy.
+    private(set) var keptNotice: ClipboardNotice? {
+        didSet { skipNoticeDismissed = false }
+    }
 
-    /// What the clipboard tab says about the last copy, when it was too large
-    /// to keep. Only that reason: the others are either private by design (a
-    /// password manager's copy is SUPPOSED to vanish) or not worth a card, and
-    /// Settings still names every one of them.
+    /// What the clipboard tab says about the last copy (`ClipboardNotice`):
+    /// too large to keep, a picture that couldn't be saved, files left out of
+    /// a big copy, older pictures let go. The other skip reasons are either
+    /// private by design (a password manager's copy is SUPPOSED to vanish) or
+    /// not worth a card, and Settings still names every one of them.
     var skipNotice: String? {
-        guard !skipNoticeDismissed, case .tooLarge(let bytes) = lastSkip else { return nil }
-        return ClipboardSkipReason.tooLargeNotice(bytes: bytes)
+        guard !skipNoticeDismissed else { return nil }
+        return (ClipboardNotice(lastSkip) ?? keptNotice)?.sentence
     }
 
     func dismissSkipNotice() { skipNoticeDismissed = true }
@@ -182,55 +190,21 @@ final class ClipboardWidgetModel {
         }
     }
 
-    /// The person's own setting, kept as they chose it on every plan: a plan
-    /// that shows fewer copies limits what shows (`shownCapacity`), and the
-    /// setting comes back whole on a plan that shows it.
+    /// The person's own setting, the same on every plan.
     var capacity: Int = Defaults.int("clipboard.capacity", default: ClipboardHistory.defaultCapacity) {
         didSet {
             guard capacity != oldValue else { return }
             Defaults.set(capacity, "clipboard.capacity")
-            fitToPlan()
+            fit()
             prune()
             save()
         }
     }
 
-    /// What the plan lets the clipboard show, asked every time the history is
-    /// fitted, which is every copy (`PlanLimits.clipboardShows`). Nil, as in
-    /// tests and the gallery, is no plan limit.
-    @ObservationIgnored var plan: () -> PlanLimits? = { nil }
-    /// The plan's limit when it was last asked; nil has none. Kept for what
-    /// draws it, which cannot watch a closure.
-    private(set) var planShows: Int?
-
-    /// How many copies show now: the person's setting, or fewer on a plan
-    /// that shows fewer.
-    var shownCapacity: Int { min(capacity, planShows ?? capacity) }
-
-    /// The plan changed: copies a smaller plan does not show go out of sight,
-    /// and a bigger one brings them back. Nothing waits for the next copy.
-    func planDidChange() {
-        fitToPlan()
-        prune()
-        save()
-    }
-
-    private func fitToPlan() {
-        planShows = plan()?.clipboardShows
-        let letGo = history.fit(planShows: planShows, capacity: capacity, now: Date())
-        if letGo > 0 { onCopiesLetGo(letGo) }
-    }
-
-    /// Copies the plan's limit let go, as it happens: Free's reminders count
-    /// them (`UpgradeReminders.copiesLetGo`). Never the copies themselves.
-    @ObservationIgnored var onCopiesLetGo: (Int) -> Void = { _ in }
-
-    /// Whether the plan's limit is what keeps the list this short: full to
-    /// it, with the person's own setting allowing more. Free's quiet line
-    /// under the list says so.
-    var isFullForThePlan: Bool {
-        guard let planShows, capacity > planShows else { return false }
-        return history.items.lazy.filter { !$0.pinned }.count >= planShows
+    /// Fits the history to the setting, and brings back any copies an older
+    /// version put out of sight for Free's limit (`ClipboardHistory.fit`).
+    private func fit() {
+        history.fit(capacity: capacity, now: Date())
     }
 
     /// Opt-in, because it is the only part of this that needs Accessibility.
@@ -302,27 +276,18 @@ final class ClipboardWidgetModel {
     /// The comparison is cheap: an unchanged history shares its storage, and
     /// arrays that share storage compare equal without reading anything.
     ///
-    /// Never more than the plan shows, pins aside, whatever is in the history:
-    /// unpinning on Free can leave one over until the next copy fits it.
     var items: [ClipboardItem] {
-        let history = history, query = query, filter = filter, limit = planShows
+        let history = history, query = query, filter = filter
         if let cached = shownCache, cached.filter == filter, cached.query == query,
-           cached.limit == limit, cached.history == history {
+           cached.history == history {
             return cached.items
         }
-        var unpinned = 0
-        let allowed = Set(history.items.filter { item in
-            if item.pinned { return true }
-            unpinned += 1
-            return limit.map { unpinned <= $0 } ?? true
-        }.map(\.id))
-        let shown = history.matching(query).filter { allowed.contains($0.id) && filter.matches($0) }
-        shownCache = (history, query, filter, limit, shown)
+        let shown = history.matching(query).filter(filter.matches)
+        shownCache = (history, query, filter, shown)
         return shown
     }
     @ObservationIgnored private var shownCache: (history: ClipboardHistory, query: String,
-                                                 filter: ClipboardFilter, limit: Int?,
-                                                 items: [ClipboardItem])?
+                                                 filter: ClipboardFilter, items: [ClipboardItem])?
 
     var isSearching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
@@ -334,7 +299,7 @@ final class ClipboardWidgetModel {
     func start() {
         history = store.load()
         history.mergeRepeatedText()
-        fitToPlan()
+        fit()
         rebuildClassifier()
         prune()
         applyHotkey()
@@ -400,6 +365,8 @@ final class ClipboardWidgetModel {
         // gets this far, because `copy(_:)` and `keepOwnCopy(_:)` claim the
         // change before the next tick.
         let source = frontmostApp()
+        // A new copy: whatever was said about the last one is over.
+        keptNotice = nil
 
         switch classifier.decide(types: types, sourceBundleID: source?.bundleIdentifier) {
         case .skip(let reason):
@@ -439,9 +406,12 @@ final class ClipboardWidgetModel {
 
     private func captureFiles(from pasteboard: NSPasteboard, source: NSRunningApplication?) {
         let urls = (pasteboard.readObjects(forClasses: [NSURL.self]) as? [URL]) ?? []
-        let files = Array(urls.filter(\.isFileURL).prefix(Self.maxFilesPerCopy))
+        let copied = urls.filter(\.isFileURL)
+        let files = Array(copied.prefix(Self.maxFilesPerCopy))
         guard !files.isEmpty else { lastSkip = .empty; return }
         lastSkip = nil
+        // The rest are not in the history, and the list alone would not say so.
+        keptNotice = ClipboardNotice.files(copied: copied.count, limit: Self.maxFilesPerCopy)
         // Reversed so the first file you selected ends up on top: each insert
         // goes to the head of the history, so the last one inserted wins.
         for url in files.reversed() {
@@ -455,9 +425,13 @@ final class ClipboardWidgetModel {
     }
 
     private func captureImage(from pasteboard: NSPasteboard, source: NSRunningApplication?) {
-        guard let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff),
-              let image = NSImage(data: data),
-              let png = Self.pngData(from: image) else { lastSkip = .empty; return }
+        guard let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff) else {
+            lastSkip = .empty
+            return
+        }
+        // There was a picture, and it could not be read: not "nothing in it".
+        guard let image = NSImage(data: data),
+              let png = Self.pngData(from: image) else { lastSkip = .pictureNotSaved; return }
 
         guard ClipboardLimits.acceptsImage(byteCount: png.count) else {
             lastSkip = .tooLarge(bytes: png.count)
@@ -466,7 +440,7 @@ final class ClipboardWidgetModel {
         let fingerprint = "i:" + Self.digest(png)
         // Written before the insert, deleted straight after if the content was
         // already there. Cheaper than hashing twice against the whole history.
-        guard let file = try? store.writeImage(png) else { lastSkip = .empty; return }
+        guard let file = try? store.writeImage(png) else { lastSkip = .pictureNotSaved; return }
         lastSkip = nil
 
         let size = image.size
@@ -480,7 +454,7 @@ final class ClipboardWidgetModel {
         if case .merged = history.insert(item, capacity: capacity) {
             store.deleteImage(file)
         }
-        fitToPlan()
+        fit()
         prune()
         save()
         Moments.shared.announce(.copied, "image")
@@ -488,7 +462,7 @@ final class ClipboardWidgetModel {
 
     private func insert(_ item: ClipboardItem) {
         history.insert(item, capacity: capacity)
-        fitToPlan()
+        fit()
         prune()
         save()
         // The kind only: what was copied never reaches the log.
@@ -810,6 +784,8 @@ final class ClipboardWidgetModel {
         guard !evicted.isEmpty else { return }
         for id in evicted { history.remove(id: id) }
         store.pruneOrphanedImages(keeping: history.referencedImageFiles)
+        // Said in the tab: they were in the list a moment ago and are not now.
+        keptNotice = .olderPicturesLetGo(count: evicted.count)
     }
 
     /// Apps the USER added, on top of the built-in list.

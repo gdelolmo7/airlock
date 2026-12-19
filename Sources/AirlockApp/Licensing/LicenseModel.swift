@@ -42,7 +42,7 @@ final class LicenseModel {
     /// gone, and that is a different screen — see the licence pane's win-back.
     var hasSubscribedBefore: Bool { previewSubscribedBefore ?? defaults.bool(forKey: Keys.hasSubscribed) }
 
-    /// "Welcome to Plus", while it is due: after a key for a bigger plan
+    /// "Welcome to Pro", while it is due: after a key for a bigger plan
     /// goes in, however it arrived (`WelcomeCard.due`). Kept until "Got it",
     /// across launches, so a card raised while the notch was shut, or just
     /// before a quit, is still there to read.
@@ -59,7 +59,7 @@ final class LicenseModel {
     /// page showing it, and the choice survives the window closing.
     var plansPeriod: License.Period = .yearly
 
-    /// The browser hand-off after "Get Plus": waiting, a fork after three
+    /// The browser hand-off after "Get Pro": waiting, a fork after three
     /// minutes, done. Here so it outlives the Settings window, which can
     /// close mid-payment without cancelling anything, and so every key that
     /// goes in ends it, whichever way it arrived.
@@ -178,7 +178,7 @@ final class LicenseModel {
         refresh()
         reminders.onFree = { [weak self] in self?.entitlement.plan == .free }
         reminders.otherCardUp = { [weak self] in self?.freeCard != nil || self?.welcomeCard != nil }
-        reminders.onSeePlus = { [weak self] in self?.showPlans(from: "reminder") }
+        reminders.onSeePro = { [weak self] in self?.showPlans(from: "reminder") }
     }
 
     /// A fixed entitlement that reads nothing and writes nothing — the state
@@ -428,15 +428,13 @@ final class LicenseModel {
         // the newer news, and both at once would contradict each other.
         if freeCard != nil { dismissFreeCard() }
         guard !isPreview else { return }
-        defaults.set("\(card.plan.rawValue):\(card.from.rawValue)", forKey: Keys.welcomeCard)
+        defaults.set(card.plan.rawValue, forKey: Keys.welcomeCard)
     }
 
-    /// "pro:free" back into its card. A bare "pro" was written before the
-    /// card knew where it came from, and reads as the plan below.
+    /// "pro" back into its card. A card saved by an older version says
+    /// where it came from too ("pro:free"), which no longer matters.
     private static func storedWelcome(_ stored: String) -> WelcomeCard? {
-        let parts = stored.split(separator: ":").map(String.init)
-        guard let plan = parts.first.flatMap(AirlockPlan.init(rawValue:)) else { return nil }
-        return WelcomeCard(plan, from: parts.dropFirst().first.flatMap(AirlockPlan.init(rawValue:)))
+        stored.split(separator: ":").first.flatMap { AirlockPlan(rawValue: String($0)) }.flatMap { WelcomeCard($0) }
     }
 
     /// "Got it" on the welcome card.
@@ -465,7 +463,7 @@ final class LicenseModel {
             return
         }
         guard storedPlanBefore == nil, let trialStarted else { return }
-        store(planBefore: PlanBefore(plan: PlanSnapshot(plan: .plus, isPaid: false), ending: .trial,
+        store(planBefore: PlanBefore(plan: .trial, ending: .trial,
                                      endedOn: PlanBefore.trialEnds(started: trialStarted)))
     }
 

@@ -2,7 +2,7 @@ import XCTest
 @testable import AirlockCore
 
 /// A word answered under "Check these words" is answered the same way in
-/// every later call, and only when the question is the same one.
+/// every later call, however it is heard there.
 final class MeetingWordMemoryTests: XCTestCase {
     private let ordinary: Set<String> = ["cloud", "code", "clout", "napa"]
     private func isWord(_ word: String) -> Bool { ordinary.contains(word) }
@@ -15,9 +15,22 @@ final class MeetingWordMemoryTests: XCTestCase {
         XCTAssertEqual(memory.answer(for: "claude", heard: ["claudio", "CLOUD"]), .use("Claude"))
     }
 
-    func testANewWayOfHearingItIsStillAsked() {
+    func testANewWayOfHearingItTakesTheAnswerGivenBefore() {
+        let memory = MeetingWordMemory().remembering("Wuolah", heard: ["Walla", "Wallap"], use: true)
+        XCTAssertEqual(memory.answer(for: "Wuolah", heard: ["Wala"]), .use("Wuolah"))
+        XCTAssertEqual(memory.answer(for: "Wuolah", heard: ["Walla", "Wala"]), .use("Wuolah"))
+        let left = MeetingWordMemory().remembering("Claude", heard: ["Cloud"], use: false)
+        XCTAssertEqual(left.answer(for: "Claude", heard: ["Clod"]), .leave)
+    }
+
+    func testAWordTypedOnceIsKnownByItsOwnSpelling() {
+        let memory = MeetingWordMemory().remembering("Wuolah", heard: ["Walla"], use: true, listed: "Wallah")
+        XCTAssertEqual(memory.answer(for: "Wuolah", heard: ["Wala"]), .use("Wuolah"))
+    }
+
+    func testAWordNeverAnsweredIsAsked() {
         let memory = MeetingWordMemory().remembering("Claude", heard: ["Cloud"], use: true)
-        XCTAssertNil(memory.answer(for: "Claude", heard: ["Cloud", "Clod"]))
+        XCTAssertNil(memory.answer(for: "Airtable", heard: ["Airta"]))
     }
 
     func testAnotherWordHeardTheSameWayIsStillAsked() {

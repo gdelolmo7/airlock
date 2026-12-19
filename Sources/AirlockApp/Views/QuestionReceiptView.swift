@@ -64,14 +64,6 @@ struct QuestionReceiptView: View {
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.white.opacity(0.03))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.white.opacity(receipt.reason == .ignored ? 0.06 : 0.07),
-                                  lineWidth: 1))
-        )
         .opacity(receipt.reason == .ignored ? 1 : 0.85)
         .accessibilityElement(children: .combine)
     }

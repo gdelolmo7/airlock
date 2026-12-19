@@ -19,7 +19,7 @@ public enum Entitlement: Equatable, Sendable {
     /// out all come back here. Nothing locks.
     case free
     /// A trial that started before plans existed, honoured to its end:
-    /// everything Plus has, notes written on the Mac. No new trial ever starts.
+    /// everything Pro has, notes written on the Mac. No new trial ever starts.
     case trialing(daysRemaining: Int)
     /// Paid and in date.
     case licensed(License)
@@ -30,14 +30,14 @@ public enum Entitlement: Equatable, Sendable {
     /// Past `checkBy`. Keeps its plan; asks every time the island opens.
     case overdue(License)
 
-    /// The plan this entitlement is on. A trial has everything Plus has; a
+    /// The plan this entitlement is on. A trial from before plans has everything Pro has; a
     /// licence has the plan it paid for, overdue included, because a payment
     /// problem is never a downgrade until the server says the subscription
     /// has ended.
     public var plan: AirlockPlan {
         switch self {
         case .free: .free
-        case .trialing: .plus
+        case .trialing: .pro
         case .licensed(let license), .grace(let license), .overdue(let license):
             AirlockPlan(license.plan)
         }

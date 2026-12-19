@@ -8,7 +8,7 @@ public enum CallNotesPanel {
 
     /// What "Copy" puts on the clipboard for the call's chat. Short, because
     /// it lands in the middle of other people's meeting. Not "on my Mac":
-    /// on Plus and Pro the notes are written online.
+    /// on Pro the notes are written online.
     public static let headsUp = String(localized: "Heads up: I'm taking notes of this call. No recording is kept.")
 
     /// The heads-up at a meeting in the room, where there is no chat to
@@ -149,12 +149,84 @@ public enum CallNotesPanel {
         /// write them waits for the service (`MeetingNotesWriter.noNotesYet`).
         /// No tick either: nothing is made yet.
         case later
+        /// Saved with its transcript and title, and no notes: the plan has
+        /// none written (Free), or they couldn't be. Its page says why.
+        case saved
     }
 
     /// The line for `Ready.tooLittleSaid`, in the panel and on the island.
     public static let tooLittleSaid = String(localized: "Not enough was said for notes")
     /// The line for `Ready.later`, in the panel and on the island.
     public static let notesLater = String(localized: "Call saved, notes later")
+    /// A call that ended on its own before `MeetingNotesFlow.shortestKept`:
+    /// the island's few words, then the panel's sentence beside "Keep it".
+    /// Said every time, so a call that isn't kept never just vanishes.
+    public static let shortCallNotKept = String(localized: "Short call, not kept")
+    public static func shortCallLine(minutes: Int = Int(MeetingNotesFlow.shortestKept / 60)) -> String {
+        String(localized: "This call was under \(minutes) minutes, so it wasn't kept.")
+    }
+
+    /// "Keep it" pressed a moment too late.
+    public static let shortCallGone = String(localized: "That call had already been removed, so it couldn't be kept.")
+
+    /// The line for `Ready.saved`, in the panel and on the island. It names
+    /// what was saved: "Call saved" with a tick read as notes written, on a
+    /// plan that writes none.
+    public static let callSaved = String(localized: "Transcript saved")
+
+    /// Why a call saved without notes (`Ready.saved`) has none, when nothing
+    /// was ever going to write them. Said under the line, at the moment the
+    /// call is saved, so Free's end of a call never looks like notes.
+    public enum SavedWhy: Equatable, Sendable {
+        /// The plan has none written: Free, or a payment that is late.
+        case plan
+        /// "Write notes online" is switched off in Settings: the person's
+        /// own choice, so nothing here asks them to pay.
+        case setting
+        /// The plan writes notes online and this call got none: the service
+        /// was asked and couldn't, or couldn't be asked. Its page has the
+        /// way to try again.
+        case notWritten
+
+        /// The panel's sentence.
+        public var line: String {
+            switch self {
+            case .plan: String(localized: "Notes and to-dos are on Pro.")
+            case .setting: String(localized: "No notes: Write notes online is switched off in Settings.")
+            case .notWritten: String(localized: "The notes couldn't be written online this time.")
+            }
+        }
+
+        /// Whether "See Pro" goes beside it.
+        public var offersPro: Bool { self == .plan }
+    }
+
+    /// Why a saved call has no notes, from who was to write them: the same
+    /// rule as the page's first line (`MeetingFiles.titleOnlyLines`). Nil
+    /// for any other outcome, and on a Mac that writes its own notes
+    /// (Lifetime), whose page says why it didn't.
+    public static func savedWhy(_ ready: Ready, writer: MeetingNotesWriter?) -> SavedWhy? {
+        guard ready == .saved, let writer, writer.place == .mac, writer.noNotesYet == nil,
+              !writer.waitsForOnline, writer.plan?.limits.writesNotesOnMac != true else { return nil }
+        switch writer.why {
+        case .plan: return .plan
+        case .setting: return .setting
+        case .serviceDown, .other, .offline, .allowanceUsed:
+            return writer.plan?.limits.writesNotesOnline == true ? .notWritten : nil
+        case nil: return nil
+        }
+    }
+
+    /// The line for an outcome other than notes, in the panel and on the
+    /// island; nil for `.notes`, which each says its own way.
+    public static func line(_ ready: Ready) -> String? {
+        switch ready {
+        case .notes: nil
+        case .tooLittleSaid: tooLittleSaid
+        case .later: notesLater
+        case .saved: callSaved
+        }
+    }
 
     /// `ready(of:notes:)`, or `later` when the page has no notes yet and
     /// says when they will come.
@@ -163,15 +235,16 @@ public enum CallNotesPanel {
         writer?.noNotesYet != nil ? .later : ready(of: record, notes: notes)
     }
 
-    /// Whether a call's notes are ready or too little was said for any.
-    /// The same rule the notes page goes by (`MeetingFiles.notesPage`):
-    /// nothing written and fewer than `MeetingNotes.minimumWords` words heard,
-    /// the count under which the notes writer is never asked. Notes that
-    /// say something are ready whatever the count, and so is a call long
-    /// enough for notes that none could be written for: its page says why.
+    /// Whether a call's notes are ready, too little was said for any, or
+    /// it was saved without them. The same rule the notes page goes by
+    /// (`MeetingFiles.notesPage`): nothing written and fewer than
+    /// `MeetingNotes.minimumWords` words heard, the count under which the
+    /// notes writer is never asked. Notes that say something are ready
+    /// whatever the count. A call long enough for notes that has none is
+    /// saved, never "Notes ready": its page says why.
     public static func ready(words: Int, notes: MeetingNotes?) -> Ready {
         if hasNotes(notes) { return .notes }
-        return words < MeetingNotes.minimumWords ? .tooLittleSaid : .notes
+        return words < MeetingNotes.minimumWords ? .tooLittleSaid : .saved
     }
 
     /// `ready(words:notes:)` for a saved call, its words counted the way the
@@ -201,6 +274,46 @@ public enum CallNotesPanel {
         let body = [when, CallsCard.todos(todos)].compactMap { $0 }.joined(separator: " · ")
         return Notice(title: String(localized: "Call notes ready"), body: body.isEmpty ? String(localized: "Click to read them.") : body)
     }
+
+    /// What the Mac says about a call's notes when the notch has no room
+    /// to: another call was already on when they were saved, or the call
+    /// was finished at the next launch after a quit or a crash. The same
+    /// words the island would have shown, and when the call was. Never its
+    /// title, which is written from what was said.
+    public static func outcomeNotice(of record: MeetingRecord, ready: Ready, todos: Int, why: SavedWhy? = nil,
+                                     calendar: Calendar = .current) -> Notice {
+        if let notice = readyNotice(of: record, ready: ready, todos: todos, calendar: calendar) { return notice }
+        let when = record.endedAt.map { CallsCard.span(from: record.startedAt, to: $0, calendar: calendar) }
+        let detail: String = switch ready {
+        case .later: String(localized: "Its notes will be written online later.")
+        case .saved: why?.line ?? String(localized: "The transcript is kept in Calls.")
+        case .notes, .tooLittleSaid: String(localized: "The transcript is kept in Calls.")
+        }
+        return Notice(title: ready == .later ? callSaved : line(ready) ?? callSaved,
+                      body: [when, detail].compactMap { $0 }.joined(separator: " · "))
+    }
+
+    /// The same, for notes that couldn't be saved at all.
+    public static func notSavedNotice(of record: MeetingRecord, calendar: Calendar = .current) -> Notice {
+        let when = record.endedAt.map { CallsCard.span(from: record.startedAt, to: $0, calendar: calendar) }
+        return Notice(title: String(localized: "Call notes couldn't be saved"),
+                      body: [when, String(localized: "The transcript so far is kept in Calls.")]
+                          .compactMap { $0 }.joined(separator: " · "))
+    }
+
+    /// What the Mac's notification says once notes that were promised
+    /// ("Call saved, notes later") stop being tried (`CloudNotesRedo.gaveUp`).
+    /// When the call was, and nothing that was said: its title is written
+    /// from its words.
+    public static func gaveUpNotice(of record: MeetingRecord, calendar: Calendar = .current) -> Notice {
+        let when = record.endedAt.map { CallsCard.span(from: record.startedAt, to: $0, calendar: calendar) }
+        let body = [when, String(localized: "The transcript is kept. Open the call to try again.")]
+            .compactMap { $0 }.joined(separator: " · ")
+        return Notice(title: String(localized: "Call notes couldn't be written"), body: body)
+    }
+
+    /// The panel's line for the same, under "Transcript saved".
+    public static let gaveUpLine = String(localized: "The online notes service couldn't write the notes, and Airlock has stopped trying.")
 
     /// How many sentences of the summary the panel shows. The rest is one
     /// tap away, in the notes themselves.
