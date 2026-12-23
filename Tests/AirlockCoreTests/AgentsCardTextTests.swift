@@ -132,29 +132,35 @@ final class AgentsCardTextTests: XCTestCase {
         XCTAssertNil(SessionCardText.activity(of: asked), "the receipt under it already says so")
     }
 
-    // MARK: Asked in the terminal (A17)
+    // MARK: Codex (A17)
 
-    func testCodexAskingInItsTerminalSaysWhatAndWhere() throws {
+    /// What a real Codex install shows: the prompt, then the end of the turn.
+    /// Its "Approve in terminal" card was built from an event the install
+    /// never subscribes to, and is gone; a Codex session never reads
+    /// "Needs you" on Airlock's word.
+    func testACodexSessionNeverClaimsToBeWaitingOnYou() throws {
         let codex = CodexIntegration()
         let context = HookContext(source: "codex", cwd: nil, terminal: nil, receivedAt: t0)
-        let events = try codex.decodeEvents(from: Data(#"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"npm install express-rate-limit"}}"#.utf8),
-                                            context: context)
         var state = SessionState()
         state.apply(AgentEvent(sessionID: "s1", agent: .codex, sequence: 1, timestamp: t0,
                                kind: .sessionStarted(project: "api", cwd: nil,
                                                      terminal: TerminalInfo(app: "tmux"))))
-        for (n, var event) in events.enumerated() {
-            event.sequence = UInt64(2 + n)
-            state.apply(event)
+        var next: UInt64 = 2
+        for json in [#"{"session_id":"s1","hook_event_name":"UserPromptSubmit","prompt":"add rate limiting"}"#,
+                     #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"npm install express-rate-limit"}}"#] {
+            for var event in try codex.decodeEvents(from: Data(json.utf8), context: context) {
+                event.sequence = next
+                next += 1
+                state.apply(event)
+            }
         }
         let session = try XCTUnwrap(state.sessions["s1"])
-        XCTAssertEqual(SessionCardText.terminalAsk(of: session),
-                       .init(heading: "Codex is asking in tmux", subject: "npm install express-rate-limit"))
-        XCTAssertNil(SessionCardText.activity(of: session), "the card says it; the line would say it again")
-        XCTAssertNil(SessionCardText.terminalAsk(of: self.session()), "nothing asked")
+        XCTAssertNil(session.pendingQuestion)
+        XCTAssertEqual(session.status, .running)
+        XCTAssertEqual(SessionCardText.pillStatus(of: session).word, "Working")
     }
 
-    // MARK: Waiting on you, wherever it asked (A17, A24, A28)
+    // MARK: Waiting on you, wherever it asked (A24, A28)
 
     /// Claude's hooks, through its own decoder, numbered on from `state`.
     private func claude(_ state: inout SessionState, _ json: String) throws {
@@ -227,22 +233,6 @@ final class AgentsCardTextTests: XCTestCase {
                        .needsAttention)
     }
 
-    func testAnApprovalReadsTheSameForEveryAgent() throws {
-        // Codex's ask in its own terminal (A17), next to Claude's on the card.
-        let codex = CodexIntegration()
-        let context = HookContext(source: "codex", cwd: nil, terminal: nil, receivedAt: t0)
-        var state = SessionState()
-        for (n, var event) in try codex.decodeEvents(from: Data(#"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"npm install express-rate-limit"}}"#.utf8),
-                                                     context: context).enumerated() {
-            event.sequence = UInt64(1 + n)
-            state.apply(event)
-        }
-        let asking = try XCTUnwrap(state.sessions["s1"])
-        XCTAssertEqual(asking.status, .waitingQuestion)
-        XCTAssertEqual(SessionCardText.pillStatus(of: asking).word, SessionStatus.needsAttention.word,
-                       "not 'Question': it is an approval, and the card says where to give it")
-    }
-
     // MARK: Always (A20, A27)
 
     func testAlwaysIsOfferedOnlyWhereARuleWouldBeHonoured() {
@@ -299,6 +289,12 @@ final class AgentsCardTextTests: XCTestCase {
         let silent = TerminalTrouble(appleScriptCode: -1728, app: "Terminal")
         XCTAssertEqual(silent, .didNotOpen(app: "Terminal"))
         XCTAssertFalse(silent.opensAutomationSettings)
+    }
+
+    func testAQuickPromptFolderThatIsGoneIsNamedAndNothingOpens() {
+        let gone = TerminalTrouble.folderMissing(folder: "/Users/you/code/old api")
+        XCTAssertTrue(gone.sentence.contains("“old api”"))
+        XCTAssertFalse(gone.opensAutomationSettings)
     }
 
     // MARK: Claude usage (W67, W68, W69, A33)

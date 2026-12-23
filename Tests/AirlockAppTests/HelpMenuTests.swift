@@ -15,14 +15,16 @@ final class HelpMenuTests: XCTestCase {
         XCTAssertNotNil(menu.items[guide + 1].submenu)
     }
 
-    /// The website, the list of features, and a way to reach a person that
-    /// works with or without a mail app. Every row answers to the delegate,
-    /// or it would be drawn greyed out.
+    /// This version's card again (SET-08: closing the panel on it lost it
+    /// for good), the website, the list of features, and a way to reach a
+    /// person that works with or without a mail app. Every row answers to
+    /// the delegate, or it would be drawn greyed out.
     func testHelpOffersTheSiteAndTheAddress() {
         let delegate = AppDelegate()
         let help = delegate.makeHelpMenu()
         let rows = help.items.filter { !$0.isSeparatorItem }
         XCTAssertEqual(rows.map(\.title), [
+            "What's New in Airlock",
             "Airlock Website", "What Airlock Can Do",
             "Email hello@useairlock.app", "Copy Email Address",
         ])

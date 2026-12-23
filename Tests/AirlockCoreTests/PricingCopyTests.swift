@@ -81,11 +81,4 @@ final class PricingCopyTests: XCTestCase {
             XCTAssertEqual(PlanCatalog.cents(.lifetime, period), 0)
         }
     }
-
-    /// The trial length quoted in onboarding is the one the countdown uses.
-    /// They were separate facts until onboarding started saying it out loud.
-    func testTheTrialLengthIsASingleFact() {
-        XCTAssertEqual(TrialClock.length, 14)
-        XCTAssertGreaterThan(TrialClock.length, 0)
-    }
 }

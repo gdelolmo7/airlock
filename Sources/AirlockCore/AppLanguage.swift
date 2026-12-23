@@ -8,6 +8,15 @@ import Foundation
 /// rule is plainer (2026-10-22): Spanish if the Mac is in Spanish, otherwise
 /// English. Settings can pin either one.
 ///
+/// Catalan counts as Spanish (the owner's call, 2026-12-20) until Airlock
+/// has a Catalan of its own: somebody whose Mac is in Catalan reads Spanish
+/// far more readily than English. It is done here rather than by listing
+/// `ca` in the bundle's `CFBundleLocalizations` or shipping a `ca` table
+/// that points at Spanish, because `apply` hands macOS exactly one language
+/// it has, so the system's own fallback never runs; and a bundle that says
+/// it has Catalan without the words would show English. When a Catalan
+/// table ships, `ca` joins `available` and this line goes.
+///
 /// The choice is applied by putting `AppleLanguages` in the app's argument
 /// domain before anything reads a string, which is the same thing a
 /// `-AppleLanguages (es)` launch argument does. It is never written to disk,
@@ -37,8 +46,14 @@ public enum AppLanguage: String, CaseIterable, Sendable {
         case .spanish: return "es"
         case .automatic:
             let first = macLanguages.first?.lowercased() ?? "en"
-            return first == "es" || first.hasPrefix("es-") || first.hasPrefix("es_") ? "es" : "en"
+            return Self.isSpoken(first, as: "es") || Self.isSpoken(first, as: "ca") ? "es" : "en"
         }
+    }
+
+    /// Whether a Mac language ("ca-ES", "es_419", "es") is `code` itself,
+    /// region or variant aside.
+    private static func isSpoken(_ language: String, as code: String) -> Bool {
+        language == code || language.hasPrefix(code + "-") || language.hasPrefix(code + "_")
     }
 
     /// The Mac's own list, read from the global domain so neither the app's

@@ -470,10 +470,11 @@ final class DictationTextTests: XCTestCase {
 final class DictationReadinessTests: XCTestCase {
     private func evaluate(enabled: Bool = true, bundled: Bool = true,
                           mic: MicrophoneAuthorization = .granted,
-                          model: Bool = true, trusted: Bool = true,
+                          model: Bool = true, download: SpeechModelDownload? = nil,
+                          trusted: Bool = true,
                           watching: Bool = true) -> DictationReadiness {
         DictationReadiness.evaluate(isEnabled: enabled, isBundled: bundled, microphone: mic,
-                                    hasSpeechModel: model, locale: "en_US",
+                                    hasSpeechModel: model, speechModelDownload: download, locale: "en_US",
                                     isTrustedToType: trusted, isWatchingHoldKey: watching)
     }
 
@@ -549,6 +550,43 @@ final class DictationReadinessTests: XCTestCase {
                        "Settings and the notch say it the same way")
     }
 
+    /// A model still coming, one that didn't come and one that can't come are
+    /// three different things to say (review WID-12).
+    func testADownloadingModelIsNotCalledUnavailable() {
+        XCTAssertEqual(evaluate(model: false, download: .downloading(percent: 40)).blocker,
+                       .speechModelDownloading(locale: "en_US", percent: 40))
+        XCTAssertEqual(evaluate(model: false, download: .failed).blocker,
+                       .speechModelDidNotDownload(locale: "en_US"))
+        XCTAssertEqual(evaluate(model: false, download: nil).blocker, .noSpeechModel(locale: "en_US"))
+        // A model that works is never held up by what the download says.
+        XCTAssertNil(evaluate(model: true, download: .failed).blocker)
+        // The microphone still comes first.
+        XCTAssertEqual(evaluate(mic: .denied, model: false, download: .downloading(percent: nil)).blocker,
+                       .microphoneDenied)
+    }
+
+    func testTheDownloadsPercentage() {
+        XCTAssertEqual(SpeechModelDownload.downloading(fraction: nil), .downloading(percent: nil))
+        XCTAssertEqual(SpeechModelDownload.downloading(fraction: 0.404), .downloading(percent: 40))
+        XCTAssertEqual(SpeechModelDownload.downloading(fraction: 0), .downloading(percent: 0))
+        // Never "100%" while it is still going, and nothing silly from a bad value.
+        XCTAssertEqual(SpeechModelDownload.downloading(fraction: 0.999), .downloading(percent: 99))
+        XCTAssertEqual(SpeechModelDownload.downloading(fraction: 1.5), .downloading(percent: 99))
+        XCTAssertEqual(SpeechModelDownload.downloading(fraction: -1), .downloading(percent: 0))
+        XCTAssertEqual(SpeechModelDownload.downloading(fraction: .nan), .downloading(percent: nil))
+    }
+
+    func testDownloadBlockersSayWhatTheNotchSays() {
+        let downloading = DictationReadiness.Blocker.speechModelDownloading(locale: "ca_ES", percent: 40)
+        XCTAssertEqual(downloading.message,
+                       DictationHoldNotice.speechModelDownloading(locale: "ca_ES", percent: 40).sentence)
+        XCTAssertTrue(downloading.isAboutTheDownload)
+        let failed = DictationReadiness.Blocker.speechModelDidNotDownload(locale: "ca_ES")
+        XCTAssertEqual(failed.message, DictationHoldNotice.speechModelDidNotDownload(locale: "ca_ES").sentence)
+        XCTAssertTrue(failed.isAboutTheDownload)
+        XCTAssertFalse(DictationReadiness.Blocker.noSpeechModel(locale: "ca_ES").isAboutTheDownload)
+    }
+
     /// A person can read this one: no developer commands in it.
     func testUnbundledSaysItPlainly() {
         let message = DictationReadiness.Blocker.notBundled.message
@@ -565,6 +603,9 @@ final class DictationReadinessTests: XCTestCase {
         let blockers: [DictationReadiness.Blocker] = [
             .disabled, .microphoneUndetermined, .microphoneDenied,
             .noSpeechModel(locale: "en_US"), .notBundled,
+            .speechModelDownloading(locale: "en_US", percent: 40),
+            .speechModelDownloading(locale: "en_US", percent: nil),
+            .speechModelDidNotDownload(locale: "en_US"),
         ]
         for blocker in blockers {
             XCTAssertFalse(blocker.message.isEmpty, "\(blocker)")

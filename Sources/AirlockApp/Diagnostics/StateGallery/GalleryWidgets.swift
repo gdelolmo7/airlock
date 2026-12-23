@@ -79,6 +79,10 @@ enum GalleryWidgets {
             GalleryState("W11", area, "Sound: several outputs / list open", width: panel) {
                 homeRows(sound: soundCard(devices: [speakers, display, "AirPods Pro"], open: true))
             },
+            GalleryState("W11a", area, "Sound: macOS didn't switch to the output picked (list stays open)", width: panel) {
+                homeRows(sound: soundCard(devices: [speakers, display, "AirPods Pro"], open: true,
+                                          refused: "AirPods Pro"))
+            },
             GalleryState("W12", area, "Sound: muted", width: panel) {
                 homeRows(sound: soundCard(output: output(0.62, muted: true)))
             },
@@ -242,14 +246,14 @@ enum GalleryWidgets {
                 }
             },
 
-            // MARK: Shortcut map
-            GalleryState("W43", area, "Shortcut map", width: panel) {
+            // MARK: Shortcut tips
+            GalleryState("W43", area, "Shortcut tips", width: panel) {
                 keyMap(dictation: false).frame(width: stack)
             },
-            GalleryState("W44", area, "Shortcut map: dictation row", width: panel) {
+            GalleryState("W44", area, "Shortcut tips: dictation row", width: panel) {
                 keyMap(dictation: true).frame(width: stack)
             },
-            GalleryState("W45", area, "Shortcut map: clipboard and shelf rows", width: panel) {
+            GalleryState("W45", area, "Shortcut tips: clipboard and shelf rows", width: panel) {
                 keyMap(dictation: false).frame(width: stack)
             },
 
@@ -429,8 +433,7 @@ enum GalleryWidgets {
 
     /// The idle card as `MediaSectionView` builds it, for a chosen player.
     private static func idle(_ player: MediaPlayerKind, isRunning: Bool) -> some View {
-        IdlePlayerCard(playerName: player.displayName,
-                       button: MediaWidgetModel.dormantButton(player: player.displayName, isRunning: isRunning),
+        IdlePlayerCard(button: MediaWidgetModel.dormantButton(player: player.displayName, isRunning: isRunning),
                        artwork: ArtworkView(url: nil, size: MediaCardMetrics.artworkSize, source: player),
                        onOpen: {})
     }
@@ -528,12 +531,14 @@ enum GalleryWidgets {
     /// `SoundSectionView` from values. `open` is after a click on the device.
     private static func soundCard(device: String = speakers, devices: [String] = [],
                                   open: Bool = false, output: LevelSource? = output(0.62),
-                                  apps: [LevelSource] = [], hidden: Int = 0) -> some View {
+                                  apps: [LevelSource] = [], hidden: Int = 0,
+                                  refused: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             SoundLine(output: output, device: device, opens: devices.count > 1 || !apps.isEmpty, isOpen: open)
             if open && devices.count > 1 {
                 OutputDeviceList(choices: devices.map { OutputChoice(id: $0, name: $0, isCurrent: $0 == device) })
             }
+            if let refused { OutputRefusedLine(name: refused) }
             // As `FaderConsoleView` builds them: the rows drop the
             // Multi-Output refusal, and the card says it once underneath.
             if open && !apps.isEmpty { LevelRows(apps: apps.map(rowAsDrawn), hidden: hidden) }
@@ -772,7 +777,7 @@ enum GalleryWidgets {
             .environment(agents)
             .environment(RepositoryWidgetModel(previewing: []))
             .environment(NotchUIState())
-            .environment(LicenseModel(previewing: .trialing(daysRemaining: 20)))
+            .environment(LicenseModel(previewing: .free))
             .frame(width: stack, alignment: .topLeading)
     }
 
@@ -781,11 +786,11 @@ enum GalleryWidgets {
         sevenDay: RateLimitWindow(usedPercentage: 76, resetsAt: Date().addingTimeInterval(4 * 86400)),
         capturedAt: Date().addingTimeInterval(-2 * 60))
     static let usageAccounts = [
-        AccountUsage(id: "p", name: "Personal", plan: "Max", snapshot: UsageSnapshot(
+        AccountUsage(id: "p", name: "Personal", plan: "Max", email: "sam@example.com", snapshot: UsageSnapshot(
             fiveHour: RateLimitWindow(usedPercentage: 62, resetsAt: Date().addingTimeInterval(2.6 * 3600)),
             sevenDay: RateLimitWindow(usedPercentage: 41, resetsAt: Date().addingTimeInterval(3.2 * 86400)),
             capturedAt: Date().addingTimeInterval(-60))),
-        AccountUsage(id: "w", name: "Acme", plan: "Team", snapshot: UsageSnapshot(
+        AccountUsage(id: "w", name: "Acme", plan: "Team", email: "sam.lee@acme.co", snapshot: UsageSnapshot(
             fiveHour: RateLimitWindow(usedPercentage: 88, resetsAt: Date().addingTimeInterval(2 * 3600)),
             sevenDay: RateLimitWindow(usedPercentage: 23, resetsAt: Date().addingTimeInterval(4.9 * 86400)),
             capturedAt: Date().addingTimeInterval(-60))),

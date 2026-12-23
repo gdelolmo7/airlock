@@ -74,14 +74,12 @@ struct TrayPanelDropTarget: DropDelegate {
 
     /// What the cursor promises, and it has to be what actually happens.
     ///
-    /// It is NOT the same answer as `DropCatcherView.operation(for:kind:)`, and
-    /// claiming it was is what made this wrong. The catcher can read
-    /// `draggingSourceOperationMask` and so may promise a move; `DropInfo`
-    /// exposes no mask, so this seam badges every file drop `.copy` and copies
-    /// — see `TrayModel.gestureFromPanelDrop`. Same rule
-    /// (`TrayIngestGesture.fromPointerDrag`), different evidence, and the badge
-    /// is computed from the very call that decides the file's fate so the two
-    /// cannot drift again.
+    /// The same rule as `DropCatcherView.operation(for:kind:)`
+    /// (`TrayIngestGesture.fromPointerDrag`): move, unless Option is held or
+    /// Settings › Shelf says copy. The catcher can also read
+    /// `draggingSourceOperationMask`; `DropInfo` exposes no mask — see
+    /// `TrayModel.gestureFromPanelDrop`. The badge is computed from the very
+    /// call that decides the file's fate so the two cannot drift.
     ///
     /// Pixels off a web page are `.copy` for a second reason: there is no
     /// original to take. An unclassifiable drag proposes `.copy` rather than

@@ -190,7 +190,7 @@ struct FaderConsoleView: View {
         }
         .frame(width: Self.columnWidth)
         .opacity(isIdle ? 0.45 : 1)
-        .help(isIdle ? String(localized: "\(label) stopped playing — its place is held for a moment") : label)
+        .notchHint(isIdle ? String(localized: "\(label) stopped playing — its place is held for a moment") : label)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(label) level")
         .accessibilityValue(isIdle ? "idle" : "\(Int((value * 100).rounded())) percent")
@@ -359,7 +359,7 @@ struct LevelRow: View {
                     .foregroundStyle(Theme.needs)
                     .lineLimit(Self.failureLineLimit)
                     .fixedSize(horizontal: false, vertical: true)
-                    .help(failure)
+                    .notchHint(failure)
                     .padding(.leading, Self.failureIndent)
             }
         }
@@ -406,10 +406,10 @@ struct LevelRow: View {
             Button(action: mute.run) { glyphImage }
                 .buttonStyle(.plain)
                 .clickable()
-                .help("\(mute.name) \(source.name)")
+                .notchHint("\(mute.name) \(source.name)")
         } else {
             glyphImage
-                .help(tooltip)
+                .notchHint(tooltip)
         }
     }
 
@@ -492,7 +492,7 @@ struct LevelBar: View {
                         }
                     }
             )
-            .help(source.isIdle ? String(localized: "\(source.name) stopped playing — its place is held for a moment")
+            .notchHint(source.isIdle ? String(localized: "\(source.name) stopped playing — its place is held for a moment")
                                 : source.id == "output" ? String(localized: "Slide to change the volume")
                                 : String(localized: "Slide to change \(source.name)'s volume"))
 

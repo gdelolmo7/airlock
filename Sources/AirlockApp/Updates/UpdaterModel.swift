@@ -187,11 +187,13 @@ final class UpdaterEvents: NSObject, SPUUpdaterDelegate {
         send(.finished(errorCode: error.map { ($0 as NSError).code }))
     }
 
-    /// "Install and Relaunch": the quit that follows is Airlock's own, so it
-    /// must not stop to ask about call notes (`QuitQuestion`). Set here, before
-    /// the installer asks the app to quit.
+    /// "Install and Relaunch": the quit that follows is the update's. During
+    /// call notes it asks first, in the update's words (`QuitQuestion`), since
+    /// a restart would cut the call and Sparkle's window does not say so.
+    /// Set here, before the installer asks the app to quit. Sparkle calls
+    /// this once per update, not on a retry, which is why the flag stays up.
     func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
-        QuitQuestion.quittingOnPurpose()
+        QuitQuestion.updateWillRelaunch()
     }
 
     /// `false` keeps Sparkle's own behaviour — it installs on quit either way.

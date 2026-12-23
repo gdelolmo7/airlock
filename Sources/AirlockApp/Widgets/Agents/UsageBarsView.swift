@@ -48,7 +48,8 @@ struct UsageBarsView: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(account.name). " + UsageLineView.spoken(account.snapshot, now: now, age: age))
+        .accessibilityLabel([account.name, account.email].compactMap { $0 }.joined(separator: ", ")
+                            + ". " + UsageLineView.spoken(account.snapshot, now: now, age: age))
     }
 
     private func thinRow(_ account: AccountUsage, now: Date, stale: Bool) -> some View {
@@ -90,15 +91,19 @@ struct UsageBarsView: View {
                     .font(Theme.chrome(11.5, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
-                // Old figures say so where the plan was: the age matters more.
-                if let line = age ?? account.plan {
+                // Old figures say so where the address was: the age matters
+                // more. The address, not the plan: two people on one team
+                // share the team's name, and the plan is in it already.
+                if let line = age ?? account.email ?? account.plan {
                     Text(line)
                         .font(Theme.chrome(9.5))
                         .foregroundStyle(Theme.textTertiary)
                         .lineLimit(1)
+                        .truncationMode(.middle)
                 }
             }
-            .frame(width: 76, alignment: .leading)
+            .frame(width: 104, alignment: .leading)
+            .notchHint(account.email.map { Text(verbatim: $0) })
 
             if let window = account.snapshot.fiveHour {
                 limit(String(localized: "5 hours"), window, length: UsagePace.fiveHours, now: now, stale: age != nil)
@@ -170,7 +175,7 @@ struct UsageBarsView: View {
         if resets.timeIntervalSinceNow < 24 * 3600 {
             return String(localized: "resets \(resets.formatted(date: .omitted, time: .shortened))")
         }
-        return String(localized: "resets \(resets.formatted(.dateTime.weekday(.wide)))")
+        return String(localized: "resets on \(resets.formatted(.dateTime.weekday(.wide)))")
     }
 }
 

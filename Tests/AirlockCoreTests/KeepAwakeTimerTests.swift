@@ -279,4 +279,45 @@ final class KeepAwakeTimerTests: XCTestCase {
         XCTAssertEqual(Awake.endedMessage, "Keep awake ended. Your Mac can sleep again.")
         XCTAssertFalse(Awake.endedMessage.contains("Keep-awake"))
     }
+
+    // MARK: - Across a restart (WID-18)
+
+    func testNothingSavedResumesNothing() {
+        XCTAssertEqual(Awake.resume(nil, now: Self.anchor), .nothing)
+    }
+
+    func testAHoldWhoseEndIsStillAheadIsTakenAgain() {
+        let since = Self.anchor
+        let until = since.addingTimeInterval(4 * 3600)
+        let saved = Awake.SavedHold(until: until, since: since)
+        XCTAssertEqual(Awake.resume(saved, now: since.addingTimeInterval(3600)),
+                       .hold(until: until, since: since))
+    }
+
+    func testAHoldWhoseEndPassedWhileAirlockWasClosedSaysItEnded() {
+        let since = Self.anchor
+        let saved = Awake.SavedHold(until: since.addingTimeInterval(3600), since: since)
+        XCTAssertEqual(Awake.resume(saved, now: since.addingTimeInterval(3600)), .ended)
+        XCTAssertEqual(Awake.resume(saved, now: since.addingTimeInterval(3 * 86400)), .ended)
+    }
+
+    /// A clock gone back past the start can't be trusted to say how much is
+    /// left, so the hold ends, as it does while running.
+    func testAClockGoneBackEndsTheSavedHold() {
+        let since = Self.anchor
+        let saved = Awake.SavedHold(until: since.addingTimeInterval(3600), since: since)
+        XCTAssertEqual(Awake.resume(saved, now: since.addingTimeInterval(-60)), .ended)
+    }
+
+    func testAHoldWithNoEndIsTakenAgain() {
+        let saved = Awake.SavedHold(until: nil, since: Self.anchor)
+        XCTAssertEqual(Awake.resume(saved, now: Self.anchor.addingTimeInterval(86400)),
+                       .hold(until: nil, since: Self.anchor))
+    }
+
+    func testTheSavedHoldSurvivesBeingWrittenDown() throws {
+        let saved = Awake.SavedHold(until: Self.anchor.addingTimeInterval(90), since: Self.anchor)
+        let data = try JSONEncoder().encode(saved)
+        XCTAssertEqual(try JSONDecoder().decode(Awake.SavedHold.self, from: data), saved)
+    }
 }

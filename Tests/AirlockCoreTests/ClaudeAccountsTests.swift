@@ -32,6 +32,23 @@ final class ClaudeAccountsTests: XCTestCase {
         XCTAssertEqual(ClaudeProfile.parse(Data(json.utf8))?.name, "Personal")
     }
 
+    func testAProfileCarriesItsSignInAddress() {
+        let json = #"{"oauthAccount":{"accountUuid":"a1","organizationType":"claude_team","organizationName":"Acme","emailAddress":"sam@acme.co"}}"#
+        let profile = ClaudeProfile.parse(Data(json.utf8))
+        XCTAssertEqual(profile?.email, "sam@acme.co")
+        let signIn = ClaudeSignIn(accessToken: "t", expiresAt: nil, plan: "team", accountID: "a1")
+        XCTAssertEqual(AccountUsage.label(signIn: signIn, profile: profile).email, "sam@acme.co")
+        let blank = #"{"oauthAccount":{"accountUuid":"a1","emailAddress":""}}"#
+        XCTAssertNil(ClaudeProfile.parse(Data(blank.utf8))?.email)
+    }
+
+    func testFiguresSavedBeforeAddressesStillLoad() throws {
+        let old = #"[{"id":"a","name":"Acme","plan":"Team","snapshot":{"capturedAt":0}}]"#
+        let decoded = try JSONDecoder().decode([AccountUsage].self, from: Data(old.utf8))
+        XCTAssertEqual(decoded.first?.name, "Acme")
+        XCTAssertNil(decoded.first?.email)
+    }
+
     func testLabelFallsBackToThePlan() {
         let signIn = ClaudeSignIn(accessToken: "t", expiresAt: nil, plan: "max", accountID: nil)
         XCTAssertEqual(AccountUsage.label(signIn: signIn, profile: nil).name, "Max")

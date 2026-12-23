@@ -69,7 +69,8 @@ public struct ClipboardHistory: Equatable, Sendable, Codable {
     /// The existing row keeps its id and its pin — losing a pin because you
     /// copied the thing again would be its own small betrayal.
     ///
-    /// Text takes the newest copy's exact characters and source app: matching
+    /// Text takes the newest copy's exact characters, formatting and source
+    /// app: matching
     /// ignores spaces at either end, and pasting should give back what was
     /// copied last, not a version with a newline a terminal would run. An image
     /// keeps its own file, which the caller deletes the duplicate of.
@@ -81,6 +82,7 @@ public struct ClipboardHistory: Equatable, Sendable, Codable {
                 items[index].payload = item.payload
                 items[index].sourceBundleID = item.sourceBundleID
                 items[index].sourceAppName = item.sourceAppName
+                items[index].formatsFile = item.formatsFile
             }
             promote(id: id, at: item.copiedAt)
             return .merged(id)
@@ -93,6 +95,7 @@ public struct ClipboardHistory: Equatable, Sendable, Codable {
                 back.payload = item.payload
                 back.sourceBundleID = item.sourceBundleID
                 back.sourceAppName = item.sourceAppName
+                back.formatsFile = item.formatsFile
             }
             if outOfSight.isEmpty { outOfSightUntil = nil }
             items.append(back)
@@ -141,7 +144,7 @@ public struct ClipboardHistory: Equatable, Sendable, Codable {
             merged.append(ClipboardItem(id: item.id, payload: item.payload, fingerprint: key,
                                         copiedAt: item.copiedAt, pinned: item.pinned,
                                         copyCount: item.copyCount, sourceBundleID: item.sourceBundleID,
-                                        sourceAppName: item.sourceAppName))
+                                        sourceAppName: item.sourceAppName, formatsFile: item.formatsFile))
         }
         items = merged
         sort()
@@ -238,8 +241,17 @@ public struct ClipboardHistory: Equatable, Sendable, Codable {
     /// directory is orphaned — dropped rows leave bytes behind otherwise, and a
     /// screenshot history that only grows is a disk leak with a nice UI.
     ///
-    /// Copies out of sight keep theirs, or they would come back blank.
+    /// Copies out of sight keep theirs, or they would come back blank. A
+    /// text row's formatting file lives in the same folder and counts too,
+    /// or the sweep would take it.
     public var referencedImageFiles: Set<String> {
-        Set((items + outOfSight).compactMap(\.imageFile))
+        let rows = items + outOfSight
+        return Set(rows.compactMap(\.imageFile)).union(rows.compactMap(\.formatsFile))
+    }
+
+    /// Unpinned rows have reached `capacity`, so each new copy now lets the
+    /// oldest unpinned one go. Pins never count against it (`trim`).
+    public func isFull(capacity: Int) -> Bool {
+        capacity > 0 && items.lazy.filter { !$0.pinned }.count >= capacity
     }
 }

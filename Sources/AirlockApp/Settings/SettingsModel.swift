@@ -127,6 +127,13 @@ final class SettingsModel {
     /// panes read that one as a fact about the global file: the ask-timeout row,
     /// and the licence pane's rule count. Repointing it would make both quietly
     /// wrong under a project scope.
+    /// The rules the scoped project carries in its own folder
+    /// (`<project>/.airlock/policy.yaml`), shown read-only beside the
+    /// person's own. Nil under Everywhere, or when the project carries none.
+    /// Its deny rules are in force, and they used to refuse things with
+    /// nothing in the app saying they existed.
+    private(set) var projectFolderRules: PolicyStore.ProjectFolderRules?
+
     private(set) var scopedPolicy = PolicyInfo(path: "", exists: false, allow: [], deny: [],
                                                askTimeout: Policy.defaultAskTimeout, problems: [])
     private(set) var policy = PolicyInfo(path: "", exists: false, allow: [], deny: [],
@@ -254,6 +261,17 @@ final class SettingsModel {
     /// call. The calls belong to the call notes model, which Settings does
     /// not hold.
     @ObservationIgnored var onOpenPastCalls: (() -> Void)?
+    /// Asked before Reset, Load settings and Remove, which all end with
+    /// Airlock quitting: false when the person keeps call notes going.
+    @ObservationIgnored var mayQuit: () -> Bool = { true }
+    /// How many calls are kept, how much room they take and where they are,
+    /// read off the main thread for the "Past calls" row (review CALL-15).
+    /// Nil says none of it: the gallery, which reads no folder.
+    @ObservationIgnored var pastCallsFolder: (() async -> PastCallsFolder)?
+    /// What that row says without reading anything: the gallery's.
+    @ObservationIgnored var pastCallsFolderShown: PastCallsFolder?
+    /// "Show in Finder" on that row: the meetings folder.
+    @ObservationIgnored var onShowCallsFolder: (() -> Void)?
 
     @ObservationIgnored private let registry = AgentRegistry.shared
     @ObservationIgnored private let store = PolicyStore()
@@ -340,6 +358,7 @@ final class SettingsModel {
             askTimeout: scoped.policy.askTimeout ?? Policy.defaultAskTimeout,
             problems: scoped.problems
         )
+        projectFolderRules = policyScope.projectRoot.flatMap(store.projectFolderRules(projectRoot:))
     }
 
     // MARK: - Agent actions
@@ -353,7 +372,9 @@ final class SettingsModel {
             case .installed:
                 try installer.uninstall()
                 UsageCounts.shared.record(.agentConnection(row.kind, connected: false, inSetup: inSetup))
-            case .notInstalled:
+            case .notInstalled, .partlyInstalled:
+                // Partly connected: connecting again adds what is missing, or
+                // says what is in its way.
                 guard let source = HookBinaryStager.locateSourceHook(near: Bundle.main.executableURL) else {
                     throw SettingsError.hookBinaryMissing
                 }
@@ -483,6 +504,11 @@ final class SettingsModel {
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: scopedPolicy.path)])
     }
 
+    func revealProjectFolderRules() {
+        guard let path = projectFolderRules?.path else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+    }
+
     // MARK: - Helpers
 
     private func integration(for kind: AgentKind) -> any AgentIntegration {
@@ -506,5 +532,19 @@ final class SettingsModel {
         var errorDescription: String? {
             "airlock-hook not found next to the app — run `swift build` first"
         }
+    }
+}
+
+/// The meetings folder as the "Past calls" row in Settings says it: how
+/// many calls, how much room, and where.
+struct PastCallsFolder: Equatable, Sendable {
+    let holding: MeetingStore.Holding
+    /// "your home folder › Airlock › Meetings" (`MeetingStore.place`).
+    let place: String
+
+    /// "214 calls, 38 MB, kept until you delete them. In your home folder ›
+    /// Airlock › Meetings."
+    var line: String {
+        holding.line() + " " + String(localized: "In \(place).")
     }
 }

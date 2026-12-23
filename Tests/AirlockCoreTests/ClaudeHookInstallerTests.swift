@@ -210,17 +210,62 @@ final class ClaudeHookInstallerTests: XCTestCase {
         XCTAssertNotNil(hooks["PostToolUse"] as? [String: Any], "still their object")
         XCTAssertEqual((hooks["Stop"] as? [Any])?.count, 2, "still their list, surprise and all")
 
-        // The same rule for an explicit install, and uninstall leaves them too.
-        try installer.install(hookBinaryPath: "/x/airlock-hook")
-        hooks = try readHooks()
-        XCTAssertNotNil(hooks["PostToolUse"] as? [String: Any])
-        XCTAssertEqual((hooks["Stop"] as? [Any])?.count, 2)
-        XCTAssertNotNil(hooks["SessionStart"], "the events it could write, it wrote")
+        // An explicit install leaves them too, and so writes nothing: an
+        // install that skipped them and said "installed" left the notch
+        // deaf to what they carry (see `testInstallIsEveryEventOrNone`).
+        let before = try Data(contentsOf: configURL)
+        XCTAssertThrowsError(try installer.install(hookBinaryPath: "/x/airlock-hook"))
+        XCTAssertEqual(try Data(contentsOf: configURL), before)
 
         try installer.uninstall()
         hooks = try readHooks()
         XCTAssertNotNil(hooks["PostToolUse"] as? [String: Any])
         XCTAssertEqual((hooks["Stop"] as? [Any])?.count, 2)
+    }
+
+    /// Connect used to skip an event whose entry was not a list and say
+    /// "Installed": with PreToolUse broken by hand, no request ever reached the
+    /// notch, and the status read installed off any one line of Airlock's.
+    func testInstallIsEveryEventOrNone() throws {
+        let broken = #"{"hooks":{"PreToolUse":{"oops":1},"Stop":"x"}}"#
+        try Data(broken.utf8).write(to: configURL)
+
+        XCTAssertThrowsError(try installer.install(hookBinaryPath: "/x/airlock-hook")) { error in
+            let unusable = error as? ClaudeHooksUnusable
+            XCTAssertEqual(unusable?.events, ["PreToolUse", "Stop"])
+            XCTAssertTrue(PlainProblem.file(error).contains("PreToolUse, Stop"), PlainProblem.file(error))
+        }
+        XCTAssertEqual(try String(contentsOf: configURL, encoding: .utf8), broken, "nothing written")
+        XCTAssertEqual(installer.status(), .notInstalled)
+
+        // "hooks" itself the wrong shape: the same.
+        try Data(#"{"hooks":["x"]}"#.utf8).write(to: configURL)
+        XCTAssertThrowsError(try installer.install(hookBinaryPath: "/x/airlock-hook"))
+    }
+
+    /// Installed means every event; some of them is partly, and says which.
+    func testStatusSaysWhatIsMissing() throws {
+        try installer.install(hookBinaryPath: "/x/airlock-hook")
+        XCTAssertEqual(installer.status(), .installed)
+        XCTAssertEqual(installer.missingEvents(), [])
+
+        var root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: configURL)) as? [String: Any])
+        var hooks = try XCTUnwrap(root["hooks"] as? [String: Any])
+        hooks.removeValue(forKey: "PreToolUse")
+        hooks.removeValue(forKey: "Stop")
+        root["hooks"] = hooks
+        try JSONSerialization.data(withJSONObject: root).write(to: configURL)
+
+        XCTAssertEqual(installer.missingEvents(), ["PreToolUse", "Stop"])
+        guard case let .partlyInstalled(reason) = installer.status() else {
+            return XCTFail("expected partly installed, got \(installer.status())")
+        }
+        XCTAssertTrue(reason.contains("requests and the end of each turn"), reason)
+        XCTAssertTrue(installer.status().hasOurEntries)
+
+        // Connecting again puts them back.
+        try installer.install(hookBinaryPath: "/x/airlock-hook")
+        XCTAssertEqual(installer.status(), .installed)
     }
 
     /// What upgrading added, uninstalling takes away — and only that.

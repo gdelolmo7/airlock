@@ -6,12 +6,18 @@ import Darwin
 public final class ClientConnection: @unchecked Sendable, Hashable {
     public let id: Int
     let fd: Int32
+    /// Who connected, read from the kernel at accept (`PeerIdentity`). Set
+    /// once, before any thread but the accept thread can see it. Nil when the
+    /// kernel would not say.
+    public let peer: PeerIdentity?
     private let writeLock = NSLock()
+    /// Behind `writeLock`.
     private var closed = false
 
-    init(id: Int, fd: Int32) {
+    init(id: Int, fd: Int32, peer: PeerIdentity? = nil) {
         self.id = id
         self.fd = fd
+        self.peer = peer
     }
 
     public func send(_ envelope: BridgeEnvelope) {
@@ -66,6 +72,8 @@ enum TransportEvent: Sendable {
 /// order, on the same thread.
 final class UnixSocketServer: @unchecked Sendable {
     let path: String
+    /// Set once in `init`, read-only after.
+    let admission: BridgeAdmission
     private let lock = NSLock()
     private var listenFD: Int32 = -1
     private var connections: [Int: ClientConnection] = [:]
@@ -80,8 +88,9 @@ final class UnixSocketServer: @unchecked Sendable {
     let events: AsyncStream<TransportEvent>
     private let continuation: AsyncStream<TransportEvent>.Continuation
 
-    init(path: String) {
+    init(path: String, admission: BridgeAdmission = .sameUserOnly) {
         self.path = path
+        self.admission = admission
         (events, continuation) = AsyncStream.makeStream(
             of: TransportEvent.self, bufferingPolicy: .unbounded)
     }
@@ -138,31 +147,69 @@ final class UnixSocketServer: @unchecked Sendable {
             var on: Int32 = 1
             setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
 
-            let conn = register(client)
+            // Only Airlock's own hook (AGT-18). Closing is the whole refusal:
+            // the hook reads that as no answer and the agent carries on as if
+            // Airlock were not running. See `PeerRequirement` for what this
+            // stops and what it cannot.
+            if let requirement = admission.requirement, !requirement.admits(socket: client) {
+                Log.bridge.notice("refused a connection from a program not signed as Airlock's")
+                Darwin.close(client)
+                continue
+            }
+            guard let conn = register(client, peer: PeerIdentity.read(socket: client)) else {
+                Log.bridge.notice("refused a connection: \(self.admission.maxConnections, privacy: .public) already open")
+                Darwin.close(client)
+                continue
+            }
             Thread.detachNewThread { [weak self] in self?.readLoop(conn) }
         }
     }
 
-    private func register(_ fd: Int32) -> ClientConnection {
+    /// Nil past `maxConnections`: every connection is a thread, and a loop of
+    /// them used to be able to exhaust threads or memory (AGT-18).
+    private func register(_ fd: Int32, peer: PeerIdentity?) -> ClientConnection? {
         lock.lock()
+        defer { lock.unlock() }
+        guard connections.count < admission.maxConnections else { return nil }
         let id = nextID; nextID += 1
-        let conn = ClientConnection(id: id, fd: fd)
+        let conn = ClientConnection(id: id, fd: fd, peer: peer)
         connections[id] = conn
-        lock.unlock()
         return conn
+    }
+
+    /// Whether `fd` has something to read before `deadline`. The wait is in
+    /// slices, so a wakeup by a signal just goes round again.
+    private func readable(_ fd: Int32, before deadline: Date) -> Bool {
+        while true {
+            let remaining = Int32(min(max(0, deadline.timeIntervalSinceNow * 1000), 60_000))
+            guard remaining > 0 else { return false }
+            var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&pfd, 1, remaining)
+            if ready > 0 { return true }
+            if ready < 0, errno == EINTR { continue }
+            return false
+        }
     }
 
     private func readLoop(_ conn: ClientConnection) {
         var buffer = Data()
         let capacity = 64 * 1024
         var chunk = [UInt8](repeating: 0, count: capacity)
+        // A hook writes its request the moment it connects. A connection that
+        // says nothing within `firstLineWithin` is dropped, so idle ones cannot
+        // pile up (AGT-18). After the first line the wait is open-ended: a held
+        // request sits silent until it is answered.
+        var firstLineBy: Date? = admission.firstLineWithin.isFinite
+            ? Date().addingTimeInterval(admission.firstLineWithin) : nil
         loop: while true {
+            if let deadline = firstLineBy, !readable(conn.fd, before: deadline) { break loop }
             let n = chunk.withUnsafeMutableBytes { read(conn.fd, $0.baseAddress, capacity) }
             switch n {
             case let n where n > 0:
                 buffer.append(contentsOf: chunk[0..<n])
                 do {
                     let envelopes = try BridgeCodec.drainLines(BridgeEnvelope.self, from: &buffer)
+                    if !envelopes.isEmpty { firstLineBy = nil }
                     for envelope in envelopes { continuation.yield(.envelope(envelope, conn)) }
                 } catch {
                     break loop // framing violation → drop the connection

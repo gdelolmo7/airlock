@@ -5,9 +5,11 @@ import Foundation
 /// Codex's lifecycle hooks (config-reference: PreToolUse, PermissionRequest,
 /// PostToolUse, SessionStart, UserPromptSubmit, Stop, …) use "the same event
 /// schema as hooks.json" — i.e. the Claude-style payload — but are
-/// **observational**: they cannot block or approve. So Codex sessions get
-/// status, attention ("approve in terminal"), jump-back, and liveness; actual
-/// approval stays in the terminal until Codex exposes a gating channel.
+/// **observational**: they cannot block or approve. The install subscribes to
+/// SessionStart, UserPromptSubmit and Stop only, so a Codex session gets its
+/// prompt, the end of its turn, jump-back and liveness — and Airlock cannot
+/// tell when Codex stops to ask in its terminal. Approval stays there until
+/// Codex exposes a gating channel.
 public struct CodexIntegration: AgentIntegration {
     public init() {}
 

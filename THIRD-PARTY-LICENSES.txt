@@ -38,9 +38,10 @@ SOFTWARE.
 
 LOCAL MODIFICATIONS TO THE VENDORED DynamicNotchKit
 ---------------------------------------------------
-Five, all small, all marked at the line with a comment saying so. A
+Six, all small, all marked at the line with a comment saying so. A
 re-vendoring must re-apply them or three fixed bugs come back, one becomes
-undiagnosable again, and the island vanishes from a monitor with the lid shut.
+undiagnosable again, the island vanishes from a monitor with the lid shut, and
+Reduce Motion stops stopping the panel's zoom.
 
 1. `DynamicNotch.state` is `public private(set)` rather than internal.
    The host's own presentation log and the screen disagreed for six commits and
@@ -87,6 +88,18 @@ undiagnosable again, and the island vanishes from a monitor with the lid shut.
    expanded it. A size from the host makes that screen use the notch style
    around a cutout of that size. Screens with a real notch never consult it, and
    unset it changes nothing.
+
+6. `DynamicNotchTransitionConfiguration.calmGeometry` (default false), read in
+   `NotchView` and `NotchContentView`.
+   Upstream grows the notch's shape from the camera to the full panel and back
+   on every change of state, slides the compact sides to a new width, and lifts
+   the island on hover with a spring. Reduce Motion asks for exactly that kind
+   of zooming to stop, and the host could only change the timing. With the
+   switch on, the state change's animation is dropped for the notch view (the
+   shape takes its new size at once), the whole notch fades in over 0.2 s with
+   a keyframe on opacity, the sides change width without sliding and the hover
+   is a 0.15 s ease. A keyframe and not an insertion transition, because of 2:
+   a keyframe always ends at full opacity, so it cannot strand the island.
 
 ================================================================================
 Simple Icons — Sources/AirlockApp/Widgets/Call/CallGlyph.swift

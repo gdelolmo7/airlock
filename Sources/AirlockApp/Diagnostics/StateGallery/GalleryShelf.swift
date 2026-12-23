@@ -26,7 +26,9 @@ enum GalleryShelf {
             shelf("S5", "Has files", items: files),
             shelf("S6", "Folders: being measured (\"Folder\"), and measured empty (\"Folder · Empty\")",
                   items: [folder, emptyFolder] + files.prefix(2)),
-            shelf("S7", "File arriving", items: Array(files.prefix(2)), ingesting: ["Holiday video.mov"]),
+            shelf("S7", "File arriving: copying, how far, and the x that stops it", items: Array(files.prefix(2)),
+                  ingesting: ["Holiday video.mov"],
+                  arrivals: ["Holiday video.mov": ShelfArrival(verb: .copying, fraction: 0.42)]),
             shelf("S8", "Couldn't add (disk full)", items: files,
                   error: TrayIngestResult(added: 0, failures: [
                       .init(name: "Holiday video.mov",
@@ -55,7 +57,7 @@ enum GalleryShelf {
                   ]))),
             pocket("S16", "Drop box: a file near the top, nothing on the shelf yet", .open, items: []),
             pocket("S17", "Drop box: the file on it", .over),
-            pocket("S18", "Drop box: kept", .landed, note: .done(.shelf, count: 1)),
+            pocket("S18", "Drop box: moved", .landed, note: .done(.shelf, count: 1, moved: true)),
             shelf("S19", "A phone photo over the shelf: the format row", items: files, targeted: true,
                   pictures: onePhoto),
             shelf("S20", "Three pictures on the JPG chip (and One PDF at the end)", items: files,
@@ -94,7 +96,8 @@ enum GalleryShelf {
                 DragHintLabel()
             },
             shelf("S36", "Write it out: a long recording still being heard", items: Array(files.prefix(2)),
-                  ingesting: ["Voice note words.txt"]),
+                  ingesting: ["Voice note words.txt"],
+                  arrivals: ["Voice note words.txt": ShelfArrival(verb: .making)]),
             shelf("S37", "Write it out stopped (nothing moved), with Send to Calls", items: files,
                   error: DropWorkResult(choice: .writeItOut, made: 0, failures: [
                       .init(name: "Voice note.m4a", reason: DropWorkResult.stuck),
@@ -131,12 +134,13 @@ enum GalleryShelf {
     // MARK: - Builders
 
     private static func shelf(_ id: String, _ name: String, items: [TrayItem],
-                              ingesting: [String] = [], error: String? = nil, fix: TrayFix? = nil,
+                              ingesting: [String] = [], arrivals: [String: ShelfArrival] = [:],
+                              error: String? = nil, fix: TrayFix? = nil,
                               targeted: Bool = false, rejection: String? = nil,
                               pictures: [PictureSource] = [], over: PictureTarget? = nil) -> GalleryState {
         GalleryState(id, area, name) {
             TraySectionView()
-                .environment(TrayModel(previewing: items, ingesting: ingesting, lastError: error,
+                .environment(TrayModel(previewing: items, ingesting: ingesting, arrivals: arrivals, lastError: error,
                                        lastErrorFix: fix, layout: WorkspaceLayout(root: root)))
                 .environment(drag(targeted: targeted, rejection: rejection, pictures: pictures, over: over))
         }

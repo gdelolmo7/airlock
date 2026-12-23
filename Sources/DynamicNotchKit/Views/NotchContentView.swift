@@ -52,7 +52,11 @@ struct NotchContentView<Expanded, CompactLeading, CompactTrailing>: View where E
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environment(\.notchStyle, style)
-        .animation(.snappy(duration: 0.4), value: dynamicNotch.isHovering)
+        // agentic-notch (LOCAL MODIFICATION 6): a short ease, not a spring,
+        // under `calmGeometry`.
+        .animation(dynamicNotch.transitionConfiguration.calmGeometry
+                   ? .easeOut(duration: 0.15) : .snappy(duration: 0.4),
+                   value: dynamicNotch.isHovering)
         .onAppear {
             if dynamicNotch.namespace == nil {
                 dynamicNotch.namespace = namespace

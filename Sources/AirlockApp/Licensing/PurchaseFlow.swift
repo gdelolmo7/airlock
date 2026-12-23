@@ -16,8 +16,13 @@ import AirlockCore
 /// of them is "start over".
 ///
 /// **It survives the window closing.** Somebody who shuts Settings mid-payment
-/// has not cancelled anything, and the app goes on listening until it quits —
-/// which is why this lives on `LicenseModel` rather than in a view's state.
+/// has not cancelled anything, and the app goes on listening — which is why
+/// this lives on `LicenseModel` rather than in a view's state.
+///
+/// **And it ends by itself.** Half an hour after "Get Pro" the box settles
+/// (`lapsed`): no more "still waiting" with moving dots, which once ran for
+/// days after a closed tab. The link back from the checkout still works
+/// after that, as a key from anywhere always does.
 @MainActor
 @Observable
 final class PurchaseFlow {
@@ -28,6 +33,10 @@ final class PurchaseFlow {
         case waiting(since: Date)
         /// Long enough that saying "waiting" alone stops being honest.
         case stalled
+        /// Long enough that the checkout was almost surely left: the page
+        /// shows the plain offer again, with one quiet "Paid? Enter your
+        /// key". Nothing is waited for; a key arriving still lands.
+        case lapsed
         /// The payment page never opened — no checkout address in this build,
         /// or macOS would not open the link. Nothing to wait for.
         case couldNotOpen
@@ -50,6 +59,11 @@ final class PurchaseFlow {
     /// at thirty seconds would interrupt a purchase that was going fine.
     static let stallAfter: TimeInterval = 180
 
+    /// When the waiting stops altogether: far past any real checkout, and
+    /// short enough that coming back to Settings later finds no "still
+    /// waiting" over a tab closed long ago.
+    static let giveUpAfter: TimeInterval = 30 * 60
+
     @ObservationIgnored private var timer: Task<Void, Never>?
 
     /// Each checkout sent to the browser, for usage counts. Set on the app's
@@ -67,6 +81,9 @@ final class PurchaseFlow {
             try? await Task.sleep(nanoseconds: UInt64(Self.stallAfter * 1_000_000_000))
             guard !Task.isCancelled else { return }
             self?.setStalled()
+            try? await Task.sleep(nanoseconds: UInt64((Self.giveUpAfter - Self.stallAfter) * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.setLapsed()
         }
     }
 
@@ -76,6 +93,18 @@ final class PurchaseFlow {
     func setStalled() {
         guard case .waiting = stage else { return }
         stage = .stalled
+    }
+
+    /// What the timer does at `giveUpAfter`. Only a wait can lapse.
+    func setLapsed() {
+        switch stage {
+        case .waiting, .stalled:
+            timer?.cancel()
+            timer = nil
+            stage = .lapsed
+        case .idle, .lapsed, .couldNotOpen, .activated:
+            return
+        }
     }
 
     /// The browser did not open. Stops the waiting: a three-minute "still
@@ -96,7 +125,7 @@ final class PurchaseFlow {
     }
 
     /// Explicitly abandoned — the "Not now" on the waiting line, never the
-    /// window merely closing.
+    /// window merely closing. Also puts away the quiet line after a lapse.
     func cancel() {
         timer?.cancel()
         timer = nil
@@ -108,7 +137,7 @@ final class PurchaseFlow {
     var isWaiting: Bool {
         switch stage {
         case .waiting, .stalled: return true
-        case .idle, .couldNotOpen, .activated: return false
+        case .idle, .lapsed, .couldNotOpen, .activated: return false
         }
     }
 }

@@ -99,13 +99,15 @@ public struct DeskShelfFiles: Codable, Equatable, Sendable {
     /// A click anywhere but a file: the notch, on the Shelf.
     public static let openURL = URL(string: "airlock://shelf")!
 
-    /// The snapshot for the Shelf's files, newest first. Off, no file is
-    /// carried at all, so an old list cannot linger on the desk.
+    /// The snapshot for the Shelf's files, in the order they are handed
+    /// over: the Shelf's own, the file that arrived last first. It used to
+    /// sort them again by when each was last changed, so an old PDF dropped
+    /// a moment ago sat behind this week's screenshots (review WID-10). Off,
+    /// no file is carried at all, so an old list cannot linger on the desk.
     public static func make(_ files: [File], isOn: Bool, surface: DeskSurface?,
                             limit: Int = limit) -> DeskShelfFiles {
         guard isOn else { return DeskShelfFiles(files: [], count: 0, totalSize: 0, isOn: false, surface: surface) }
-        let newest = files.sorted { $0.modified > $1.modified }
-        return DeskShelfFiles(files: Array(newest.prefix(limit)), count: files.count,
+        return DeskShelfFiles(files: Array(files.prefix(limit)), count: files.count,
                               totalSize: files.reduce(0) { $0 + $1.size }, isOn: true, surface: surface)
     }
 
@@ -140,7 +142,7 @@ public enum DeskShelfWords {
     public static let name = String(localized: "Shelf")
     public static let blurb = String(localized: "The newest files on your Shelf. Click one to open it.")
     public static let title = String(localized: "Shelf")
-    public static let emptyTitle = String(localized: "Nothing on the Shelf")
+    public static let emptyTitle = String(localized: "Nothing on the shelf")
     public static let emptyLine = String(localized: "Drag a file to the top of the screen to keep it here.")
     public static let offTitle = String(localized: "The Shelf is off")
     public static let offLine = String(localized: "Switch it on in Airlock's Settings.")

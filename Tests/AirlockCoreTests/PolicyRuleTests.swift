@@ -32,6 +32,16 @@ final class PolicyRuleTests: XCTestCase {
         XCTAssertFalse(rule.matches(bash("git diff"))) // needs an argument
     }
 
+    /// A lone `&` runs what follows as a second command, like `;` does.
+    func testAWildcardNeverReachesOverASingleAmpersand() throws {
+        let rule = try PolicyRule(parsing: "Bash(git log *)")
+        XCTAssertTrue(rule.matches(bash("git log -5")))
+        XCTAssertFalse(rule.matches(bash("git log & rm -f -r ~/Documents")))
+        XCTAssertFalse(rule.matches(bash("git log -1&touch x")))
+        XCTAssertTrue(PolicyRule.escapesWildcard(bash("npm run dev &")))
+        XCTAssertEqual(RuleGeneralizer.candidates(for: bash("git log & rm x")).count, 1)
+    }
+
     func testWhitespaceNormalization() throws {
         let rule = try PolicyRule(parsing: "Bash(git   status)")
         XCTAssertTrue(rule.matches(bash("git status")))

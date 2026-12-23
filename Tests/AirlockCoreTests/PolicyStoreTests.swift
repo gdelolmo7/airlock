@@ -45,12 +45,33 @@ final class PolicyStoreTests: XCTestCase {
         XCTAssertEqual(result.problems.count, 1)
     }
 
-    func testAppendCreatesGlobalTemplateAndInserts() throws {
+    /// The first rule makes the file with that rule and nothing else. It
+    /// used to arrive with seven starter rules, `Read` among them, unseen.
+    func testTheFirstRuleCreatesAFileWithOnlyThatRule() throws {
         try store.appendAllowRule("Bash(npm test)", projectRoot: nil)
+        let text = try String(contentsOf: store.globalFileURL, encoding: .utf8)
+        let policy = try PolicyParser.parse(text)
+        XCTAssertEqual(policy.allow.map(\.text), ["Bash(npm test)"])
+        XCTAssertTrue(policy.deny.isEmpty)
+        XCTAssertEqual(policy.askTimeout, 300)
+        // Still a file that explains itself.
+        XCTAssertTrue(text.contains("# Airlock policy"))
+    }
+
+    func testTheFirstDenyRuleAlsoArrivesAlone() throws {
+        try store.add("Bash(*production*)", kind: .deny)
         let policy = try PolicyParser.parse(String(contentsOf: store.globalFileURL, encoding: .utf8))
-        XCTAssertTrue(policy.allow.map(\.text).contains("Bash(npm test)"))
-        // Template content came along.
-        XCTAssertTrue(policy.allow.map(\.text).contains("Read"))
+        XCTAssertTrue(policy.allow.isEmpty)
+        XCTAssertEqual(policy.deny.map(\.text), ["Bash(*production*)"])
+    }
+
+    /// "Create starter rules" still writes them, and the list Settings shows
+    /// beside the button is read from the same template.
+    func testStarterRulesAreOnlyWrittenWhenAskedFor() throws {
+        try store.writeTemplateIfMissing(projectRoot: nil)
+        let policy = try PolicyParser.parse(String(contentsOf: store.globalFileURL, encoding: .utf8))
+        XCTAssertEqual(policy.allow.map(\.text), PolicyStore.starterAllowRules)
+        XCTAssertTrue(PolicyStore.starterAllowRules.contains("Read"))
     }
 
     func testAppendToProjectPreservesUserText() throws {

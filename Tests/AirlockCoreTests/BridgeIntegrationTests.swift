@@ -27,7 +27,9 @@ final class BridgeIntegrationTests: XCTestCase {
         let hookPayload = HookPayload(
             source: "claude-code", eventName: "PreToolUse", wantsDirective: true,
             cwd: "/tmp/proj", terminal: TerminalInfo(app: "iTerm.app", tty: "/dev/ttys002"),
-            agentPID: 4242,
+            // A real parent of the process connecting: the bridge believes an
+            // agent number only when it is one (`AgentBinding`).
+            agentPID: getppid(),
             payload: claudePayload, receivedAt: Date()
         )
 
@@ -66,7 +68,7 @@ final class BridgeIntegrationTests: XCTestCase {
         guard case let .jumpTargetUpdated(target) = events.first?.kind else {
             return XCTFail("expected the bridge to prepend jump enrichment, got \(events)")
         }
-        XCTAssertEqual(target.agentPID, 4242)
+        XCTAssertEqual(target.agentPID, getppid())
         XCTAssertEqual(target.tty, "/dev/ttys002")
         guard case let .permissionRequested(request) = events.last?.kind else {
             return XCTFail("expected a permissionRequested event to reach the app")

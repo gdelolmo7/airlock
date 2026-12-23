@@ -14,37 +14,29 @@ import XCTest
 /// window waiting for a browser that had nothing more to say.
 @MainActor
 final class PlansFlowTests: XCTestCase {
-    private var suite = ""
+    private var store: TestDefaults!
     private var defaults: UserDefaults!
     private var scratch: TestScratch!
     private let issuer = Curve25519.Signing.PrivateKey()
 
     override func setUp() {
         super.setUp()
-        suite = "PlansFlowTests.\(UUID())"
-        defaults = UserDefaults(suiteName: suite)
+        store = TestDefaults("PlansFlowTests")
+        defaults = store.defaults
         scratch = TestScratch("plans")
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
+        store.remove()
+        store = nil
         scratch.remove()
         super.tearDown()
     }
 
     // MARK: - The page it opens on
 
-    func testTheLastDayCardsPriceButtonsOpenOnTheirOwnPeriod() {
-        let offers = LastDayCard.offers
-        XCTAssertEqual(offers.map(\.plan), [.yearly, .monthly])
-        for offer in offers {
-            XCTAssertTrue(offer.title.contains(offer.plan.price),
-                          "\"\(offer.title)\" opens on \(offer.plan) at \(offer.plan.price)")
-        }
-    }
-
     func testAskingForPlansPassesThePeriodThroughAndKeepsIt() {
-        let license = LicenseModel(previewing: .trialing(daysRemaining: 1))
+        let license = LicenseModel(previewing: .free)
         var opened: [Bool] = []
         license.onShowPlans = { opened.append($0) }
         XCTAssertEqual(license.plansPeriod, .yearly, "yearly unless a button says otherwise")
@@ -81,6 +73,56 @@ final class PlansFlowTests: XCTestCase {
             XCTAssertTrue(accepted)
             XCTAssertEqual(license.purchase.stage, .activated)
         }
+    }
+
+    // MARK: - A lifetime code over a subscription
+
+    /// An AppSumo code arriving over a Pro subscription (the link from
+    /// useairlock.app/appsumo, say) is asked about first, because the
+    /// subscription would keep billing with nothing in the app pointing to
+    /// it. "Keep Pro" changes nothing.
+    func testAnAppSumoCodeOverASubscriptionAsksFirstAndKeepProChangesNothing() async {
+        let model = launch()
+        await model.apply(token(signedBy: issuer, plan: .pro, ref: "ls-key"))
+        let subscription = model.token
+        XCTAssertEqual(model.entitlement.plan, .pro)
+
+        let applied = await model.apply("AIRLOCK-7K3M-Q9TX-2HVB-WP4D")
+        XCTAssertFalse(applied)
+        XCTAssertEqual(model.pendingLifetimeCode, "AIRLOCK-7K3M-Q9TX-2HVB-WP4D")
+        XCTAssertNil(model.activationError, "a question, not a refusal")
+        XCTAssertEqual(model.token, subscription, "nothing replaced yet")
+
+        model.keepSubscription()
+        XCTAssertNil(model.pendingLifetimeCode)
+        XCTAssertEqual(model.token, subscription)
+        XCTAssertEqual(model.entitlement.plan, .pro)
+    }
+
+    /// "Use the lifetime code" goes ahead; the key goes in in place of the
+    /// subscription's.
+    func testUsingTheLifetimeCodeReplacesTheSubscriptionKey() async {
+        let model = launch()
+        await model.apply(token(signedBy: issuer, plan: .pro, ref: "ls-key"))
+
+        let lifetime = token(signedBy: issuer, plan: .lifetime)
+        let asked = await model.apply(lifetime)
+        XCTAssertFalse(asked)
+        XCTAssertEqual(model.pendingLifetimeCode, lifetime)
+        XCTAssertEqual(model.entitlement.plan, .pro)
+
+        let used = await model.useLifetimeCode()
+        XCTAssertTrue(used)
+        XCTAssertNil(model.pendingLifetimeCode)
+        XCTAssertEqual(model.entitlement.plan, .lifetime)
+    }
+
+    /// Nothing bills on Free: a code goes straight in, no question.
+    func testACodeOnFreeIsNotAskedAbout() async {
+        let model = launch()
+        await model.apply(token(signedBy: issuer, plan: .lifetime))
+        XCTAssertNil(model.pendingLifetimeCode)
+        XCTAssertEqual(model.entitlement.plan, .lifetime)
     }
 
     // MARK: - Welcome to Pro
@@ -152,12 +194,13 @@ final class PlansFlowTests: XCTestCase {
 
     /// Signed the way the licence server signs, with no machine named, so it
     /// is good on any Mac.
-    private func token(signedBy key: Curve25519.Signing.PrivateKey, plan: License.Plan = .pro) -> String {
+    private func token(signedBy key: Curve25519.Signing.PrivateKey, plan: License.Plan = .pro,
+                       ref: String? = nil) -> String {
         let now = Date()
         let license = License(id: "lic_test", email: "someone@example.com", product: "airlock",
                               period: .monthly, issued: now,
                               renewsAt: now.addingTimeInterval(30 * 86_400),
-                              checkBy: now.addingTimeInterval(44 * 86_400), plan: plan)
+                              checkBy: now.addingTimeInterval(44 * 86_400), ref: ref, plan: plan)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let payload = try! encoder.encode(license)

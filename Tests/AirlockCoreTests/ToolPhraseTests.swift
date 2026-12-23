@@ -66,15 +66,12 @@ final class ToolPhraseTests: XCTestCase {
         XCTAssertEqual(activity(events), "Planning · Reading notes.md")
     }
 
-    /// Codex cannot gate, so its line points at the terminal — and must not
-    /// carry the card's "Allow …?" inside it.
-    func testCodexPointsAtTheTerminalWithoutAQuestionInsideIt() throws {
+    /// An agent that cannot gate gets the call in words — never the card's
+    /// "Allow …?" inside a line.
+    func testANonGatingCallIsTheCallInWords() throws {
         let events = try decode(["hook_event_name": "PreToolUse", "tool_name": browser,
                                  "tool_input": [:] as [String: Any]], gates: false)
-        guard case let .questionAsked(prompt)? = events.last?.kind else {
-            return XCTFail("expected a terminal pointer, got \(events)")
-        }
-        XCTAssertEqual(prompt, "Approve in terminal · Using Claude Browser: preview list")
+        XCTAssertEqual(activity(events), "Using Claude Browser: preview list")
     }
 
     // MARK: - MCP names

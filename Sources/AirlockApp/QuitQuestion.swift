@@ -8,11 +8,28 @@ import Synchronization
 /// `applicationShouldTerminate`, which asks here. What to decide is
 /// `QuitCheck`'s; this reads the facts off AppKit and shows the question.
 enum QuitQuestion {
-    /// Raised just before Airlock quits itself on purpose — an update
-    /// relaunching it — so that quit goes through without a question.
-    /// Atomic rather than main-actor state: Sparkle calls its delegate as
-    /// plain Objective-C, and this has to be set before the quit arrives,
-    /// not on a later turn.
+    /// Raised just before an update's "Install and Relaunch" asks Airlock to
+    /// quit, so that quit is asked about in the update's own words. Sparkle's
+    /// quit request carries no reason of its own; this is how it is told
+    /// apart from ⌘Q.
+    ///
+    /// Never lowered. After "Keep taking notes" Sparkle's installer goes on
+    /// waiting and puts the update in whenever Airlock next quits, so from
+    /// here on every quit is an update, ⌘Q included, and the update's words
+    /// are the true ones. Sparkle also tells its delegate only once per
+    /// update, so a second press of Install and Relaunch would not raise it
+    /// again. Atomic rather than main-actor state: Sparkle calls its
+    /// delegate as plain Objective-C, and this has to be set before the quit
+    /// arrives, not on a later turn.
+    private static let updating = Atomic<Bool>(false)
+
+    static func updateWillRelaunch() {
+        updating.store(true, ordering: .relaxed)
+    }
+
+    /// Raised just before Airlock quits itself after asking already: Reset
+    /// and loading a settings file restart it once the person said yes, so
+    /// that quit goes through without a second question.
     private static let onPurpose = Atomic<Bool>(false)
 
     static func quittingOnPurpose() {
@@ -23,13 +40,15 @@ enum QuitQuestion {
     /// quit is one a person asked for; otherwise lets it through.
     @MainActor
     static func reply(takingNotes: OngoingCall?) -> NSApplication.TerminateReply {
+        if onPurpose.load(ordering: .relaxed) { return .terminateNow }
         let reason = QuitCheck.reason(quitReasonCode: quitReasonCode(),
-                                      onPurpose: onPurpose.load(ordering: .relaxed))
+                                      updating: updating.load(ordering: .relaxed))
         guard let call = takingNotes, QuitCheck.asks(takingNotes: true, reason: reason) else {
             return .terminateNow
         }
-        let quit = ask(QuitCheck.question(inPerson: call.isInPerson))
-        Log.app.info("quit during notes: \(quit ? "quit anyway" : "kept taking notes", privacy: .public)")
+        let forUpdate = reason == .updating
+        let quit = ask(QuitCheck.question(inPerson: call.isInPerson, updating: forUpdate))
+        Log.app.info("quit during notes\(forUpdate ? " (update)" : "", privacy: .public): \(quit ? "quit anyway" : "kept taking notes", privacy: .public)")
         return quit ? .terminateNow : .terminateCancel
     }
 

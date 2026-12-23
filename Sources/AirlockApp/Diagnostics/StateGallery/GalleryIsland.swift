@@ -14,8 +14,8 @@ import AirlockCore
 /// `NotchTopBar` reads eight models, two of which own a microphone and a screen
 /// reader. The pieces in the band are the real ones (`BatteryGutterView`,
 /// `RecordingBadge`); only the band holding them, the tab strip
-/// and the plain glyph buttons are drawn here. Tooltips are
-/// not drawn at all — a picture has no pointer.
+/// and the plain glyph buttons are drawn here. A hint (`notchHint`) is drawn
+/// only where a row pins it shown — a picture has no pointer.
 @MainActor
 enum GalleryIsland {
     static let area = "Island"
@@ -97,6 +97,35 @@ enum GalleryIsland {
             GalleryState("I16b", area, "Top bar: Shelf and Clipboard added, the \"+\" after them") {
                 topBar() { tabStrip(.home, tabs: [.home, .dashboard, .tray, .clipboard], plus: true) }
             },
+            // Review WID-03: the strip is icons only, and macOS shows no
+            // tooltip in the notch while another app is in front. The name is
+            // drawn in the panel instead (`notchHint`), through the real host
+            // and placement; a picture has no pointer, so it is pinned shown.
+            GalleryState("I16c", area, "Top bar: the pointer resting on a tab, its name under it") {
+                hinted { topBar() { tabStrip(.home, tabs: [.home, .dashboard, .tray, .clipboard],
+                                             plus: true, resting: .clipboard) } }
+            },
+            GalleryState("I16d", area, "Top bar: resting by the right edge, the words kept inside the panel") {
+                hinted { topBar(agents: 2, resting: "Arrange this tab") { tabStrip(.home) } }
+            },
+            GalleryState("I16e", area, "A long hint wraps (a clipboard copy's whole text)") {
+                hinted(below: 120) {
+                    HStack {
+                        Text("Hi both, the slides for Thursday are in the shared folder…")
+                            .font(Theme.chrome(12))
+                            .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(1)
+                            .padding(.horizontal, 10)
+                            .frame(height: 32)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Theme.rowFill, in: .rect(cornerRadius: 8))
+                            .notchHintShown(Text(verbatim: "Hi both, the slides for Thursday are in the shared folder. I moved the budget to the end and cut the two pages on hiring; tell me if you want them back before I send it round on Wednesday night."))
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.top, 12)
+                    .frame(width: NotchAppearanceModel.defaultPanelWidth - 28)
+                }
+            },
             GalleryState("I17", area, "Top bar badge: Recording (dot starts bright)") {
                 topBar(arrange: false) { RecordingBadge(isListening: true) }
             },
@@ -110,7 +139,7 @@ enum GalleryIsland {
                 .environment(AppModel())
                 .environment(RepositoryWidgetModel())
                 .environment(NotchUIState())
-                .environment(LicenseModel(previewing: .trialing(daysRemaining: 9)))
+                .environment(LicenseModel(previewing: .free))
             },
             .notYet("I19", area, "Panel too tall",
                     why: "It is the panel's height budget against a real screen; a picture of a view has no screen to overflow."),
@@ -122,17 +151,15 @@ enum GalleryIsland {
             },
             // Placement is the window's, so these two show what Settings now SAYS
             // about it — the real section, with the case that row is about.
-            GalleryState("I21", area, "Full screen: Settings says Accessibility is what lets the notch step aside",
+            GalleryState("I21", area, "Full screen: Settings warns about nothing, Accessibility or not",
                          ground: .window, width: 576) {
-                notchScreenSection(followsMainDisplay: true, showsOnExternalWhenClosed: false,
-                                   canSeeFullScreen: false)
+                notchScreenSection(followsMainDisplay: true, showsOnExternalWhenClosed: false)
             },
             .notYet("I22", area, "Monitor without a notch",
                     why: "It is the island's placement on a screen with no camera housing, decided by the window, not a view."),
             GalleryState("I23", area, "Lid shut, nowhere to draw: Settings says so under the switch",
                          ground: .window, width: 576) {
-                notchScreenSection(followsMainDisplay: false, showsOnExternalWhenClosed: false,
-                                   canSeeFullScreen: true)
+                notchScreenSection(followsMainDisplay: false, showsOnExternalWhenClosed: false)
             },
             .notYet("I24", area, "File dragged onto the notch",
                     why: "It needs a live drag over the notch window; the shelf it opens onto is drawn in the Shelf rows."),
@@ -189,12 +216,10 @@ enum GalleryIsland {
 
     /// The Settings section the full-screen and lid-shut rows are about, held
     /// at fixed values: a picture has nothing to toggle.
-    private static func notchScreenSection(followsMainDisplay: Bool, showsOnExternalWhenClosed: Bool,
-                                           canSeeFullScreen: Bool) -> some View {
+    private static func notchScreenSection(followsMainDisplay: Bool, showsOnExternalWhenClosed: Bool) -> some View {
         LookColumn {
             NotchScreenSection(followsMainDisplay: .constant(followsMainDisplay),
-                               showsOnExternalWhenClosed: .constant(showsOnExternalWhenClosed),
-                               canSeeFullScreen: canSeeFullScreen)
+                               showsOnExternalWhenClosed: .constant(showsOnExternalWhenClosed))
         }
     }
 
@@ -292,6 +317,7 @@ enum GalleryIsland {
     /// ground's edge is the picture's, not the app's.
     static func topBar<Left: View>(battery: BatteryState = halfBattery,
                                    arrange: Bool = true, agents: Int? = nil, onAgents: Bool = false,
+                                   resting: String? = nil,
                                    @ViewBuilder left: () -> Left) -> some View {
         let gutter = GutterBudget(panelWidth: NotchAppearanceModel.defaultPanelWidth, notchWidth: 190)
         return HStack(spacing: 0) {
@@ -310,7 +336,10 @@ enum GalleryIsland {
                     if onAgents { glyph("xmark.circle", tint: Theme.textTertiary) }
                     tab(.agents, selected: onAgents, count: agents)
                 }
-                if arrange { glyph("rectangle.on.rectangle") }
+                if arrange {
+                    glyph("rectangle.on.rectangle")
+                        .notchHintShown(resting.map { Text(verbatim: $0) })
+                }
                 glyph("gear")
                 BatteryGutterView(state: battery, showsPercentage: true)
             }
@@ -322,6 +351,17 @@ enum GalleryIsland {
         .frame(width: NotchAppearanceModel.defaultPanelWidth - 28)
     }
 
+    /// The band with room under it for a hint, hosted as the panel hosts
+    /// them: never up into the band.
+    private static func hinted<Content: View>(below: CGFloat = 44,
+                                              @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(spacing: 0) {
+            content()
+            Color.clear.frame(height: below)
+        }
+        .notchHintHost(topInset: 32)
+    }
+
     /// `selected` drawn selected, the other tabs grey; nil when the selected
     /// tab is Agents, on the right. Every tab on the left, as
     /// `registry.visibleTabs()` gives them with every widget on and call notes
@@ -330,10 +370,14 @@ enum GalleryIsland {
     /// `tabs` and `plus` draw a Mac with fewer add-ons on: the tabs it would
     /// have, and the "+" (the real button) after them.
     private static func tabStrip(_ selected: NotchTab?, tabs: [NotchTab] = NotchTab.allCases,
-                                 plus: Bool = false) -> some View {
+                                 plus: Bool = false, resting: NotchTab? = nil) -> some View {
         HStack(spacing: 3) {
             ForEach(NotchTab.topBarSides(tabs).leading) { tab in
-                self.tab(tab, selected: tab == selected)
+                if tab == resting {
+                    self.tab(tab, selected: tab == selected).notchHintShown(Text(verbatim: tab.label))
+                } else {
+                    self.tab(tab, selected: tab == selected)
+                }
             }
             if plus { PlusTabButton {} }
             glyph("chevron.up")
@@ -407,10 +451,10 @@ enum GalleryIsland {
     /// never reorders a picture.
     private static func homeWidgets(on: Bool) -> [any NotchWidget] {
         [
-            ArrangeStandIn(id: "gallery.media", displayName: "Media (Spotify & Apple Music)", on: on),
+            ArrangeStandIn(id: "gallery.media", displayName: "Media (Spotify and Music)", on: on),
             ArrangeStandIn(id: "gallery.systemControls", displayName: "System controls",
                            column: .leading, on: on, hasButtonRow: true),
-            ArrangeStandIn(id: "gallery.keymap", displayName: "Shortcut map", column: .leading, on: on),
+            ArrangeStandIn(id: "gallery.keymap", displayName: "Shortcut tips", column: .leading, on: on),
             ArrangeStandIn(id: "gallery.sound", displayName: "Sound (output & per-app volume)",
                            column: .trailing, on: on),
         ]

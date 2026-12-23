@@ -181,7 +181,8 @@ public struct DropPocket: Equatable, Sendable {
 
 /// Where a drop on the box goes.
 public enum DropPocketTarget: Hashable, Sendable {
-    /// Kept on the shelf, as a drop on the shelf itself would be.
+    /// Onto the shelf, as a drop on the shelf itself would be: moved or
+    /// copied as Settings › Shelf says (`ShelfDropMode`).
     case shelf
     /// Sent with AirDrop and not kept; the file stays where it was.
     case airDrop
@@ -316,11 +317,15 @@ public struct DropPocketNote: Equatable, Sendable {
         self.work = work
     }
 
-    /// `count` is how many items were dragged, for a chip's line.
-    public static func done(_ target: DropPocketTarget, count: Int) -> DropPocketNote {
+    /// `count` is how many items were dragged, for a chip's line. `moved` is
+    /// whether a drop on the shelf took the file from its folder: the line
+    /// says which, because a moved file may be the only copy (review WID-02).
+    /// A picture with no file behind it is written out, so it was copied.
+    public static func done(_ target: DropPocketTarget, count: Int, moved: Bool = false) -> DropPocketNote {
         switch target {
         case .shelf:
-            return DropPocketNote(line: String(localized: "Kept on the shelf"), ok: true)
+            return DropPocketNote(line: moved ? String(localized: "Moved to the shelf")
+                                              : String(localized: "Copied to the shelf"), ok: true)
         case .airDrop:
             return DropPocketNote(line: String(localized: "Opening AirDrop"), ok: true)
         case .choice(.notesFromIt):
@@ -332,26 +337,42 @@ public struct DropPocketNote: Equatable, Sendable {
         }
     }
 
-    /// Files let go over the shelf, while they are still being copied onto
-    /// it. "Kept on the shelf" used to be said here, before the copy had
-    /// happened, and stayed said when the copy then failed.
+    /// Files let go over the shelf, while they are still being moved or
+    /// copied onto it. "Kept on the shelf" used to be said here, before the
+    /// copy had happened, and stayed said when the copy then failed.
     public static func keeping(count: Int) -> DropPocketNote {
         DropPocketNote(line: count > 1 ? String(localized: "Putting them on the shelf")
                                        : String(localized: "Putting it on the shelf"),
                        ok: true, work: .going)
     }
 
-    /// The copy onto the shelf ended: kept, or why not, in the shelf's own
-    /// words. Some kept and some not is still a reason to read.
+    /// The move or copy onto the shelf ended: which it was, or why not, in
+    /// the shelf's own words. Some kept and some not is still a reason to
+    /// read. Some moved and some copied (a source that wouldn't give its file
+    /// up) says moved: what matters is that an original may have left.
     public static func shelfEnded(_ result: TrayIngestResult) -> DropPocketNote {
-        result.message.map(DropPocketNote.failed) ?? done(.shelf, count: result.added)
+        if let message = result.message { return .failed(message) }
+        // Stopped with the x before anything arrived: nothing was moved or
+        // copied, so neither is said.
+        if result.added == 0, result.stopped > 0 { return .stopped }
+        return done(.shelf, count: result.added, moved: result.moved > 0)
+    }
+
+    /// Work or a copy the person stopped with the x on its tile.
+    public static var stopped: DropPocketNote {
+        DropPocketNote(line: String(localized: "Stopped"), ok: true)
     }
 
     /// A chip's work ended well. Copied words go to the clipboard, where
     /// nothing shows them, so that line says where they are, and where
     /// written-out words are kept as well.
+    /// Words that went into the clipboard history only (something else was
+    /// copied meanwhile, and stays on the clipboard) say so.
     public static func finished(_ result: DropWorkResult) -> DropPocketNote {
-        let line = result.text != nil
+        let line = result.keptInHistoryOnly
+            ? (result.made > 0 ? String(localized: "Done, it's in your clipboard history and on the shelf")
+                               : String(localized: "Done, it's in your clipboard history"))
+            : result.text != nil
             ? (result.made > 0 ? String(localized: "Copied, and kept on the shelf") : String(localized: "Copied, ready to paste"))
             : result.made > 1 ? String(localized: "Done, they're on the shelf")
             : String(localized: "Done, it's on the shelf")

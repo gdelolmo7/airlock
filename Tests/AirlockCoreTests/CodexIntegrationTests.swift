@@ -37,21 +37,23 @@ final class CodexIntegrationTests: XCTestCase {
             for: HookDirective(action: .allow), eventName: "PreToolUse"))
     }
 
-    func testPreToolUseBecomesQuestionNotPermissionCard() throws {
+    /// Codex's install never subscribes to PreToolUse, and the "Approve in
+    /// terminal" card made from it could never show in a real install. Should
+    /// one arrive anyway it is a line, never a card or a "Needs you".
+    func testAToolCallIsOnlyALine() throws {
         let events = try decode(#"{"session_id":"cx-1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"npm run build"}}"#)
-        guard case let .questionAsked(prompt) = events.first?.kind else {
-            return XCTFail("non-gating agents must not raise permission cards, got \(events)")
+        XCTAssertEqual(events.count, 1)
+        guard case .activity? = events.first?.kind else {
+            return XCTFail("non-gating agents raise no card and no question, got \(events)")
         }
-        XCTAssertTrue(prompt.contains("Approve in terminal"))
-        XCTAssertTrue(prompt.contains("npm run build"))
     }
 
-    func testStopClearsTerminalQuestion() throws {
+    /// What a real install hears is these three events, and nothing in them
+    /// opens a card.
+    func testTheInstallHearsOnlyTheTurnsAndNothingOpensACard() throws {
+        XCTAssertEqual(CodexHookInstaller.events, ["SessionStart", "UserPromptSubmit", "Stop"])
         let events = try decode(#"{"session_id":"cx-1","hook_event_name":"Stop"}"#)
-        XCTAssertEqual(events.map(\.kind), [
-            .questionAnswered(answer: ""),
-            .turnEnded(assistantMessage: nil),
-        ])
+        XCTAssertEqual(events.map(\.kind), [.turnEnded(assistantMessage: nil)])
     }
 
     // MARK: Process matching

@@ -634,13 +634,13 @@ private final class DropCatcherView: NSView {
     /// honest in either direction.
     ///
     /// The rule itself is `TrayIngestGesture.fromPointerDrag` in Core, shared
-    /// with the panel's SwiftUI target. This seam is the one that CAN answer
-    /// the mask question; that one passes `nil` and copies. Two seams with a
-    /// rule each is how the panel came to badge `.move` over a copy-only
-    /// source.
+    /// with the panel's SwiftUI target, and so is the setting it reads
+    /// ("When you drop a file" in Settings › Shelf). This seam is the one that
+    /// CAN answer the mask question; that one passes `nil`.
     private static func gesture(of sender: NSDraggingInfo) -> TrayIngestGesture {
         .fromPointerDrag(sourceAllowsMove: sender.draggingSourceOperationMask.contains(.move),
-                         optionHeld: NSEvent.modifierFlags.contains(.option))
+                         optionHeld: NSEvent.modifierFlags.contains(.option),
+                         dropsCopy: TrayModel.dropsCopy)
     }
 
     /// Both exits matter: `draggingExited` when the drag wanders off, and

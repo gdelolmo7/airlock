@@ -24,7 +24,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION="${AIRLOCK_VERSION:-1.5.0}"
+VERSION="${AIRLOCK_VERSION:-1.6.0}"
 BUILD_NUM="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 BUNDLE_ID="${AIRLOCK_BUNDLE_ID:-com.airlock.app}"
 
@@ -269,24 +269,24 @@ if [[ -n "$LICENSE_KEY" ]]; then
   /usr/libexec/PlistBuddy -c "Add :ALLicensePublicKey string $LICENSE_KEY" "$APP/Contents/Info.plist"
   echo "  licensing: public key embedded"
 else
-  # No key means nothing verifies, so every copy stays on trial forever. That is
-  # the correct failure for a build packaged without one — far better than the
+  # No key means nothing verifies, so every copy is on Free. That is the
+  # correct failure for a build packaged without one — far better than the
   # alternative of defaulting to licensed.
-  echo "  licensing: no public key (every copy will stay on trial)"
+  echo "  licensing: no public key (every copy will be on Free)"
 fi
 
 # The call lock (scripts/setup-call-lock-key.sh). With it, a Free call goes on
-# being heard past its 30 minutes and the rest is locked on the Mac, for a paid
-# plan to open through <base>/unlock. Without it, Free's notes stop at 30
-# minutes as they always did. Package with it only once the licence server
-# holds the private half, or Plus can't open what this build locks.
+# being heard past its 60 minutes and the rest is locked on the Mac, for Pro
+# to open through <base>/unlock. Without it, Free's notes stop at 60 minutes.
+# Package with it only once the licence server holds the private half, or Pro
+# can't open what this build locks.
 CALL_LOCK_KEY_FILE="Configuration/call-lock-public-key.txt"
 CALL_LOCK_KEY="$([[ -f "$CALL_LOCK_KEY_FILE" ]] && tr -d '[:space:]' < "$CALL_LOCK_KEY_FILE" || true)"
 if [[ -n "$CALL_LOCK_KEY" ]]; then
   /usr/libexec/PlistBuddy -c "Add :ALCallLockPublicKey string $CALL_LOCK_KEY" "$APP/Contents/Info.plist"
-  echo "  call lock: public key embedded (Free calls past 30 min are locked)"
+  echo "  call lock: public key embedded (Free calls past 60 min are locked)"
 else
-  echo "  call lock: no public key (Free's notes stop at 30 min)"
+  echo "  call lock: no public key (Free's notes stop at 60 min)"
 fi
 
 # The licence server (worker/): <base>/activate swaps a Lemon Squeezy key for a

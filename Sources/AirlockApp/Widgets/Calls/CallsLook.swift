@@ -272,6 +272,6 @@ struct RecordingStopButton: View {
             withAnimation(MotionEffect.pointer) { hovered = inside }
         }
         .clickable()
-        .help("Stop and remove this meeting. The recording itself stays where it is.")
+        .notchHint("Stop and remove this meeting. The recording itself stays where it is.")
     }
 }

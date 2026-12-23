@@ -28,6 +28,25 @@ public enum HookInstallStatus: Sendable, Equatable {
     case installed
     case notInstalled
     case conflict(String)
+    /// Some of Airlock's lines are in place and some are not: an event whose
+    /// entry went missing, or one of the agent's settings folders not
+    /// connected. The sentence says which, in plain words. Connect again
+    /// adds what is missing, or says what is in its way.
+    case partlyInstalled(String)
+
+    public var isPartly: Bool {
+        if case .partlyInstalled = self { return true }
+        return false
+    }
+
+    /// Airlock's lines are there, all or some of them: the agent's requests
+    /// reach the notch.
+    public var hasOurEntries: Bool {
+        switch self {
+        case .installed, .partlyInstalled: return true
+        case .notInstalled, .conflict: return false
+        }
+    }
 }
 
 /// How to wire an agent's config file so it calls our hook binary.
@@ -105,6 +124,12 @@ public protocol AgentIntegration: Sendable {
     func matchesProcess(command: String) -> Bool
 
     var installer: HookInstaller { get }
+
+    /// What the agent's own permission settings would do with a call nobody
+    /// had to answer, read from `settings`. The bridge lets through, with no
+    /// card, a call the agent would run without asking, and leaves to the
+    /// agent one its own rules refuse.
+    func ownPermissions(for request: PermissionRequest, settings: AgentSettingsLocations) -> OwnPermissionVerdict
 }
 
 extension AgentIntegration {
@@ -116,4 +141,8 @@ extension AgentIntegration {
 
 public extension AgentIntegration {
     func matchesProcess(command: String) -> Bool { false }
+    /// An agent whose settings Airlock cannot read is asked about as before.
+    func ownPermissions(for request: PermissionRequest, settings: AgentSettingsLocations) -> OwnPermissionVerdict {
+        .wouldAsk
+    }
 }

@@ -74,9 +74,10 @@ final class UpgradeReminderModel {
 
     // MARK: - What happened
 
-    /// A call's notes stopped at Free's limit.
-    func notesStopped(now: Date = Date()) {
-        change { $0.notesStopped(now: now) }
+    /// A call's notes stopped at Free's limit; `keptUntil` is when its
+    /// kept rest goes, if one was kept.
+    func notesStopped(now: Date = Date(), keptUntil: Date? = nil) {
+        change { $0.notesStopped(now: now, keptUntil: keptUntil) }
     }
 
     // MARK: - The panel

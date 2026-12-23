@@ -86,6 +86,12 @@ final class PlansTests: XCTestCase {
     /// The owner's call, 2026-12-18: everything but whole calls and written
     /// notes is free. Free with those two set as Pro has them IS Pro, so a
     /// limit added to Free later has to be added to this test too.
+    ///
+    /// **The one exception** (the owner's call, 2026-12-21): with no trial,
+    /// a Mac on Free may have Pro's online notes once, on one call heard
+    /// live (`FreeNotesTry`). It is not a plan limit, so Free's table still
+    /// writes no notes; it is named here so a second exception is a
+    /// decision too.
     func testFreeDiffersFromProOnlyInCallNotes() {
         let free = PlanSnapshot.free.limits
         let lifted = PlanLimits(writesNotesOnline: pro.limits.writesNotesOnline,
@@ -93,11 +99,25 @@ final class PlansTests: XCTestCase {
                                 notesListenFor: pro.limits.notesListenFor)
         XCTAssertEqual(lifted, pro.limits)
         XCTAssertEqual(pro.limits.lost(goingTo: free), [.shorterCallNotes, .transcriptOnly])
+
+        // The exception: once per Mac, on Free only, and only what Free keeps.
+        XCTAssertFalse(free.writesNotes, "the free try does not change Free's table")
+        XCTAssertEqual(FreeNotesTry.timesPerMac, 1)
+        XCTAssertEqual(FreeNotesTry.longest, free.notesListenFor)
+        var call = NotesComparisonSample.record
+        call.notesWriter = .mac(at: call.endedAt!, why: .plan, plan: .free)
+        let page = MeetingFiles.notesPage(for: call, notes: nil, writer: call.notesWriter)
+        let online = CallNotesOffers.Online(exists: true, settingOn: true, blocked: true)
+        XCTAssertTrue(FreeNotesTry.offered(call, page: page, plan: .free, used: false, online: online))
+        XCTAssertFalse(FreeNotesTry.offered(call, page: page, plan: .free, used: true, online: online))
+        for other in [pro, lifetime, trial] {
+            XCTAssertFalse(FreeNotesTry.offered(call, page: page, plan: other, used: false, online: online), "\(other)")
+        }
     }
 
     func testTheLimitsAreSaidPlainly() {
         XCTAssertEqual(PlanLimits.Difference.shorterCallNotes.sentence,
-                       "Call notes cover the first 60 minutes of each call.")
+                       "The transcript covers the first 60 minutes of each call.")
         for change in [PlanLimits.Difference.shorterCallNotes, .transcriptOnly] {
             XCTAssertFalse(change.symbol.isEmpty)
         }
@@ -146,20 +166,12 @@ final class PlansTests: XCTestCase {
 
     // MARK: - What is remembered before Free
 
-    func testWhatIsRememberedAboutEachEntitlement() throws {
-        XCTAssertNil(PlanBefore(.free, trialStarted: nil))
-
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = utc
-        let started = ended.addingTimeInterval(-3 * 86_400)
-        let fromTrial = try XCTUnwrap(PlanBefore(.trialing(daysRemaining: 11), trialStarted: started,
-                                                 calendar: calendar))
-        XCTAssertEqual(fromTrial, PlanBefore(plan: trial, ending: .trial,
-                                             endedOn: PlanBefore.trialEnds(started: started, calendar: calendar)))
+    func testWhatIsRememberedAboutEachEntitlement() {
+        XCTAssertNil(PlanBefore(.free))
 
         let key = license(renewsAt: ended, plan: .pro)
         for entitlement: Entitlement in [.licensed(key), .grace(key), .overdue(key)] {
-            XCTAssertEqual(PlanBefore(entitlement, trialStarted: started),
+            XCTAssertEqual(PlanBefore(entitlement),
                            PlanBefore(plan: pro, ending: .subscription, endedOn: ended),
                            "as it was bought, not as it limped along: \(entitlement)")
         }
@@ -173,12 +185,6 @@ final class PlansTests: XCTestCase {
         let started = Date(timeIntervalSince1970: 1_793_545_200)  // 1 Nov 2026, 15:00 UTC
         XCTAssertEqual(PlanBefore.trialEnds(started: started, calendar: calendar),
                        Date(timeIntervalSince1970: 1_794_700_800))  // 15 Nov 2026, 00:00 UTC
-        XCTAssertEqual(Entitlement.resolve(verdict: nil, trialStarted: started,
-                                           now: Date(timeIntervalSince1970: 1_794_700_800), calendar: calendar),
-                       .free)
-        XCTAssertEqual(Entitlement.resolve(verdict: nil, trialStarted: started,
-                                           now: Date(timeIntervalSince1970: 1_794_700_799), calendar: calendar),
-                       .trialing(daysRemaining: 1))
     }
 
     func testWhatIsRememberedSurvivesARestart() throws {
@@ -194,7 +200,7 @@ final class PlansTests: XCTestCase {
         XCTAssertNil(FreeCard.due(entitlement: .free, before: before, seen: true), "seen")
         XCTAssertNil(FreeCard.due(entitlement: .free, before: nil, seen: false), "a new install: nothing ended")
         let key = license(renewsAt: ended.addingTimeInterval(30 * 86_400))
-        for entitlement: Entitlement in [.trialing(daysRemaining: 3), .licensed(key), .grace(key), .overdue(key)] {
+        for entitlement: Entitlement in [.licensed(key), .grace(key), .overdue(key)] {
             XCTAssertNil(FreeCard.due(entitlement: entitlement, before: before, seen: false), "\(entitlement)")
         }
     }
@@ -277,7 +283,6 @@ final class AppleIntelligenceSetupTests: XCTestCase {
     func testOnIsTickedAndOffersNothing() {
         let row = AppleIntelligenceSetup.row(.ready)
         XCTAssertTrue(row.isOn)
-        XCTAssertNil(row.tag)
         XCTAssertNil(row.button)
         XCTAssertTrue(row.detail.hasPrefix("On."))
     }
@@ -287,7 +292,7 @@ final class AppleIntelligenceSetupTests: XCTestCase {
     func testSwitchedOffOpensSystemSettings() {
         let row = AppleIntelligenceSetup.row(.needsAppleIntelligence)
         XCTAssertFalse(row.isOn)
-        XCTAssertEqual(row.tag, "switched off")
+        XCTAssertTrue(row.detail.hasPrefix("Off."))
         XCTAssertEqual(row.button, .openSystemSettings)
         XCTAssertTrue(row.detail.contains("Turn it on in System Settings"))
         XCTAssertTrue(row.detail.contains("language or region"))
@@ -298,16 +303,14 @@ final class AppleIntelligenceSetupTests: XCTestCase {
     func testAMacThatCannotRunItIsToldWhatThatMeans() {
         let row = AppleIntelligenceSetup.row(.deviceNotEligible)
         XCTAssertFalse(row.isOn)
-        XCTAssertEqual(row.tag, "not on this Mac")
         XCTAssertNil(row.button)
-        XCTAssertTrue(row.detail.contains("On Free, calls get a transcript but no notes."))
-        XCTAssertTrue(row.detail.contains("Pro writes notes online on any Mac."))
+        XCTAssertTrue(row.detail.contains("named by the app and the time"))
+        XCTAssertTrue(row.detail.contains("Pro writes notes and to-dos online without it."))
     }
 
     func testStillDownloadingWorksOnceItFinishes() {
         let row = AppleIntelligenceSetup.row(.modelNotReady)
         XCTAssertFalse(row.isOn)
-        XCTAssertEqual(row.tag, "downloading")
         XCTAssertNil(row.button, "nothing to do but wait")
         XCTAssertTrue(row.detail.contains("once it finishes"))
     }
@@ -315,7 +318,6 @@ final class AppleIntelligenceSetupTests: XCTestCase {
     func testAReasonThisBuildDoesNotKnowGuessesNothing() {
         let row = AppleIntelligenceSetup.row(.unknown("something new"))
         XCTAssertFalse(row.isOn)
-        XCTAssertNil(row.tag)
         XCTAssertEqual(row.button, .openSystemSettings)
         XCTAssertFalse(row.detail.contains("something new"))
     }
@@ -334,6 +336,20 @@ final class AppleIntelligenceSetupTests: XCTestCase {
         for availability: ModelAvailability in [.ready, .needsAppleIntelligence, .modelNotReady, .unknown("x")] {
             XCTAssertTrue(AppleIntelligenceSetup.row(availability).detail.contains(AppleIntelligenceSetup.purpose),
                           "\(availability)")
+        }
+    }
+
+    /// SET-03: Free has not had notes written on the Mac since 2026-12-18,
+    /// so no line may promise them. On Free it names the call, and says so.
+    func testNoLinePromisesNotesOnTheMac() {
+        XCTAssertTrue(AppleIntelligenceSetup.purpose.contains("Names each call"))
+        let all: [ModelAvailability] = [.ready, .needsAppleIntelligence, .deviceNotEligible,
+                                        .modelNotReady, .unknown("x")]
+        for availability in all {
+            let detail = AppleIntelligenceSetup.row(availability).detail
+            XCTAssertFalse(detail.contains("Writes your call notes"), "\(availability)")
+            XCTAssertFalse(detail.contains("call notes work"), "\(availability)")
+            XCTAssertFalse(detail.contains("any Mac"), "\(availability): reads as more than one Mac")
         }
     }
 }

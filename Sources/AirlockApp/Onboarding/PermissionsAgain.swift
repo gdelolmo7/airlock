@@ -69,7 +69,9 @@ struct PermissionsAgainView: View {
                 Spacer()
                 Button("Later", action: onLater)
                     .keyboardShortcut(.cancelAction)
-                Button("Open System Settings", action: onOpenSettings)
+                // Airlock's own Settings, on Permissions: each row there
+                // has its own way to System Settings.
+                Button("Open Settings", action: onOpenSettings)
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
             }

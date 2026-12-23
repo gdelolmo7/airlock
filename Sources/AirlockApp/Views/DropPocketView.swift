@@ -82,10 +82,13 @@ struct DropPocketView: View {
         .onDisappear { uiState.pocketFrame = nil }
         // The same ground as the panel, over-drawn past the kit's black for the
         // same reason — see `NotchExpandedView`.
-        .background { appearance.surface.background.padding(-70) }
-        .environment(\.colorScheme, appearance.surface.colorScheme)
+        .background { appearance.shownSurface.background.padding(-70) }
+        .environment(\.colorScheme, appearance.shownSurface.colorScheme)
         .animation(MotionEffect.pointer, value: lit)
-        .animation(Motion.confirm.animation(reduceMotion: reduceMotion), value: note)
+        // Confirm, the bouncy one, only for a drop that took: a bounce on
+        // "That couldn't go on the shelf." read as success. A refusal swaps.
+        .animation((note?.ok == false ? Motion.swap : Motion.confirm).animation(reduceMotion: reduceMotion),
+                   value: note)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(note?.line ?? spoken)
     }
@@ -236,6 +239,9 @@ struct DropPocketView: View {
                     Image(systemName: note.ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                         .font(Theme.fixed(28, .semibold))
                         .foregroundStyle(tint)
+                        // The drop took: the tick settles in, the "it worked"
+                        // motion (review MOT-02). Not for a refusal.
+                        .modifier(SettlesIn(when: note.ok))
                     Text(note.line)
                         .font(Theme.fixed(17, .semibold))
                         .foregroundStyle(Theme.textPrimary)
@@ -543,5 +549,14 @@ private struct PocketFrameKey: PreferenceKey {
     static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
         let next = nextValue()
         if next.width > 0 { value = next }
+    }
+}
+
+/// `confirmsArrival()`, only when the thing that arrived is good news.
+private struct SettlesIn: ViewModifier {
+    let when: Bool
+
+    func body(content: Content) -> some View {
+        if when { content.confirmsArrival() } else { content }
     }
 }

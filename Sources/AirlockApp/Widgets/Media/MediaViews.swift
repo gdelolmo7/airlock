@@ -56,7 +56,6 @@ struct MediaSectionView: View {
             let player = media.idlePlayer
             let isRunning = media.runningPlayers.contains(player)
             IdlePlayerCard(
-                playerName: player.displayName,
                 button: MediaWidgetModel.dormantButton(player: player.displayName, isRunning: isRunning),
                 artwork: ArtworkView(url: nil, size: MediaCardMetrics.artworkSize, source: player),
                 onOpen: { media.openIdlePlayer() })
@@ -193,8 +192,9 @@ struct NowPlayingCard<Artwork: View, Timeline: View>: View {
                 .opacity(isPlaying ? 1 : 0.45)
                 .animation(Motion.swap.animation(reduceMotion: reduceMotion), value: isPlaying)
                 .onTapGesture(perform: onOpen)
+                .keyPressable(cornerRadius: 10, perform: onOpen)
                 .clickable()
-                .help("Open \(playerName)")
+                .notchHint("Open \(playerName)")
                 // The player is named here and nowhere else on this element:
                 // the badge on a cover is an unlabelled image.
                 .accessibilityElement(children: .ignore)
@@ -224,7 +224,7 @@ struct NowPlayingCard<Artwork: View, Timeline: View>: View {
                     .contentShape(Rectangle())
                     .onTapGesture(perform: onOpen)
                     .clickable()
-                    .help("\(title) — \(artist)\nOpen \(playerName)")
+                    .notchHint("\(title) — \(artist)\nOpen \(playerName)")
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(title), \(artist)")
                     .accessibilityAddTraits(.isButton)
@@ -245,7 +245,7 @@ struct NowPlayingCard<Artwork: View, Timeline: View>: View {
                                 .background(Circle().fill(Theme.textPrimary.opacity(0.12)))
                                 .contentShape(.circle)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.airlock)
                         .clickable()
                         .accessibilityLabel(isPlaying ? "Pause" : "Play")
                         .accessibilityValue(isPlaying ? "Playing" : "Paused")
@@ -270,7 +270,7 @@ struct NowPlayingCard<Artwork: View, Timeline: View>: View {
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.airlock(.pill()))
         .clickable()
         .accessibilityLabel(label)
     }
@@ -304,7 +304,7 @@ struct DormantTrackCard<Artwork: View>: View {
                     .font(Theme.chrome(14, .semibold))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
-                    .help(title)
+                    .notchHint(title)
                 Text(artist)
                     .font(Theme.chrome(12))
                     .foregroundStyle(Theme.textTertiary)
@@ -326,7 +326,7 @@ struct DormantTrackCard<Artwork: View>: View {
                     .background(Capsule().fill(Theme.textPrimary.opacity(0.10)))
                     .contentShape(.capsule)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.airlock)
             .clickable()
         }
         .modifier(HomeCardBackground())
@@ -338,8 +338,11 @@ struct DormantTrackCard<Artwork: View>: View {
 /// having lost its music card) and opens the player with one click — see
 /// `IdlePlayerChoice` for which one. The whole card is the button: there is
 /// nothing else on it to press. Values in, so the gallery draws this.
+///
+/// Under "Nothing playing" it says which players it follows (review WID-09):
+/// music in a browser, Podcasts or VLC left it saying "Nothing playing ·
+/// Spotify" while the sound was plainly on, which read as broken.
 struct IdlePlayerCard<Artwork: View>: View {
-    let playerName: String
     /// "Open Spotify", or "Show Spotify" while it is open with nothing loaded.
     let button: String
     let artwork: Artwork
@@ -359,7 +362,7 @@ struct IdlePlayerCard<Artwork: View>: View {
                         .font(Theme.chrome(14, .semibold))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
-                    Text(playerName)
+                    Text(MediaWidgetModel.followsLine)
                         .font(Theme.chrome(12))
                         .foregroundStyle(Theme.textTertiary)
                         .lineLimit(1)
@@ -376,10 +379,10 @@ struct IdlePlayerCard<Artwork: View>: View {
             .modifier(HomeCardBackground())
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.airlock)
         .clickable()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("Nothing playing"))
+        .accessibilityLabel(Text("Nothing playing. \(MediaWidgetModel.followsLine)"))
         .accessibilityHint(Text(button))
         .accessibilityAddTraits(.isButton)
     }

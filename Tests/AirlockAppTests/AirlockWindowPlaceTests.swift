@@ -1,3 +1,4 @@
+import AirlockTestSupport
 import XCTest
 import AirlockCore
 @testable import AirlockApp
@@ -7,16 +8,17 @@ import AirlockCore
 @MainActor
 final class AirlockWindowPlaceTests: XCTestCase {
     private var defaults: UserDefaults!
-    private let suite = "AirlockWindowPlaceTests"
+    private var store: TestDefaults!
 
     override func setUp() {
         super.setUp()
-        UserDefaults().removePersistentDomain(forName: suite)
-        defaults = UserDefaults(suiteName: suite)
+        store = TestDefaults("AirlockWindowPlaceTests")
+        defaults = store.defaults
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
+        store.remove()
+        store = nil
         super.tearDown()
     }
 

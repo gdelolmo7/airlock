@@ -11,7 +11,8 @@ import Observation
 /// leaves the list at once, not at the next open.
 ///
 /// Holds what `CallsCard.rows` keeps and nothing more: names, times, to-do
-/// and people counts, and how many calls this week. The records it reads to get them are dropped with the read.
+/// and people counts, and how many calls this week, read from the meetings index (`MeetingIndex`),
+/// which reads a call's record again only when its files changed.
 @MainActor
 @Observable
 final class RecentCalls {
@@ -55,9 +56,11 @@ final class RecentCalls {
         loading?.cancel()
         loading = Task { [weak self] in
             let found = await Task.detached(priority: .utility) {
-                let calls = store.calls()
-                return (rows: CallsCard.rows(from: calls, live: live) { store.notesPage(in: $0) },
-                        week: CallsCard.thisWeek(calls, live: live))
+                // The index, not every call's whole record (review CALL-14):
+                // this runs every time the panel opens on the tab.
+                let calls = store.listings()
+                return (rows: CallsCard.rows(listings: calls, live: live),
+                        week: CallsCard.thisWeek(listings: calls, live: live))
             }.value
             guard !Task.isCancelled, let self else { return }
             if found.rows != rows { rows = found.rows }

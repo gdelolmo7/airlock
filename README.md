@@ -62,7 +62,7 @@ Hooks **fail open**: if the app isn't running, your agent is unaffected.
 | Agent | Events | Approvals |
 |---|---|---|
 | **Claude Code** | full hook set, schema-verified | inline Approve / Deny / Always + policy engine |
-| **Codex** | SessionStart / UserPromptSubmit / Stop (hooks are observational per Codex docs) | surfaced as "approve in terminal" attention; no fake buttons |
+| **Codex** | SessionStart / UserPromptSubmit / Stop (hooks are observational per Codex docs) | answered in Codex's own terminal; Airlock can't tell when Codex is waiting for you |
 
 Adding an agent = one `AgentIntegration` conformer + one registry line — both
 existing integrations share the Claude-style payload decoder the ecosystem

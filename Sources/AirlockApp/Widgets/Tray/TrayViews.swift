@@ -35,6 +35,10 @@ struct TraySectionView: View {
     /// The selection box being dragged, and what was selected when it started.
     @State private var box: CGRect?
     @State private var boxBefore: Set<String> = []
+    /// "Clear" pressed once: it says "Sure?" for 3 seconds, like the
+    /// clipboard's own Clear. A moved file may be the only copy, so emptying
+    /// the shelf takes two clicks (review WID-05).
+    @State private var confirmingClear = false
 
     /// The shelf's own frame, padding included, so a box can start in the
     /// margin around the tiles as well as between them.
@@ -48,7 +52,10 @@ struct TraySectionView: View {
     /// this, exactly as the cutout's catcher already did.
     private var isDropTarget: Bool { uiState.isDropTargeted && !uiState.isDraggingOut }
 
-    private static let tileTransition = AnyTransition.scale(scale: 0.85).combined(with: .opacity)
+    /// A tile scales in; under Reduce Motion it only fades (MOT-04).
+    private var tileTransition: AnyTransition {
+        reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity)
+    }
 
     /// Set only while a refused drag hovers — red, with the reason.
     private var rejection: String? { uiState.dropRejection }
@@ -98,7 +105,9 @@ struct TraySectionView: View {
             if let rejection {
                 // Replaces the grid rather than sitting above it: the answer to
                 // "why didn't that work" should be the only thing you see.
-                notice(rejection, dismiss: nil)
+                // A "no entry" sign, so the refusal is not carried by the
+                // outline turning red alone (review A11Y-09).
+                notice(rejection, icon: "nosign", dismiss: nil)
                     .padding(.vertical, 10)
             } else {
                 // Above the grid, not instead of it. This used to live in the
@@ -122,7 +131,7 @@ struct TraySectionView: View {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
                         ForEach(tray.items) { item in
                             TrayTileView(item: item)
-                                .transition(Self.tileTransition)
+                                .transition(tileTransition)
                         }
                         // Same geometry as a real tile, so the grid does not
                         // jump when the file lands and one replaces the other.
@@ -170,7 +179,14 @@ struct TraySectionView: View {
             }
         }
         .coordinateSpace(name: Self.boxSpace)
-        .onPreferenceChange(TileFramesKey.self) { frames in tileFrames = frames }
+        .onPreferenceChange(TileFramesKey.self) { frames in
+            tileFrames = frames
+            // How many tiles a row holds, for the up and down arrows
+            // (`GridCursor`): the grid is adaptive, so only its layout knows.
+            let top = frames.values.map(\.minY).min() ?? 0
+            let columns = max(frames.values.filter { abs($0.minY - top) < 1 }.count, 1)
+            if uiState.shelfColumns != columns { uiState.shelfColumns = columns }
+        }
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(isDropTarget ? accent.opacity(0.14) : Theme.rowFill)
@@ -190,8 +206,9 @@ struct TraySectionView: View {
     /// The difference is the X: a rejection lives exactly as long as the drag
     /// hovering over the panel, while an error outlives the thing it is about
     /// and would otherwise sit there for the rest of the session.
-    private func notice(_ message: String, dismiss: (() -> Void)?) -> some View {
-        ProblemCard(sentence: message, tone: dismiss == nil ? .needs : .stopped,
+    private func notice(_ message: String, icon: String = "exclamationmark.circle",
+                        dismiss: (() -> Void)?) -> some View {
+        ProblemCard(icon: icon, sentence: message, tone: dismiss == nil ? .needs : .stopped,
                     button: dismiss == nil ? nil : String(localized: "Close"), action: dismiss)
     }
 
@@ -245,11 +262,13 @@ struct TraySectionView: View {
             }
             .buttonStyle(.plain)
             .clickable()
-            .help("Adds whatever is selected in Finder, leaving the originals in place.")
+            .notchHint("Adds whatever is selected in Finder, leaving the originals in place.")
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, minHeight: 64)
-        .help("Dropping a file moves it here. Hold Option while you drop to leave the original where it is.")
+        .notchHint(tray.dropMode == .copy
+              ? "Dropping a file copies it here and leaves the original where it is."
+              : "Dropping a file moves it here. Hold Option while you drop to leave the original where it is.")
     }
 
     private var footer: some View {
@@ -258,17 +277,39 @@ struct TraySectionView: View {
                 .font(Theme.chrome(10))
                 .foregroundStyle(Theme.textTertiary)
             Spacer()
+            // The one way in without a drag stays once the shelf has a file
+            // (review WID-15): it used to live on the empty shelf alone.
+            Button("Add selection") { Task { await tray.addFinderSelection() } }
+                .buttonStyle(.plain)
+                .clickable()
+                .font(Theme.chrome(10, .medium))
+                .foregroundStyle(Theme.textSecondary)
+                .notchHint("Adds whatever is selected in Finder, leaving the originals in place.")
             Button("Open folder") { tray.openFolder() }
                 .buttonStyle(.plain)
                 .clickable()
                 .font(Theme.chrome(10, .medium))
                 .foregroundStyle(Theme.textSecondary)
-            Button("Clear") { tray.clear() }
+            Button(confirmingClear ? "Sure?" : "Clear") {
+                if confirmingClear {
+                    tray.clear()
+                    confirmingClear = false
+                } else {
+                    confirmingClear = true
+                }
+            }
                 .buttonStyle(.plain)
                 .clickable()
                 .font(Theme.chrome(10, .medium))
-                .foregroundStyle(Theme.textSecondary)
-                .help("Moves everything to the Trash — recoverable from there.")
+                .foregroundStyle(confirmingClear ? Theme.danger : Theme.textSecondary)
+                .notchHint("Moves everything to the Trash — recoverable from there.")
+        }
+        // Two clicks, not a dialog — but the armed state must not linger and
+        // catch a later, unrelated click.
+        .task(id: confirmingClear) {
+            guard confirmingClear else { return }
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            confirmingClear = false
         }
     }
 
@@ -355,29 +396,43 @@ private struct TrayRailView: View {
         .animation(MotionEffect.pointer, value: uiState.overRailDestination)
     }
 
+    /// A button as well as a place to drop (review WID-15): drawn as one,
+    /// it took only drags, and a click did nothing. A click acts on the
+    /// selected files (`TrayModel.railPressed`), and says so when there are
+    /// none. Drops still land by where they are let go (`TrayRailLayout`);
+    /// a button takes no drop of its own.
     private func box(_ destination: TrayRailDestination) -> some View {
         let on = isTargeted(destination)
         // Warm, not blue, for the two that change your files; AirDrop does not.
         let lit = destination.isDestructive ? Theme.needs : Theme.running
-        return HStack(spacing: 7) {
-            Image(systemName: destination.symbol)
-                .font(.system(size: 12))
-            Text(destination.label)
-                .font(Theme.chrome(11.5, .semibold))
-                .lineLimit(1)
+        return Button { tray.railPressed(destination) } label: {
+            HStack(spacing: 7) {
+                Image(systemName: destination.symbol)
+                    .font(.system(size: 12))
+                Text(destination.label)
+                    .font(Theme.chrome(11.5, .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(on ? lit : Theme.textSecondary)
+            .frame(maxWidth: .infinity)
+            .frame(height: TrayRailMetrics.height)
+            .background(DropCard(lit: on, tint: lit, radius: 12))
+            .contentShape(.rect)
         }
-        .foregroundStyle(on ? lit : Theme.textSecondary)
-        .frame(maxWidth: .infinity)
-        .frame(height: TrayRailMetrics.height)
-        .background(DropCard(lit: on, tint: lit, radius: 12))
-        .help(help(destination))
+        .buttonStyle(.plain)
+        .clickable()
+        .notchHint(help(destination))
     }
 
     private func help(_ destination: TrayRailDestination) -> LocalizedStringKey {
-        switch destination {
-        case .airDrop: "Drop a file here to AirDrop it — it isn't shelved, and the original stays where it is."
-        case .downloads: "Drag a shelf item here to move it to your Downloads folder."
-        case .trash: "Drag a shelf item here to put it in the Trash — recoverable from there."
+        // An empty shelf has nothing to select: AirDrop is a place to drop.
+        guard hasDestinations else {
+            return "Drop a file here to AirDrop it — it isn't shelved, and the original stays where it is."
+        }
+        return switch destination {
+        case .airDrop: "Sends the selected files with AirDrop. You can also drop a file here to send it without shelving it."
+        case .downloads: "Moves the selected files to your Downloads folder. You can also drag a shelf item here."
+        case .trash: "Puts the selected files in the Trash, recoverable from there. You can also drag a shelf item here."
         }
     }
 
@@ -585,9 +640,6 @@ enum TrayTileDetails {
             : String(localized: "Folder · \(TrayFormat.size(item.size))")
     }
 
-    /// What the tile under an arriving file says, where a size will go.
-    static let arrivingSubtitle = String(localized: "Adding…")
-
     /// The tooltip. The gesture is the one thing that is always true, so it is
     /// what remains when both facts are missing.
     static func help(for item: TrayItem) -> String {
@@ -723,7 +775,7 @@ private struct TrayTileView: View {
         }
         // The name is already drawn under the tile, so the tooltip carries what
         // the tile cannot show instead of repeating it.
-        .help(TrayTileDetails.help(for: item))
+        .notchHint(TrayTileDetails.help(for: item))
         // `.ignore`, because the parts are a picture with no name and a label
         // that says nothing about being a file. Without this a tile reads as an
         // unlabelled image sitting next to some text.
@@ -791,7 +843,7 @@ private struct TrayTileView: View {
                 tray.remove(item)
             }
             .clickable()
-            .help("Remove — moves it to the Trash")
+            .notchHint("Remove — moves it to the Trash")
     }
 
 }
@@ -927,7 +979,7 @@ final class TrayDragOutLayer: NSView, NSDraggingSource {
     /// It answers only for the left mouse-down that could begin a drag.
     /// Everything else — hover tracking, the tooltip, the right-click that opens
     /// the context menu — hit-tests through to the SwiftUI content underneath,
-    /// which is what keeps `onHover`, `.help` and `.contextMenu` working exactly
+    /// which is what keeps `onHover`, `.notchHint` and `.contextMenu` working exactly
     /// as they did. `NSApp.currentEvent` is the event being dispatched right
     /// now, which is what makes the question answerable at all.
     ///
@@ -1069,19 +1121,24 @@ final class TrayDragOutLayer: NSView, NSDraggingSource {
 /// now, so without this the shelf sits unchanged for however long a large file
 /// takes and the drop reads as having missed.
 ///
-/// It says "adding" rather than "moving" or "copying" on purpose: which of the
-/// two this is can still change while the tile is on screen, because a move a
-/// read-only source refuses falls back to a copy.
+/// It says what is happening and how far (review WID-04): "Moving", "Copying"
+/// or "Making", with a ring once the work knows its size, and an x that stops
+/// it. It used to be three dots and "Adding…" for everything, a 4 GB copy and
+/// a film being converted alike, and nothing could stop either.
 private struct TrayIngestingTileView: View {
     let name: String
+    @Environment(TrayModel.self) private var tray
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var arrival: ShelfArrival { tray.arrivals[name] ?? ShelfArrival(verb: .making) }
 
     var body: some View {
         VStack(spacing: 4) {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.white.opacity(0.05))
                 .frame(height: 56)
-                .overlay { WaitingIndicator(words: String(localized: "Adding \(name)…"), dotsOnly: true)
- }
+                .overlay { progress }
+                .overlay(alignment: .topTrailing) { stopButton }
 
             // The real tile's two lines, in the real tile's frame: with the
             // name alone it was shorter, and the grid centred it lower than the
@@ -1092,16 +1149,55 @@ private struct TrayIngestingTileView: View {
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(2, reservesSpace: true)
                     .truncationMode(.middle)
-                Text(TrayTileDetails.arrivingSubtitle)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 2)
+                Text(arrival.words)
                     .font(Theme.chrome(9))
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(1)
+                    .monospacedDigit()
+                    .padding(.horizontal, 4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .help("Adding \(name)…")
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name), adding")
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(name), \(arrival.words)")
+    }
+
+    /// A ring once the work knows how far it is; the dots until then, and
+    /// for work that never can (written-out words, a PDF being joined).
+    @ViewBuilder private var progress: some View {
+        if let fraction = arrival.fraction {
+            ZStack {
+                Circle().stroke(Theme.wash(0.1, high: 0.4), lineWidth: 2.5)
+                Circle()
+                    .trim(from: 0, to: max(0.03, min(1, fraction)))
+                    .stroke(Theme.running, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: 22, height: 22)
+            .animation(MotionEffect.reading(reduceMotion: reduceMotion), value: fraction)
+            .accessibilityHidden(true)
+        } else {
+            WaitingIndicator(words: arrival.words, dotsOnly: true)
+        }
+    }
+
+    /// Always shown, not on hover: a long copy is exactly when the pointer
+    /// is somewhere else, and the tile has no other use to keep clear for.
+    private var stopButton: some View {
+        Button { tray.stopArriving(name) } label: {
+            Image(systemName: "xmark.circle.fill")
+                .font(.system(size: 12))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(Theme.textPrimary, Color.black.opacity(0.55))
+                .frame(width: 20, height: 20)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .notchHint("Stop")
+        .accessibilityLabel("Stop")
     }
 }
 

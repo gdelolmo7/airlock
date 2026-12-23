@@ -55,13 +55,19 @@ struct SystemStatsContent: View {
                          // memory is only worth a colour much later than the CPU.
                          tint: LoadRing.tint(stats?.memoryPercent ?? 0, busyAt: 88, fullAt: 95),
                          detail: stats.map {
-                             String(format: String(localized: "%.1f of %.0f GB in use"), $0.memoryUsedGB, $0.memoryTotalGB)
+                             Self.memoryInUse(used: $0.memoryUsedGB, total: $0.memoryTotalGB)
                          } ?? String(localized: "Memory"))
             }
             .padding(.top, 10)
             CPUByAppView(apps: apps)
         }
         .modifier(HomeCardBackground())
+    }
+
+    /// "7.5 of 16 GB in use", with the decimal mark of the Mac's region
+    /// ("7,5" in Spain), not always a point.
+    static func memoryInUse(used: Double, total: Double, locale: Locale = .current) -> String {
+        String(format: String(localized: "%.1f of %.0f GB in use"), locale: locale, used, total)
     }
 }
 
@@ -118,7 +124,7 @@ private struct LoadRing: View {
                     .font(Theme.chrome(11.5, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .monospacedDigit()
-                    .contentTransition(.numericText(value: clamped))
+                    .rollingDigits(clamped)
                     .animation(reduceMotion ? nil : MotionEffect.ringGlide, value: Int(clamped.rounded()))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -139,7 +145,7 @@ private struct LoadRing: View {
         .onChange(of: clamped) { _, next in
             withAnimation(reduceMotion ? nil : MotionEffect.ringGlide) { drawn = next }
         }
-        .help(percent == nil ? "\(label): measuring" : "\(label): \(figure) · \(detail)")
+        .notchHint(percent == nil ? "\(label): measuring" : "\(label): \(figure) · \(detail)")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(percent == nil ? "Measuring" : "\(Int(clamped.rounded())) percent, \(detail)")
@@ -282,7 +288,7 @@ private struct CPUByAppView: View {
                 .font(Theme.chrome(10, .medium))
                 .foregroundStyle(tint)
                 .monospacedDigit()
-                .contentTransition(.numericText(value: Double(row.percent)))
+                .rollingDigits(Double(row.percent))
         }
         .frame(height: rowHeight)
         .accessibilityElement(children: .ignore)

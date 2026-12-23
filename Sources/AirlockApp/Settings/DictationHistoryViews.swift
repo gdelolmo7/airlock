@@ -13,6 +13,7 @@ struct DictationHistoryRow: View {
             LookButton("Open…") { showing = true }
                 .disabled(dictation.history.entries.isEmpty)
         }
+        .settingsAnchor(.pastDictations)
         .onAppear { dictation.history.loadIfNeeded() }
         .sheet(isPresented: $showing) {
             DictationHistorySheet { showing = false }

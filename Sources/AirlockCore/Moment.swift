@@ -36,6 +36,10 @@ public enum Moment: String, CaseIterable, Sendable {
     /// stop). Announced only while they are scrolling, never for content
     /// that grows into place.
     case scrolledToEnd
+    /// A waiting request has one minute left before it goes back to its
+    /// terminal (A11Y-08's reminder). Once per request, and never for one
+    /// that arrived with a minute or less to go.
+    case gateLastMinute
 
     /// The inventory row, so a log line can be looked up in the table.
     public var row: String {
@@ -60,6 +64,7 @@ public enum Moment: String, CaseIterable, Sendable {
         case .usageLimitClose: "M22"
         case .outputSwitched: "M23"
         case .scrolledToEnd: "M25"
+        case .gateLastMinute: "M26"
         }
     }
 }

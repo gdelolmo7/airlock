@@ -212,7 +212,9 @@ final class PolicyStoreEditingTests: XCTestCase {
     func testAppendAllowRuleStillBehaves() throws {
         XCTAssertTrue(try store.appendAllowRule("Bash(swift build)", projectRoot: nil))
         XCTAssertFalse(try store.appendAllowRule("Bash(swift build)", projectRoot: nil))
-        // And a rule the starter template already ships is likewise a no-op.
-        XCTAssertFalse(try store.appendAllowRule("Bash(git status)", projectRoot: nil))
+        // The file it created holds that rule alone: the starter rules are
+        // not there to make a second one a no-op.
+        XCTAssertTrue(try store.appendAllowRule("Bash(git status)", projectRoot: nil))
+        XCTAssertEqual(Set(store.load(projectRoot: nil).policy.allow.map(\.text)), ["Bash(swift build)", "Bash(git status)"])
     }
 }

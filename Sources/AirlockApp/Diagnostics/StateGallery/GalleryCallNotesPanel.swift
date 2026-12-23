@@ -30,7 +30,10 @@ enum GalleryCallNotesPanel {
                 banner(.offering(meet()), event: weekly, notesPlace: .needsAppleIntelligence)
             },
             GalleryState("K13c", area, "Panel: notes offered, Free on a Mac that can't write notes") {
-                banner(.offering(meet()), event: weekly, notesPlace: .transcriptOnly(.upgrade))
+                banner(.offering(meet()), event: weekly, notesPlace: .transcriptOnly(.upgrade), locks: true)
+            },
+            GalleryState("K13k", area, "Panel: notes offered, your own Claude key saved") {
+                banner(.offering(meet()), event: weekly, notesPlace: .ownKey)
             },
             GalleryState("K14", area, "Panel: \"Always\" counting down to the notes") {
                 banner(.startingSoon(meet(), startsAt: Date().addingTimeInterval(MeetingNotesFlow.countdown)),
@@ -40,6 +43,12 @@ enum GalleryCallNotesPanel {
                 let call = meet(since: 25)
                 return banner(.recording(call, since: call.startedAt),
                               record: record(of: call, event: weekly, said: opening))
+            },
+            GalleryState("K15c", area, "Panel: notes started by \"Always\", the heads-up says how to turn it off") {
+                let call = meet(since: 25)
+                return banner(.recording(call, since: call.startedAt),
+                              record: record(of: call, event: weekly, said: opening))
+                    .defaultAppStorage(GalleryMeetings.settings("every-call", [MeetingNotesModel.autoStartKey: true]))
             },
             GalleryState("K15a", area, "Panel: notes start, both sides heard") {
                 let call = meet(since: 6)
@@ -165,7 +174,8 @@ enum GalleryCallNotesPanel {
                                                         call: call, at: RunningTime.now() - fromLimit(-4)))
             },
             GalleryState("K92", area, "Panel: Free, notes stopped at \(limit) min, writing") {
-                banner(.writing(faceTime(since: fromLimit(1))), stoppedAtLimit: true, event: withAna)
+                banner(.writing(faceTime(since: fromLimit(1))), stoppedAtLimit: true, event: withAna,
+                       notesPlace: .transcriptOnly(.upgrade))
             },
             GalleryState("K93", area, "Panel: Free, notes ready after stopping at \(limit) min") {
                 let call = meet(since: fromLimit(11))
@@ -191,7 +201,8 @@ enum GalleryCallNotesPanel {
                               locks: true)
             },
             GalleryState("K99b", area, "Panel: Free, locked past \(limit) min, writing") {
-                banner(.writing(faceTime(since: fromLimit(12))), locked: true, event: withAna, locks: true)
+                banner(.writing(faceTime(since: fromLimit(12))), locked: true, event: withAna,
+                       notesPlace: .transcriptOnly(.upgrade), locks: true)
             },
             GalleryState("K99c", area, "Panel: Free, notes ready, the last 11 minutes kept") {
                 let call = meet(since: fromLimit(11))

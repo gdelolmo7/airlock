@@ -97,6 +97,17 @@ public struct MeetingStore: Sendable {
         }
     }
 
+    /// Both pages without the line that says how much of the call the
+    /// notes cover (`MeetingFiles.withoutCoverLine`): the call is whole now.
+    public func dropCoverLine(in folder: URL) throws {
+        for name in [Self.notesAsWrittenName, MeetingFiles.notesName] {
+            let url = folder.appendingPathComponent(name)
+            guard let page = try? String(contentsOf: url, encoding: .utf8) else { continue }
+            let kept = MeetingFiles.withoutCoverLine(page)
+            if kept != page { try write(Data(kept.utf8), to: url) }
+        }
+    }
+
     /// Both pages without the line that says they will be written online.
     public func dropWaitingLine(in folder: URL) throws {
         try setWaitingLine(for: nil, in: folder)

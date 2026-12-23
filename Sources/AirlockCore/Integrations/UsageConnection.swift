@@ -55,7 +55,7 @@ public struct UsageConnection: Sendable {
     /// Reads the settings file, so it belongs at launch or on an explicit
     /// refresh — never inside a SwiftUI body.
     public func state() -> State {
-        guard hooks.status() == .installed else { return .hooksMissing }
+        guard hooks.status().hasOurEntries else { return .hooksMissing }
         return statusLine.isInstalled() ? .connected : .replaced
     }
 
@@ -72,8 +72,16 @@ public struct UsageConnection: Sendable {
     /// launch does not put it back.
     @discardableResult
     public func sync(wantsUsage: Bool, bridgeBinaryPath: String?) -> Change {
-        guard hooks.status() == .installed else { return .none }
         do {
+            // Disconnected, yet the bridge is still there: an older build's
+            // Disconnect left it behind (Disconnect now takes it out with the
+            // hooks). It is ours and nothing reads it, so it comes out, giving
+            // their own status line back — never the other way round.
+            guard hooks.status().hasOurEntries else {
+                guard statusLine.isInstalled() else { return .none }
+                try statusLine.uninstall()
+                return .disconnected
+            }
             switch (wantsUsage, statusLine.isInstalled()) {
             case (true, false):
                 guard let bridgeBinaryPath else {

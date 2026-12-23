@@ -65,6 +65,21 @@ enum GallerySettings {
             GalleryState("X6a", area, "General: language", ground: .window, width: paneWidth) {
                 LookColumn { LanguageRow() }
             },
+            GalleryState("X6b", area, "General: move, reset or remove, and what each carries", ground: .window,
+                         width: paneWidth) {
+                LookColumn {
+                    MoveResetRemoveRows()
+                    ForEach(MoveResetRemoveRows.notes, id: \.self) { LookNote($0) }
+                }
+                .environment(SettingsModel(previewing: []))
+                .environment(LicenseModel(previewing: .free))
+            },
+            // Only drawn: its button runs nothing here, the sheet's actions
+            // are closures and these do nothing.
+            GalleryState("X6c", area, "General: Remove Airlock from this Mac?, with a licence to free",
+                         ground: .window, width: 440) {
+                RemoveAirlockSheet(holdsLicence: true, onSaveFirst: {}, onRemove: { nil }, onCancel: {})
+            },
             GalleryState("X42", area, "Window layouts: switched off, the Switch on card", ground: .window,
                          width: paneWidth) {
                 addOn(.windowLayouts, AddOnPreview(isOn: false)) { WindowLayoutsPane() }
@@ -88,7 +103,7 @@ enum GallerySettings {
             },
             GalleryState("X42d", area, "Meeting notes: on, microphone refused", ground: .window,
                          width: paneWidth) {
-                voice(.meetingNotes, moreOptions: false, height: 720, store: callNotesStore,
+                voice(.meetingNotes, moreOptions: false, height: 890, store: callNotesStore,
                       preview: AddOnPreview(missing: [.microphone]))
             },
             GalleryState("X42e", area, "Meeting notes: switched off", ground: .window, width: paneWidth) {
@@ -123,7 +138,7 @@ enum GallerySettings {
             },
             GalleryState("X15a", area, "Meeting notes: Catalan on calls, a language only dictation knows",
                          ground: .window, width: paneWidth) {
-                voice(.meetingNotes, moreOptions: true, height: 1300, store: catalanCallsStore, callListeners: catalanListeners)
+                voice(.meetingNotes, moreOptions: true, height: 1470, store: catalanCallsStore, callListeners: catalanListeners)
             },
             // Dictation types either way; only the tidy-up is out of reach,
             // and it says so with the way to turn it on.
@@ -173,9 +188,13 @@ enum GallerySettings {
                          width: paneWidth) {
                 agents(mixed, policy: brokenPolicy, advanced: true)
             },
-            GalleryState("X29a", area, "Permissions: \"Ask for everything\", all allowed", ground: .window,
+            GalleryState("X29a", area, "Permissions: \"Ask for what Airlock uses\", all allowed", ground: .window,
                          width: paneWidth) {
                 permissions(allowed, sweep: .ran, height: 1240)
+            },
+            GalleryState("X29d", area, "Permissions: the one-click ask done, Accessibility left to its own row",
+                         ground: .window, width: paneWidth) {
+                permissions(allowed.with { $0.accessibility = .notAllowed }, sweep: .ran, height: 1300)
             },
             GalleryState("X29b", area, "Permissions: other side of calls refused, Screenshot not allowed",
                          ground: .window, width: paneWidth) {
@@ -230,11 +249,20 @@ enum GallerySettings {
             },
             GalleryState("X41", area, "Meeting notes: on, with Open past calls", ground: .window,
                          width: paneWidth) {
-                voice(.meetingNotes, moreOptions: false, height: 720, store: callNotesStore)
+                voice(.meetingNotes, moreOptions: false, height: 890, store: callNotesStore)
+            },
+            // How many calls are kept, how much room, where, and a way there
+            // (review CALL-15).
+            GalleryState("X41h", area, "Meeting notes: past calls, how many, how much room and where", ground: .window,
+                         width: paneWidth) {
+                voice(.meetingNotes, moreOptions: false, height: 890, store: callNotesStore,
+                      pastCalls: PastCallsFolder(holding: MeetingStore.Holding(calls: 214, bytes: 38_400_000),
+                                                 place: MeetingStore(root: URL(fileURLWithPath: "/Users/you/Airlock/Meetings"))
+                                                     .place(home: URL(fileURLWithPath: "/Users/you"))))
             },
             GalleryState("X41a", area, "Meeting notes: on, words to know as a line to the Words page", ground: .window,
                          width: paneWidth) {
-                voice(.meetingNotes, moreOptions: false, height: 740, store: callNotesStore,
+                voice(.meetingNotes, moreOptions: false, height: 910, store: callNotesStore,
                       knownWords: ["Brightwell", "Velaroja", "Quintela", "Rosamar Ortiz", "Zentrix CRM"])
             },
             GalleryState("X43", area, "Words: one list for dictation and calls", ground: .window,
@@ -249,33 +277,33 @@ enum GallerySettings {
             },
             GalleryState("X41b", area, "Meeting notes: on Free, notes written online carry a Pro tag", ground: .window,
                          width: paneWidth) {
-                voice(.meetingNotes, moreOptions: false, height: 760, store: callNotesStore,
+                voice(.meetingNotes, moreOptions: false, height: 930, store: callNotesStore,
                       license: LicenseModel(previewing: .free))
             },
             GalleryState("X41c", area, "Meeting notes: the voice model downloading", ground: .window,
                          width: paneWidth) {
-                voice(.meetingNotes, moreOptions: false, height: 800, store: callNotesStore,
+                voice(.meetingNotes, moreOptions: false, height: 970, store: callNotesStore,
                       license: LicenseModel(previewing: .licensed(plusLicence)), voiceDownload: .downloading(0.42))
             },
             GalleryState("X41d", area, "Meeting notes: the voice model didn't download", ground: .window,
                          width: paneWidth) {
-                voice(.meetingNotes, moreOptions: false, height: 800, store: callNotesStore,
+                voice(.meetingNotes, moreOptions: false, height: 970, store: callNotesStore,
                       license: LicenseModel(previewing: .licensed(plusLicence)), voiceDownload: .failed)
             },
             GalleryState("X41g", area, "Meeting notes: the voice model waiting for Wi-Fi (Download now)",
                          ground: .window, width: paneWidth) {
-                voice(.meetingNotes, moreOptions: false, height: 800, store: callNotesStore,
+                voice(.meetingNotes, moreOptions: false, height: 970, store: callNotesStore,
                       license: LicenseModel(previewing: .licensed(plusLicence)), voiceDownload: .failed,
                       voiceHold: .chargedNetwork)
             },
             GalleryState("X41e", area, "Meeting notes: voices told apart", ground: .window,
                          width: paneWidth) {
-                voice(.meetingNotes, moreOptions: false, height: 800, store: callNotesStore,
+                voice(.meetingNotes, moreOptions: false, height: 970, store: callNotesStore,
                       license: LicenseModel(previewing: .licensed(plusLicence)), voiceDownload: .ready)
             },
             GalleryState("X41f", area, "Meeting notes: remembering three people's voices", ground: .window,
                          width: paneWidth) {
-                voice(.meetingNotes, moreOptions: false, height: 960, store: rememberingStore,
+                voice(.meetingNotes, moreOptions: false, height: 1130, store: rememberingStore,
                       license: LicenseModel(previewing: .licensed(plusLicence)), voiceDownload: .ready,
                       rememberedPeople: [.you, VoiceBook.Who(name: "Marc"), VoiceBook.Who(name: "Núria")])
             },
@@ -381,7 +409,7 @@ enum GallerySettings {
                           .init("Accessibility", .allowed), .init("Input Monitoring", inputMonitoring),
                           .init("Audio capture", .asksOnFirstUse)],
             hooks: [.init("Claude Code", .installed), .init("Codex", .notInstalled)],
-            updater: .configured(automaticChecks: true), license: .trial(daysRemaining: 10),
+            updater: .configured(automaticChecks: true), license: .free,
             widgets: [.init("Agents", isEnabled: true), .init("Calendar", isEnabled: true)],
             secureInput: .off)
         return LookColumn {
@@ -454,9 +482,15 @@ enum GallerySettings {
                               voiceDownload: CallVoiceDownload.State = .idle,
                               voiceHold: VoiceDownloadHold? = nil,
                               rememberedPeople: [VoiceBook.Who] = [],
+                              pastCalls: PastCallsFolder? = nil,
                               preview: AddOnPreview = AddOnPreview()) -> some View {
         let dictation = DictationModel()
         dictation.previewCleanupAvailability = model
+        let settings = SettingsModel(previewing: [])
+        if let pastCalls {
+            settings.pastCallsFolderShown = pastCalls
+            settings.onShowCallsFolder = {}
+        }
         return DictationPane(part: part, moreOptions: moreOptions, callListeners: callListeners,
                              knownWords: knownWords, voiceDownload: voiceDownload, voiceHold: voiceHold,
                              rememberedPeople: rememberedPeople)
@@ -464,7 +498,7 @@ enum GallerySettings {
             .environment(\.lookPane, part == .dictation ? .voice : .callNotes)
             .environment(dictation)
             .environment(license)
-            .environment(SettingsModel(previewing: []))
+            .environment(settings)
             .defaultAppStorage(store)
             .frame(height: height)
     }

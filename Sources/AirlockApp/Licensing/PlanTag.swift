@@ -68,7 +68,7 @@ struct PlanTagButton: View {
         Button(action: reveal) { PlanTag(plan) }
             .buttonStyle(.plain)
             .clickable()
-            .help("Comes with \(plan.label). Opens Plans.")
+            .notchHint("Comes with \(plan.label). Opens Plans.")
             .accessibilityLabel("\(plan.label) plan")
             .accessibilityHint("Opens Plans")
     }

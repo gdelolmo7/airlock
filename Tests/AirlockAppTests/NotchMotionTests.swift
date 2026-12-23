@@ -8,6 +8,16 @@ import XCTest
 /// the kit: Open growing, Close shrinking, calm under Reduce Motion.
 final class NotchMotionTests: XCTestCase {
 
+    /// Reduce Motion stops the shape growing out of the notch (review MOT-04,
+    /// kit modification 6). Without it the timing was calm and the zoom the
+    /// same.
+    func testReduceMotionStopsTheShapeGrowing() {
+        for growing in [true, false] {
+            XCTAssertTrue(NotchMotion.transitionConfiguration(reduceMotion: true, growing: growing).calmGeometry)
+            XCTAssertFalse(NotchMotion.transitionConfiguration(reduceMotion: false, growing: growing).calmGeometry)
+        }
+    }
+
     func testOpeningIsOpenAndClosingIsClose() {
         let config = NotchMotion.transitionConfiguration(reduceMotion: false)
         XCTAssertEqual(config.openingAnimation, Motion.open.animation(reduceMotion: false))

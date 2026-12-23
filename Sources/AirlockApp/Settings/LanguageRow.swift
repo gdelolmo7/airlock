@@ -44,7 +44,7 @@ struct LanguageRow: View {
 
     /// What "Automatic" means, said once, so nobody has to guess.
     private static var subtitle: String {
-        String(localized: "Automatic follows your Mac: Spanish if your Mac is in Spanish, English otherwise.")
+        String(localized: "Automatic follows your Mac: Spanish if your Mac is in Spanish or Catalan, English otherwise.")
     }
 
     /// "English" and "Español" are written in their own language, so either
@@ -60,7 +60,7 @@ struct LanguageRow: View {
     /// Opens a fresh copy once this one has gone, then quits. A quit that is
     /// called off (a call still taking notes) leaves the waiter to give up
     /// after half a minute instead of reopening Airlock at some later quit.
-    private static func restart() {
+    static func restart() {
         let relaunch = Process()
         relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
         relaunch.arguments = ["-c", "for _ in $(/usr/bin/jot 150); do /bin/kill -0 \"$1\" 2>/dev/null || exec /usr/bin/open \"$0\"; /bin/sleep 0.2; done",

@@ -17,12 +17,13 @@ import AirlockCore
 enum SettingsLook {
     /// The window's ground: the island's near-black.
     static let ground = Theme.pill
-    static let rowFill = Color.white.opacity(0.035)
-    static let rowStroke = Color.white.opacity(0.05)
-    static let chipFill = Color.white.opacity(0.07)
+    /// Every wash steps up with Increase Contrast (`Theme.wash`).
+    static let rowFill = Theme.wash(0.035, high: 0.07)
+    static let rowStroke = Theme.wash(0.05, high: 0.4)
+    static let chipFill = Theme.wash(0.07, high: 0.14)
     /// The page you are on, in either kind of tabs.
-    static let selectedFill = Color.white.opacity(0.12)
-    static let selectedStroke = Color.white.opacity(0.08)
+    static let selectedFill = Theme.wash(0.12, high: 0.22)
+    static let selectedStroke = Theme.wash(0.08, high: 0.5)
     /// A switch that is on, and "All set".
     static let on = Theme.done
     static let rowRadius: CGFloat = 12
@@ -212,7 +213,7 @@ private struct LookCard: View {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 if index > 0 && !row.containerValues.lookAttached {
                     Rectangle()
-                        .fill(Color.white.opacity(0.06))
+                        .fill(Theme.wash(0.06, high: 0.25))
                         .frame(height: 1)
                         .padding(.horizontal, 14)
                 }
@@ -221,9 +222,10 @@ private struct LookCard: View {
         }
         .padding(.vertical, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.03)))
+        // Card edges about 3:1 with Increase Contrast (`Theme.wash`).
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.wash(0.03, high: 0.06)))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
+            .strokeBorder(Theme.wash(0.06, high: 0.4), lineWidth: 1))
         .padding(.bottom, 6)
     }
 }
@@ -360,7 +362,7 @@ struct LookLearnMore: View {
     var body: some View {
         if pages.count == 1, let page = pages.first {
             Button { NSWorkspace.shared.open(page.url) } label: { label(arrow: "arrow.up.right") }
-                .buttonStyle(.plain)
+                .buttonStyle(.airlock(.pill(inset: 6)))
                 .clickable()
                 .fixedSize()
                 .help("Opens \u{201c}\(page.title)\u{201d} on useairlock.app, in your browser.")
@@ -377,6 +379,7 @@ struct LookLearnMore: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
+            .hoverFeedback(.pill(inset: 6))
             .clickable()
             .help("Pages on useairlock.app about what this page sets up. They open in your browser.")
             .accessibilityLabel("Learn more on the website")
@@ -596,6 +599,8 @@ struct LookMenu<Items: View>: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
+        // A menu's press is the menu opening; the hover is the style's.
+        .hoverFeedback()
         .opacity(isEnabled ? 1 : 0.45)
         .clickable()
     }
@@ -641,11 +646,11 @@ struct LookButton: View {
                 .padding(.horizontal, large ? 14 : 10)
                 .padding(.vertical, large ? 7 : 4)
                 .background(RoundedRectangle(cornerRadius: large ? 10 : 8, style: .continuous)
-                    .fill(prominent ? AnyShapeStyle(Theme.textPrimary) : AnyShapeStyle(Color.white.opacity(0.10))))
+                    .fill(prominent ? AnyShapeStyle(Theme.textPrimary) : AnyShapeStyle(Theme.wash(0.10, high: 0.22))))
                 .contentShape(.rect)
         }
         .keyboardShortcut(isDefault ? .defaultAction : nil)
-        .buttonStyle(.plain)
+        .buttonStyle(prominent ? .airlock(.soften) : .airlock)
         .clickable()
         .fixedSize()
         .opacity(isEnabled ? 1 : 0.45)
@@ -703,16 +708,29 @@ struct LookSlider<Value: BinaryFloatingPoint>: View where Value.Stride: BinaryFl
 struct LookStatus: View {
     let ok: Bool
     let text: String
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColour
 
     var body: some View {
         HStack(spacing: 5) {
-            Circle()
-                .fill(ok ? SettingsLook.on : Theme.needs)
-                .frame(width: 7, height: 7)
+            // Differentiate Without Colour: a tick or a "!" in place of the
+            // green or amber dot, so the state is a shape too (A11Y-09).
+            if withoutColour {
+                Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(ok ? SettingsLook.on : Theme.needs)
+                    .accessibilityHidden(true)
+            } else {
+                Circle()
+                    .fill(ok ? SettingsLook.on : Theme.needs)
+                    .frame(width: 7, height: 7)
+            }
             Text(text)
                 .font(Theme.chrome(11.5))
                 .foregroundStyle(Theme.textSecondary)
         }
+        // Turning good is the moment somebody came back from System
+        // Settings to see whether it worked: it settles (motion item 6).
+        .confirmSettle(when: ok)
         .fixedSize()
     }
 }
@@ -731,7 +749,7 @@ struct LookSwitchStyle: ToggleStyle {
             withAnimation(Motion.swap.animation(reduceMotion: reduceMotion)) { configuration.isOn.toggle() }
         } label: {
             Capsule()
-                .fill(on ? SettingsLook.on : Color.white.opacity(0.14))
+                .fill(on ? SettingsLook.on : Theme.switchOff)
                 .frame(width: width, height: height)
                 .overlay(alignment: on ? .trailing : .leading) {
                     Circle()
@@ -740,9 +758,11 @@ struct LookSwitchStyle: ToggleStyle {
                         .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
                         .padding(2)
                 }
-                .contentShape(Capsule())
+                // The small switch is 18 tall; it takes clicks over 24
+                // (review A11Y-13) without growing.
+                .hitArea(drawn: CGSize(width: width, height: height))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.airlock)
         .clickable()
         .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
     }
@@ -771,7 +791,7 @@ struct LookMoreButton: View {
             .padding(.vertical, 5)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.airlock(.rounded(radius: 7)))
         .clickable()
         .frame(maxWidth: .infinity)
     }
@@ -794,10 +814,43 @@ struct LookSideTabs: View {
     var isOn: ((AddOn) -> Bool)?
     @Namespace private var highlight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The column is ONE stop for Tab, and the arrows move the page (review
+    /// A11Y-06). It was a stack of buttons, which without macOS "Keyboard
+    /// navigation" Tab never reached, and with it was eleven stops the
+    /// arrows did nothing in.
+    @FocusState private var focused: Bool
+
+    /// A place in the column: Calls, or a page.
+    private enum Row: Equatable {
+        case calls
+        case page(SettingsPane)
+    }
+
+    private var rows: [Row] {
+        (calls == nil ? [] : [.calls]) + groups.flatMap { $0.panes.map(Row.page) }
+    }
+
+    private var current: Row {
+        calls?.wrappedValue == true ? .calls : .page(selection)
+    }
+
+    /// Up and down choose the page above or below, as a Mac sidebar does:
+    /// the selection follows the keys, there is no second step to open it.
+    private func move(_ direction: MoveCommandDirection) {
+        guard direction == .up || direction == .down,
+              let next = ListCursor.step(rows, from: current, down: direction == .down),
+              next != current else { return }
+        withAnimation(Motion.swap.animation(reduceMotion: reduceMotion)) {
+            switch next {
+            case .calls: calls?.wrappedValue = true
+            case .page(let page): selection = page
+            }
+        }
+    }
 
     var body: some View {
         let onCalls = calls?.wrappedValue == true
-        VStack(alignment: .leading, spacing: 1) {
+        return VStack(alignment: .leading, spacing: 1) {
             if let calls {
                 tab(String(localized: "Calls"), symbol: "phone", tint: LookSideTabs.callsTint,
                     help: String(localized: "Every call's notes, what was said, and its recording."),
@@ -815,6 +868,10 @@ struct LookSideTabs: View {
                 }
             }
         }
+        .focusable()
+        .focused($focused)
+        .keyboardFocusRing(focused, cornerRadius: 11, inset: 3)
+        .onMoveCommand(perform: move)
     }
 
     /// The Calls row's green, the colour the call pages use for a call.
@@ -834,10 +891,18 @@ struct LookSideTabs: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if let on {
-                    Circle()
-                        .fill(on ? Theme.done : Color(white: 0.24))
-                        .frame(width: 6, height: 6)
-                        .accessibilityLabel(on ? Text("On") : Text("Off"))
+                    // On is a green dot, off a grey ring: a shape as well as a
+                    // colour, so it reads without telling green from grey
+                    // (review A11Y-09).
+                    Group {
+                        if on {
+                            Circle().fill(Theme.done)
+                        } else {
+                            Circle().strokeBorder(Theme.textTertiary, lineWidth: 1.2)
+                        }
+                    }
+                    .frame(width: 6, height: 6)
+                    .accessibilityLabel(on ? Text("On") : Text("Off"))
                 }
             }
             .foregroundStyle(selected ? Theme.textPrimary : (dimmed ? Theme.textTertiary : Theme.textSecondary))
@@ -856,7 +921,9 @@ struct LookSideTabs: View {
             }
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.airlock(.rounded(radius: 9)))
+        // The column is the Tab stop, not each row (see `focused`).
+        .focusable(false)
         .clickable()
         .help(help)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
@@ -935,7 +1002,7 @@ struct LookSearchField: View {
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.textTertiary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.airlock)
                 .clickable()
                 .accessibilityLabel("Clear search")
             }

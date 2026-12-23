@@ -42,21 +42,22 @@ final class CallUnlockServiceTests: XCTestCase {
     private let server = Curve25519.KeyAgreement.PrivateKey()
     private let pro = PlanSnapshot(plan: .pro, isPaid: true)
 
-    private var suite = ""
+    private var prefs: TestDefaults!
     private var defaults: UserDefaults!
     private var scratch: TestScratch!
     private var store: MeetingStore!
 
     override func setUp() {
         super.setUp()
-        suite = "CallUnlockServiceTests.\(UUID())"
-        defaults = UserDefaults(suiteName: suite)
+        prefs = TestDefaults("CallUnlockServiceTests")
+        defaults = prefs.defaults
         scratch = TestScratch("cus")
         store = MeetingStore(root: scratch.root)
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
+        prefs.remove()
+        prefs = nil
         scratch = nil
         super.tearDown()
     }
@@ -109,6 +110,61 @@ final class CallUnlockServiceTests: XCTestCase {
         await service.look()
         let asked = await unlockServer.asked
         XCTAssertEqual(asked, 1, "an open call isn't asked about again")
+    }
+
+    /// A call carried on after a relaunch has a key for each stretch: each
+    /// is asked for, and the call opens whole only with all of them.
+    func testACallCarriedOnAfterARelaunchAsksForEachKeyAndOpensWhole() async throws {
+        let folder = try lockedCall()
+        var record = try XCTUnwrap(store.loadRecord(in: folder))
+        let carried = try CallLock.Sealer(extending: try XCTUnwrap(record.locked), publicKey: server.publicKey)
+        record.locked = carried.part
+        record.add(MeetingSegment(speaker: .me, start: 2_400, end: 2_404, text: "After the relaunch."), sealing: carried)
+        try store.saveTranscript(record, in: folder)
+
+        let unlockServer = UnlockServer(server)
+        await service(unlockServer, plan: pro).look()
+        let asked = await unlockServer.asked
+        XCTAssertEqual(asked, 2, "one request per key")
+        let opened = try XCTUnwrap(store.loadRecord(in: folder))
+        XCTAssertNil(opened.locked)
+        XCTAssertTrue(try transcript(folder).contains("The budget is forty thousand."))
+        XCTAssertTrue(try transcript(folder).contains("After the relaunch."))
+    }
+
+    /// The second key refused (a payment going through): nothing opens, and
+    /// the page says why, as for a call with one key.
+    func testOneKeyRefusedOpensNothing() async throws {
+        let folder = try lockedCall()
+        var record = try XCTUnwrap(store.loadRecord(in: folder))
+        let carried = try CallLock.Sealer(extending: try XCTUnwrap(record.locked), publicKey: server.publicKey)
+        record.locked = carried.part
+        try store.saveTranscript(record, in: folder)
+
+        await service(UnlockServer(server, answers: [nil, .notPaid]), plan: pro).look()
+        let kept = try XCTUnwrap(store.loadRecord(in: folder))
+        XCTAssertNotNil(kept.locked?.key)
+        XCTAssertEqual(kept.locked?.problem, .notPaid)
+    }
+
+    func testAnOpenedCallsPageStopsSayingItCoversTheFirstMinutes() async throws {
+        let folder = try lockedCall()
+        var record = try XCTUnwrap(store.loadRecord(in: folder))
+        record.stoppedAtLimit = 30 * 60
+        try store.saveTranscript(record, in: folder)
+        try store.saveNotes(MeetingFiles.notesPage(for: record, notes: nil, writer: nil), in: folder)
+        // A page with no notes says the transcript covers them.
+        XCTAssertTrue(try XCTUnwrap(store.notesPage(in: folder)).contains(MeetingFiles.transcriptCoverLead))
+
+        await service(UnlockServer(server), plan: pro).look()
+
+        XCTAssertNil(store.loadRecord(in: folder)?.locked)
+        let page = try XCTUnwrap(store.notesPage(in: folder))
+        for lead in [MeetingFiles.coverLead, MeetingFiles.transcriptCoverLead] {
+            XCTAssertFalse(page.contains(lead), page)
+            XCTAssertFalse(try XCTUnwrap(store.writtenNotes(in: folder)).contains(lead))
+        }
+        XCTAssertTrue(page.hasPrefix("# Notes"), "the rest of the page stays")
     }
 
     func testOnFreeNothingIsAsked() async throws {

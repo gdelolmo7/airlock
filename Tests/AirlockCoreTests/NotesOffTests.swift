@@ -63,8 +63,8 @@ final class NotesOffTests: XCTestCase {
                        "and it says why, instead of nothing")
         XCTAssertEqual(flow.pillMark(now: at(ended + 400), muted: false), .off, "for as long as the call is on")
         XCTAssertEqual(flow.notesOff?.line,
-                       "This call follows on from one that used its 60 minutes of notes on Free, "
-                        + "so no notes are being taken.")
+                       "This call follows on from one that used its 60 minutes on Free, "
+                        + "so it isn't being written down.")
 
         // Closing the panel's lines does not take it down; the call ending does.
         _ = send(&flow, .dismiss, ended + 500)
@@ -85,15 +85,32 @@ final class NotesOffTests: XCTestCase {
                        "the same line, said again from the press")
     }
 
+    /// Every call, and every meeting in the room, has its own 60 minutes
+    /// (the owner's call, 2026-12-21): notes in the room a few minutes after
+    /// a call that used its hour start, and are capped at their own.
+    func testAMeetingInTheRoomMinutesAfterHasItsOwnSixtyMinutes() {
+        let ended = limit + 60
+        var flow = usedUp(endedAt: ended)
+        let start = ended + 300
+        XCTAssertEqual(send(&flow, .takeNotesInPerson(at: at(start)), start),
+                       [.startNotes(.inPerson(at: at(start)), continuing: false)])
+        XCTAssertNil(flow.notesOff)
+        XCTAssertEqual(look(&flow, start + limit - 1), [])
+        XCTAssertEqual(look(&flow, start + limit), [.finishNotes])
+    }
+
+    /// Right after, within the time a call that drops is still the same
+    /// call (`sameMeetingWindow`). Later than that it is a meeting of its
+    /// own, with its own 60 minutes (`testAMeetingInTheRoomMinutesAfterHasItsOwnSixtyMinutes`).
     func testTakeNotesInTheRoomRightAfterSaysWhyNothingStarts() {
         var flow = usedUp(endedAt: limit + 60)
-        XCTAssertEqual(send(&flow, .takeNotesInPerson(at: at(limit + 200)), limit + 200), [])
+        XCTAssertEqual(send(&flow, .takeNotesInPerson(at: at(limit + 170)), limit + 170), [])
         XCTAssertEqual(flow.notesOff?.reason, .usedUp)
         XCTAssertEqual(flow.notesOff?.call.isInPerson, true)
         XCTAssertEqual(flow.notesOff?.line,
-                       "This meeting follows on from one that used its 60 minutes of notes on Free, "
-                        + "so no notes are being taken.")
-        XCTAssertEqual(flow.pillMark(now: at(limit + 201), muted: false), .none, "no call, so no pill to mark")
+                       "This meeting follows on from one that used its 60 minutes on Free, "
+                        + "so it isn't being written down.")
+        XCTAssertEqual(flow.pillMark(now: at(limit + 171), muted: false), .none, "no call, so no pill to mark")
         // No call will end to take it down: closing it does.
         _ = send(&flow, .dismiss, limit + 260)
         XCTAssertNil(flow.notesOff)
@@ -143,7 +160,7 @@ final class NotesOffTests: XCTestCase {
         XCTAssertEqual(flow.pillMark(now: at(limit + 701), muted: false), .off,
                        "not only a 30 second word: the mark lasts")
         XCTAssertEqual(flow.notesOff?.line,
-                       "Notes stopped at 60 minutes on Free. Nothing said since then is written down.")
+                       "The transcript stopped at 60 minutes on Free. Nothing said since then is written down.")
         XCTAssertEqual(send(&flow, .takeNotesAgain(at: at(limit + 800)), limit + 800), [],
                        "nothing to start again: the plan's time is what ran out")
         // The detector finding the same call again changes the stamp, not the reason.
@@ -178,7 +195,7 @@ final class NotesOffTests: XCTestCase {
         XCTAssertEqual(flow.limitWord(running: boot + limit + 1, plan: .free, locks: true), .stopped)
         XCTAssertEqual(flow.notesOff?.reason, .sealFailed)
         XCTAssertEqual(flow.notesOff?.line,
-                       "Notes stopped at 60 minutes on Free. The rest of this call couldn't be kept, "
+                       "The transcript stopped at 60 minutes on Free. The rest of this call couldn't be kept, "
                         + "so nothing said since then is written down.")
         XCTAssertEqual(flow.pillMark(now: at(limit + 2), muted: false), .off)
         _ = send(&flow, .saved(folder: "f"), limit + 5, locks: true)
@@ -326,8 +343,8 @@ final class NotesOffTests: XCTestCase {
         XCTAssertNil(CallPillNotice.current(flow: flow, limit: nil, health: .init(), saveFailing: false))
         XCTAssertEqual(CallPillNotice.notHeard(.them).mark(over: .recording), .problem)
         XCTAssertEqual(CallPillNotice.notHeard(.them).tone, .problem)
-        XCTAssertEqual(CallPillNotice.off(.usedUp).word, "No notes: 60 min used")
-        XCTAssertEqual(CallPillNotice.limit(.locksSoon).word, "60 min of notes, rest kept")
+        XCTAssertEqual(CallPillNotice.off(.usedUp).word, "Not listening: follows a 60-min call")
+        XCTAssertEqual(CallPillNotice.limit(.locksSoon).word, "60 min transcript, rest kept")
         XCTAssertEqual(MeetingNotesFlow.PillMark.offer.spokenLabel, "Notes aren't being taken of this call")
     }
 }

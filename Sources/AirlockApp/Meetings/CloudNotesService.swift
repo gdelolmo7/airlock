@@ -44,6 +44,20 @@ final class CloudNotesService {
     static let notEligibleUntilKey = "meetings.cloudNotes.notEligibleUntil"
     /// The licence the 403 was for (`CloudNotesAllowance.tokenMark`).
     static let notEligibleTokenKey = "meetings.cloudNotes.notEligibleToken"
+    /// The last `usedFraction` the server sent, and the UTC month it was
+    /// for (`NotesMeter`): Settings › Plans shows it.
+    static let usedFractionKey = "meetings.cloudNotes.usedFraction"
+    static let usedMonthKey = "meetings.cloudNotes.usedMonth"
+
+    /// What Settings › Plans shows of this month's online notes: the last
+    /// reading, and the date a refusal for the month said they come back.
+    static func notesUse(in defaults: UserDefaults = .standard)
+        -> (reading: NotesMeter?, allowanceUntil: Date?) {
+        let reading = (defaults.object(forKey: usedFractionKey) as? Double).flatMap { fraction in
+            defaults.string(forKey: usedMonthKey).map { NotesMeter(fraction: fraction, month: $0) }
+        }
+        return (reading, defaults.object(forKey: allowanceUntilKey) as? Date)
+    }
 
     /// How long one request may take: a long meeting is a long answer.
     nonisolated static let timeout: TimeInterval = 120
@@ -53,7 +67,15 @@ final class CloudNotesService {
     /// it started on (`PlanSnapshot.kept`), so a plan that ends mid-call
     /// still gets that call's notes written the way it began.
     var plan: () -> PlanSnapshot = { .free }
+    /// Whether the licence's payment can't be confirmed now
+    /// (`Entitlement.isOverdue`): a Pro call then waits for its notes rather
+    /// than getting a title alone, and they are written once it can.
+    var paymentLate: () -> Bool = { false }
     var access: () -> (endpoint: URL, token: String)? = { nil }
+    /// Where Free's one try of Pro's notes is asked for, and the Mac it is
+    /// for (`FreeNotesTry`): nil without a licence server or a Mac id, and
+    /// then it is never offered.
+    var freeTryAccess: () -> (endpoint: URL, machine: String)? = { nil }
     var hasServer: () -> Bool = { false }
     /// A meeting's notes were written again online: its folder, the notes,
     /// and whether they are its first (a Mac that can't write notes waited).
@@ -73,10 +95,14 @@ final class CloudNotesService {
     /// Sends one request and reads its answer: the network in the app, a
     /// stand-in in tests, which never reach it.
     typealias Transport = @Sendable (_ prompt: String, _ endpoint: URL, _ token: String) async -> CloudNotes.Reply
+    /// The same for the free try: the Mac's id instead of a token.
+    typealias FreeTransport = @Sendable (_ prompt: String, _ endpoint: URL, _ machine: String) async
+        -> FreeNotesTry.Reply
 
     private let defaults: UserDefaults
     private let store: MeetingStore
     private let transport: Transport
+    private let freeTransport: FreeTransport
     private var monitor: NWPathMonitor?
     /// Nil until the network has been seen, and counted as online: a
     /// request is tried, and a request that can't leave says so.
@@ -95,10 +121,11 @@ final class CloudNotesService {
     static let longestSleep: TimeInterval = 6 * 3_600
 
     init(defaults: UserDefaults = .standard, store: MeetingStore = MeetingStore(),
-         transport: Transport? = nil) {
+         transport: Transport? = nil, freeTransport: FreeTransport? = nil) {
         self.defaults = defaults
         self.store = store
         self.transport = transport ?? { await CloudNotesService.send(prompt: $0, to: $1, token: $2) }
+        self.freeTransport = freeTransport ?? { await CloudNotesService.sendFreeTry(prompt: $0, to: $1, machine: $2) }
     }
 
     /// The hidden switch. `object(forKey:)`, not `bool(forKey:)`, which reads
@@ -198,6 +225,7 @@ final class CloudNotesService {
                                     promptSize: CloudNotes.size(prompt),
                                     allowanceUntil: defaults.object(forKey: Self.allowanceUntilKey) as? Date,
                                     notEligibleUntil: notEligibleUntil,
+                                    paymentLate: paymentLate(),
                                     now: now())
     }
 
@@ -211,6 +239,12 @@ final class CloudNotesService {
         switch reply {
         case .notes(let text, let model, let used):
             let usedLine = used.map { String(format: ", %.0f%% of the month used", $0 * 100) } ?? ""
+            if let used {
+                // Kept whatever became of the answer: it was counted either way.
+                let reading = NotesMeter(fraction: used, at: now())
+                defaults.set(reading.fraction, forKey: Self.usedFractionKey)
+                defaults.set(reading.month, forKey: Self.usedMonthKey)
+            }
             guard let draft = CloudNotes.parse(text) else {
                 log("notes online: answer unreadable (\(CloudNotes.size(text)) units) in \(took)")
                 return .failed
@@ -234,6 +268,14 @@ final class CloudNotesService {
             defaults.set(CloudNotesAllowance.tokenMark(access.token), forKey: Self.notEligibleTokenKey)
             log("notes online: not eligible, not asked again for 30 days on this licence (in \(took))")
             return .mac(.notEligible(until: until))
+        case .notPaidNow(let retryAt):
+            // Kept like a 403, and for this licence only, but just until the
+            // server says to ask again: the payment may go through tomorrow.
+            let until = CloudNotesAllowance.notPaidUntil(retryAt: retryAt, now: now())
+            defaults.set(until, forKey: Self.notEligibleUntilKey)
+            defaults.set(CloudNotesAllowance.tokenMark(access.token), forKey: Self.notEligibleTokenKey)
+            log("notes online: not paid for now, asked again from \(until.formatted(.iso8601)) (in \(took))")
+            return .mac(.notEligible(until: until))
         case .offline:
             log("notes online: offline, the request never left (in \(took))")
             return .mac(.offline)
@@ -247,13 +289,42 @@ final class CloudNotesService {
     /// the Mac (`CloudNotes.neverLeft`) is `.offline`; every other failure,
     /// a timeout included, is `.unavailable`: it may have reached the server.
     nonisolated static func send(prompt: String, to endpoint: URL, token: String) async -> CloudNotes.Reply {
+        // Notes by topic. A server from before them ignores the shape and
+        // answers in the old one, which reads all the same.
+        let body = CloudNotes.requestBody(token: token, instructions: CallNotesPrompts.cloudTopicsInstructions,
+                                          prompt: prompt, shape: CloudNotes.topicsShape)
+        switch await post(body, to: endpoint) {
+        case .answered(let status, let data): return CloudNotes.Reply.read(status: status, body: data)
+        case .neverLeft: return .offline
+        case .failed: return .unavailable
+        }
+    }
+
+    /// The free try's request: the Mac's id and the meeting, by topic, as
+    /// Pro's are asked for. Read like `send`.
+    nonisolated static func sendFreeTry(prompt: String, to endpoint: URL, machine: String) async
+        -> FreeNotesTry.Reply {
+        switch await post(FreeNotesTry.requestBody(machine: machine, prompt: prompt), to: endpoint) {
+        case .answered(let status, let data): return FreeNotesTry.Reply.read(status: status, body: data)
+        case .neverLeft: return .offline
+        case .failed: return .unavailable
+        }
+    }
+
+    /// What became of one request.
+    private enum Posted: Sendable {
+        case answered(status: Int, body: Data)
+        /// It never left the Mac (`CloudNotes.neverLeft`).
+        case neverLeft
+        /// Any other failure, a timeout included: it may have reached the server.
+        case failed
+    }
+
+    nonisolated private static func post(_ body: Data, to endpoint: URL) async -> Posted {
         var request = URLRequest(url: endpoint, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        // Notes by topic. A server from before them ignores the shape and
-        // answers in the old one, which reads all the same.
-        request.httpBody = CloudNotes.requestBody(token: token, instructions: CallNotesPrompts.cloudTopicsInstructions,
-                                                  prompt: prompt, shape: CloudNotes.topicsShape)
+        request.httpBody = body
         // Nothing kept on disk: no cache, no cookies.
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
@@ -264,12 +335,71 @@ final class CloudNotesService {
         defer { session.finishTasksAndInvalidate() }
         do {
             let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse else { return .unavailable }
-            return CloudNotes.Reply.read(status: http.statusCode, body: data)
+            guard let http = response as? HTTPURLResponse else { return .failed }
+            return .answered(status: http.statusCode, body: data)
         } catch let error as URLError {
-            return CloudNotes.neverLeft(error.code) ? .offline : .unavailable
+            return CloudNotes.neverLeft(error.code) ? .neverLeft : .failed
         } catch {
-            return .unavailable
+            return .failed
+        }
+    }
+
+    // MARK: - Free's one try of Pro's notes
+
+    /// Whether the free try is no longer offered on this Mac: it was had,
+    /// the server said so, or there is no Mac id to ask with.
+    var freeTryUsed: Bool {
+        defaults.bool(forKey: FreeNotesTry.usedKey) || freeTryAccess() == nil
+    }
+
+    /// "Try Pro notes on this call, free": the part of the call Free kept
+    /// sent once to `/free-notes`, and its notes written on the page like a
+    /// Pro call's, with the line that says this was the free try. The flag
+    /// that hides the offer is set as soon as the server counts the try, or
+    /// says this Mac already had it; anything else keeps the offer.
+    func freeTry(_ folder: URL, log: @escaping (String) -> Void) async -> FreeNotesTry.Outcome {
+        guard !defaults.bool(forKey: FreeNotesTry.usedKey) else { return .used }
+        guard isOn, hasServer(), let access = freeTryAccess(),
+              let record = store.keptRecord(in: folder), record.endedAt != nil, record.recording == nil
+        else { return .failed }
+        let kept = FreeNotesTry.kept(record)
+        let prompt = Self.prompt(for: kept)
+        guard CloudNotes.size(prompt) <= FreeNotesTry.promptLimit else {
+            log("notes online: free try not sent, prompt \(CloudNotes.size(prompt)) units is too long")
+            return .tooLong
+        }
+        guard isOnline ?? true else { return .offline }
+        let started = Date()
+        log("notes online: free try asked for, prompt \(CloudNotes.size(prompt)) units, \(kept.segments.count) line(s)")
+        let reply = await freeTransport(prompt, access.endpoint, access.machine)
+        let took = String(format: "%.1fs", Date().timeIntervalSince(started))
+        if FreeNotesTry.usedAfter(reply) { defaults.set(true, forKey: FreeNotesTry.usedKey) }
+        switch reply {
+        case .notes(let text, let model):
+            guard let draft = CloudNotes.parse(text) else {
+                log("notes online: free try answer unreadable (\(CloudNotes.size(text)) units) in \(took)")
+                return .failed
+            }
+            let (notes, tally) = CloudNotes.notes(from: draft, record: kept)
+            log("notes online: free try by \(model ?? "model unnamed") in \(took), kept \(tally.kept), dropped \(tally.dropped)")
+            guard !notes.isEmpty else { return .failed }
+            let wrote = replaceNotes(in: folder, record: record, hadNotes: false, notes: notes,
+                                     writer: .freeTry(model: model, at: now()), log: log)
+            return wrote ? .written : .failed
+        case .used:
+            log("notes online: free try refused, this Mac already had it (in \(took))")
+            return .used
+        case .busy:
+            log("notes online: free try refused, busy today (in \(took))")
+            return .busy
+        case .tooLarge:
+            log("notes online: free try refused, too large (in \(took))")
+            return .tooLong
+        case .offline:
+            return .offline
+        case .unavailable:
+            log("notes online: free try \(reply.logName) in \(took)")
+            return .failed
         }
     }
 
@@ -477,6 +607,10 @@ final class CloudNotesService {
     /// A call that had none and was promised them is told so, with the
     /// reason: on its page, by the Mac, and in the panel if it still shows.
     private func stopWaiting(_ folder: URL, writer: MeetingNotesWriter, log: (String) -> Void) {
+        if writer.noNotesYet == .paymentLate {
+            endPaymentWait(folder, writer: writer, log: log)
+            return
+        }
         let gaveUp = CloudNotesRedo.gaveUp(writer)
         save(CloudNotesRedo.stopped(writer), in: folder, log: log)
         do {
@@ -496,12 +630,37 @@ final class CloudNotesService {
         onGaveUp?(folder)
     }
 
+    /// A call that waited for a payment the shop then said would not come
+    /// (the subscription ended, so the plan is Free now): it stops waiting,
+    /// and its page says what any Free call's says, "Notes and to-dos are on
+    /// Pro". Nothing failed, so nothing is posted. A page the person changed
+    /// keeps their words and only loses the waiting line.
+    private func endPaymentWait(_ folder: URL, writer: MeetingNotesWriter, log: (String) -> Void) {
+        var ended = CloudNotesRedo.stopped(writer)
+        ended.why = .plan
+        save(ended, in: folder, log: log)
+        log("notes online: no longer waiting for the payment, the plan is Free")
+        do {
+            if store.notesWereEdited(in: folder) {
+                try store.dropWaitingLine(in: folder)
+            } else if let record = store.keptRecord(in: folder) {
+                try store.saveNotes(MeetingFiles.notesPage(for: record, notes: nil, writer: ended), in: folder)
+            }
+        } catch {
+            log("notes online: waiting line not removed: \(error.localizedDescription)")
+        }
+    }
+
     /// `hadNotes` false is a page with none (a Mac that can't write them):
     /// it is not kept beside the new one, and these are the call's first.
+    /// `writer` is who wrote them: online, on the plan the call kept, unless
+    /// said otherwise (the free try). Whether they are on the page now.
+    @discardableResult
     private func replaceNotes(in folder: URL, record: MeetingRecord, hadNotes: Bool, notes: MeetingNotes,
-                              model: String?, log: (String) -> Void) {
-        let writer = MeetingNotesWriter.online(model: model, at: Date(),
-                                               plan: PlanSnapshot.kept(startedOn: record.startedOn, now: plan()))
+                              model: String? = nil, writer: MeetingNotesWriter? = nil,
+                              log: (String) -> Void) -> Bool {
+        let writer = writer ?? MeetingNotesWriter.online(model: model, at: Date(),
+                                                         plan: PlanSnapshot.kept(startedOn: record.startedOn, now: plan()))
         do {
             try store.dropWaitingLine(in: folder)
             // A page the person changed is always kept, notes or none.
@@ -515,9 +674,11 @@ final class CloudNotesService {
             }
             log("notes online: written again online" + (kept == nil ? "" : ", the Mac's page kept beside them"))
             onRedone?(folder, notes, !hadNotes)
+            return true
         } catch {
             log("notes online: writing again FAILED: \(error.localizedDescription)")
             stopWaiting(folder, writer: record.notesWriter ?? writer, log: log)
+            return false
         }
     }
 

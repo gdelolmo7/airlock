@@ -67,3 +67,12 @@ ElevenLabs. They are made on this Mac by `scripts/make-dictation-sounds.py`:
 plain arithmetic (two soft notes, up to start and down to stop), so nobody
 else has any right in them. Same format and loudness as the four above. The
 script also writes the other pairs they were picked from, to listen to.
+
+## The call notes start sound
+
+`AirlockNotesStart.wav` plays when call notes start listening (review
+A11Y-04; the owner's call, 2026-12-21: "a short one, with a switch"). Made
+by the same script, `--install-notes`: three soft notes rising (C5, E5, G5),
+0.36 s, at -30 dBFS, quieter than the rest because it plays at the start of
+a call somebody is already talking on. Switched off in Settings › Meeting
+notes.

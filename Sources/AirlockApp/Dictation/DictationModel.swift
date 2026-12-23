@@ -427,7 +427,17 @@ final class DictationModel {
     /// device, because the two cases need opposite advice: one says change your
     /// input, the other says hold it longer, and for a while this said the first
     /// to people who needed the second.
-    private(set) var heardNothing: SilentHold?
+    private(set) var heardNothing: SilentHold? {
+        didSet {
+            // The card is the whole answer to "why did nothing happen", and
+            // it showed in silence (review A11Y-03's own example).
+            guard let heardNothing, heardNothing != oldValue else { return }
+            let said = heardNothing.cause == .inputProducedNothing
+                ? String(localized: "Heard nothing") + ". " + String(localized: "\(heardNothing.device) stayed silent")
+                : String(localized: "Too short") + ". " + String(localized: "let go before the microphone started")
+            Spoken.say(SpokenLine(said, .high))
+        }
+    }
 
     struct SilentHold: Equatable {
         let device: String
@@ -442,7 +452,13 @@ final class DictationModel {
     /// copy that reaches the surface the person was actually watching: before
     /// it, a denied microphone or a missing speech model made the key look
     /// dead, because the only sentence about it was on a page nobody had open.
-    private(set) var holdNotice: DictationHoldNotice?
+    private(set) var holdNotice: DictationHoldNotice? {
+        didSet {
+            // Said as it appears; a problem interrupts (review A11Y-03).
+            guard let holdNotice, holdNotice != oldValue else { return }
+            Spoken.say(SpokenLine(holdNotice.sentence, holdNotice.tone == .problem ? .high : .medium))
+        }
+    }
     /// A blocked hold's notice, waiting for the hold to qualify. See `showNotice`.
     @ObservationIgnored private var noticeRevealTask: Task<Void, Never>?
     /// Closes the notice on its own after `DictationHoldNotice.closesAfter`.
@@ -479,6 +495,12 @@ final class DictationModel {
         setIndicator(false)
     }
 
+    /// Asks macOS for the language's speech model again, after a download
+    /// that didn't finish: the notch card's and Settings' "Try again".
+    func retrySpeechModel() {
+        Task { await prepare() }
+    }
+
     // MARK: - The notice card
 
     /// The notice card's one button.
@@ -500,6 +522,8 @@ final class DictationModel {
             if let learned = offeredWord { DictationWordsStore.keep(learned) }
         case .openTidySettings:
             onShowTidySettings?()
+        case .retryDownload:
+            retrySpeechModel()
         }
         offeredWord = nil
     }
@@ -592,6 +616,9 @@ final class DictationModel {
     /// In memory only, never for a password box, and gone once used.
     @ObservationIgnored private var lastTyped: String?
     private(set) var availableLocales: [Locale] = []
+    /// The primary language's model, while it isn't on this Mac yet: still
+    /// downloading, or it didn't. Nil once it is here or nothing is coming.
+    private(set) var speechModelDownload: SpeechModelDownload?
     private(set) var readiness = DictationReadiness(blocker: .disabled, canType: false,
                                                     canWatchHoldKey: true)
 
@@ -733,7 +760,20 @@ final class DictationModel {
         if let locale = resolvedLocale, isEnabled {
             // Reservations are per-process and empty at every launch, so this
             // runs each time rather than once ever.
-            await SpeechSession.prepareModel(for: locale)
+            //
+            // While the primary's model downloads, holds say so with the
+            // percentage, and a stale format from the language before is
+            // dropped so no hold records with a model that isn't here.
+            speechModelDownload = nil
+            let primaryArrived = await SpeechSession.prepareModel(for: locale) { [weak self] fraction in
+                guard let self else { return }
+                let next = SpeechModelDownload.downloading(fraction: fraction)
+                guard next != self.speechModelDownload else { return }
+                if self.speechModelDownload == nil { self.analyzerFormat = nil }
+                self.speechModelDownload = next
+                self.refreshReadiness()
+            }
+            speechModelDownload = primaryArrived ? nil : .failed
             // The secondary needs its model installed too, or it loses every
             // race silently by producing nothing.
             if let secondary = resolvedSecondaryLocale {
@@ -772,6 +812,7 @@ final class DictationModel {
             // reported `.supported` for a locale whose model was installed and
             // working, so it cannot be used for this.
             hasSpeechModel: analyzerFormat != nil,
+            speechModelDownload: speechModelDownload,
             locale: resolvedLocale?.identifier ?? localeIdentifier,
             isTrustedToType: TypeService.isTrusted,
             isWatchingHoldKey: holdKeyHealth.isLive)
@@ -927,9 +968,6 @@ final class DictationModel {
                           isEnabled ? "1" : "0", missing)
         }
     }
-
-    /// Lifetime counts for the trial's last-day card — see `UsageTally`.
-    @ObservationIgnored var tally: UsageTallyStore?
 
     /// Noted at the start of every hold, and only when it is on.
     ///
@@ -1148,7 +1186,7 @@ final class DictationModel {
 
         guard readiness.canRecord, let locale = resolvedLocale, let format = analyzerFormat else {
             dictationLog("cannot record — \(readiness.blocker.map { "\($0)" } ?? "no analyzer format")")
-            statusMessage = readiness.blocker?.message
+            statusMessage = readiness.blocker?.isAboutTheDownload == true ? nil : readiness.blocker?.message
             let earned = gesture.startedAt?.addingTimeInterval(gesture.floor)
             gesture = HoldGesture() // nothing is running; do not wait for a release
             if let notice = readiness.blocker.flatMap(DictationHoldNotice.init) {
@@ -1535,10 +1573,8 @@ final class DictationModel {
             dictationLog("  landing: \(landing.rawValue)")
         }
         // Counted where the text actually LANDED, not where the hold
-        // ended: a transcript that failed to type is not a dictation the
-        // app did for you, and the trial card must not claim it.
+        // ended: a transcript that failed to type is not a dictation.
         finish(.typed)
-        self.tally?.recordDictation()
         UsageCounts.shared.record(.used(.dictation))
         FirstStepsModel.shared.note(.dictate)
         if !copiesToo {

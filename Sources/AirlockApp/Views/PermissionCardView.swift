@@ -11,6 +11,10 @@ struct PermissionCardView: View {
     let holdsKeys: Bool?
     @Environment(AppModel.self) private var model
     @Environment(NotchUIState.self) private var uiState
+    /// For the key that gives the card the keyboard. Optional: the gallery
+    /// and Settings' preview draw cards without it.
+    @Environment(AgentsWidgetModel.self) private var agents: AgentsWidgetModel?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The ask, one question at a time, and the answers so far — see
     /// `QuestionWalk`. Rebuilt for every new request; see the `onChange` in
@@ -27,6 +31,12 @@ struct PermissionCardView: View {
     /// `settle()`.
     @State private var settling = false
     @State private var settleGeneration = 0
+    /// Which of the rules "Always" would save, picked with Narrower and
+    /// Wider. Nil is the one it starts on (`RuleGeneralizer.preferredIndex`).
+    @State private var ruleChoice: Int?
+    /// Approve or Deny, just pressed: said on the card for a beat before it
+    /// goes (`answer`).
+    @State private var answered: PermissionDecision?
 
     init(session: AgentSession, request: PermissionRequest, holdsKeys: Bool? = nil) {
         self.session = session
@@ -90,6 +100,8 @@ struct PermissionCardView: View {
             walk = QuestionWalk(request.questions)
             picks = [:]
             draft = ""
+            ruleChoice = nil
+            answered = nil
             settle()
         }
     }
@@ -106,10 +118,14 @@ struct PermissionCardView: View {
     private func settle() {
         settleGeneration += 1
         let generation = settleGeneration
-        settling = true
+        // The dim fades in and out on Swap's timing (motion item 3): a snap
+        // on the thing you are about to click reads as a glitch, a fade as
+        // "wait". The 600 ms guard itself is unchanged.
+        let fade = Motion.swap.animation(reduceMotion: reduceMotion)
+        withAnimation(fade) { settling = true }
         Task { @MainActor in
             try? await Task.sleep(for: Self.settleDelay)
-            if settleGeneration == generation { settling = false }
+            if settleGeneration == generation { withAnimation(fade) { settling = false } }
         }
     }
 
@@ -187,7 +203,13 @@ struct PermissionCardView: View {
                 .opacity(settling ? 0.45 : 1)
             }
             .id(liveWalk.step)
+            // The next question rises in (motion item 4): the layout is the
+            // same, so without it step 2 could pass for step 1 unchanged. The
+            // one leaving goes at once, so the card never holds both.
+            .transition(.asymmetric(insertion: Motion.swap.transition(reduceMotion: reduceMotion),
+                                    removal: .identity))
 
+            keyboardHint
             countdownLine
         }
     }
@@ -215,7 +237,7 @@ struct PermissionCardView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Answered: \(earlier)")
             // The full line, for when it was cut.
-            .help(earlier)
+            .notchHint(earlier)
 
             Spacer(minLength: 0)
 
@@ -233,14 +255,14 @@ struct PermissionCardView: View {
                     .fill(Color.white.opacity(0.07)))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.airlock)
             .clickable()
             // The answers give way to it, never the other way round.
             .fixedSize()
             .keyboardShortcut(key(KeyboardShortcut("[", modifiers: .command)))
             // Said, because "back" usually means "undo", and this keeps every
             // answer already given.
-            .help("Back to the previous question. Your other answers are kept.")
+            .notchHint("Back to the previous question. Your other answers are kept.")
         }
     }
 
@@ -253,7 +275,7 @@ struct PermissionCardView: View {
         var next = liveWalk
         switch next.answer(answer) {
         case .next:
-            walk = next
+            withAnimation(Motion.swap.animation(reduceMotion: reduceMotion)) { walk = next }
             restoreDraft(next)
         case let .finished(reply):
             walk = next
@@ -269,17 +291,60 @@ struct PermissionCardView: View {
     /// fall through to another session's Approve. The buttons still look
     /// unavailable — that is the opacity — and while they are, nothing they can
     /// say is delivered. See `settle()` and `ownsKeys`.
+    ///
+    /// **Approve and Deny say which they were before the card goes** (motion
+    /// item 2). They used to end identically, so a click on the wrong one
+    /// was learnt from the terminal. "Approved" or "Denied" settles in with
+    /// Confirm for `answerBeat`, then the answer is sent. The session is the
+    /// one CLICKED, so if the card changed in the beat (the request ended,
+    /// a newer one took its place) `resolve` finds a different live gate and
+    /// answers nothing, as for any click on a card that has moved on. The
+    /// buttons stay in place, unseen, through the beat and keep the keys,
+    /// and a second answer is swallowed like one on a settling card.
     private func answer(_ decision: PermissionDecision) {
-        guard !settling else { return }
+        guard !settling, answered == nil else { return }
         // Which question is on screen, so that dismissing an ask of several
         // leaves an account of the one being read rather than the first.
-        model.resolve(session, decision, atQuestion: request.question == nil ? nil : liveWalk.step)
+        let step = request.question == nil ? nil : liveWalk.step
+        guard decision == .allowOnce || decision == .deny else {
+            // Ignoring hands the request back: nothing to confirm.
+            model.resolve(session, decision, atQuestion: step)
+            return
+        }
+        let clicked = session
+        withAnimation(Motion.confirm.animation(reduceMotion: reduceMotion)) { answered = decision }
+        Task { @MainActor in
+            try? await Task.sleep(for: Self.answerBeat)
+            model.resolve(clicked, decision, atQuestion: step)
+            // Still here only if nothing was answered (the card was drawn
+            // for a gate that had gone): the buttons come back.
+            answered = nil
+        }
+    }
+
+    /// How long "Approved" or "Denied" shows before the card goes: Confirm's
+    /// settle, and no longer, so a queue of requests is not slowed.
+    static let answerBeat: Duration = .milliseconds(350)
+
+    /// "Approved ✓" in green or "Denied" in grey, where the buttons were and
+    /// at their height, so nothing under the pointer moves.
+    private func answeredRow(_ decision: PermissionDecision) -> some View {
+        let approved = decision == .allowOnce
+        return HStack(spacing: 6) {
+            Image(systemName: approved ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .accessibilityHidden(true)
+            Text(approved ? String(localized: "Approved") : String(localized: "Denied"))
+                .font(Theme.chrome(12, .semibold))
+        }
+        .foregroundStyle(approved ? Theme.done : Theme.textSecondary)
+        .frame(height: 26)
     }
 
     private func goBack() {
         var previous = liveWalk
         previous.back()
-        walk = previous
+        withAnimation(Motion.swap.animation(reduceMotion: reduceMotion)) { walk = previous }
         restoreDraft(previous)
     }
 
@@ -307,7 +372,7 @@ struct PermissionCardView: View {
                 Button { choose(option.label) } label: {
                     optionRow(index: index, label: option.label, detail: option.detail, chosen: chosen)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.airlock)
                 .clickable()
                 .keyboardShortcut(optionKey(index))
                 .accessibilityAddTraits(chosen ? [.isSelected] : [])
@@ -333,7 +398,7 @@ struct PermissionCardView: View {
                             uiState.takeKeyboardForAnswer()
                             draftFocused = true
                         } label: { EmptyView() }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.airlock)
                         .keyboardShortcut(optionKey(question.options.count))
                         .accessibilityHidden(true)
                     }
@@ -378,7 +443,7 @@ struct PermissionCardView: View {
                         .fill(Theme.running.opacity(draft.isEmpty ? 0 : 0.16)))
                     .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.airlock)
             .clickable()
             .disabled(draft.isEmpty)
             .keyboardShortcut(key(KeyboardShortcut(.return, modifiers: .command)))
@@ -442,7 +507,7 @@ struct PermissionCardView: View {
                         .fill(Color.white.opacity(0.05)))
                     .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.airlock)
                 .clickable()
                 .keyboardShortcut(optionKey(index))
                 .accessibilityAddTraits(picked.contains(option.label) ? [.isSelected] : [])
@@ -467,7 +532,7 @@ struct PermissionCardView: View {
                             .fill(picked.isEmpty ? Color.white.opacity(0.06) : Theme.running))
                         .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.airlock)
                 .clickable()
                 .disabled(picked.isEmpty)
                 .keyboardShortcut(key(KeyboardShortcut(.return, modifiers: .command)))
@@ -487,7 +552,7 @@ struct PermissionCardView: View {
                             .strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
                         .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.airlock(.rounded(radius: 8)))
                 .clickable()
             }
             .padding(.top, 2)
@@ -619,20 +684,23 @@ struct PermissionCardView: View {
     /// own prompt (the same path the ask_timeout takes) instead of holding the
     /// island hostage until it expires.
     private var dismissButton: some View {
-        Button { answer(.deferred) } label: {
+        Button {
+            // While an Always is waiting to be saved, the X and Esc take it
+            // back rather than handing the request away.
+            if pendingAlways != nil { model.undoAlways(requestID: request.id) } else { answer(.deferred) }
+        } label: {
             Image(systemName: "xmark")
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(Theme.textTertiary)
-                // 20×20 is the macOS minimum control size; this was 18. The
-                // glyph stays 9pt — the target grew, not the drawing, so the
-                // card looks the same and is easier to hit.
-                .frame(width: 20, height: 20)
-                .contentShape(Rectangle())
+                // Laid out at 20×20 and clicked over 24×24 (review A11Y-13):
+                // the one that sits beside Approve, so the target grew, not
+                // the drawing, and the card looks the same.
+                .hitArea(drawn: CGSize(width: 20, height: 20))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.airlock(.pill()))
         .clickable()
         .keyboardShortcut(key(KeyboardShortcut(.escape, modifiers: [])))
-        .help("Ignore — the agent asks in its terminal instead")
+        .notchHint("Ignore — the agent asks in its terminal instead")
         // An X with no name. "Ignore" is what it does; the hint is why that is
         // a real answer rather than a way of losing the request.
         .accessibilityLabel("Ignore")
@@ -656,57 +724,74 @@ struct PermissionCardView: View {
                 riskLine(risk)
             }
 
-            HStack(spacing: 14) {
-                // One filled button, the rest plain words. A risky request
-                // turns the weights round: Deny is the filled
-                // button and Approve is tinted in the warning colour. The
-                // keys and the order stay put, so a hand that knows ⌘Y is not
-                // retrained — only the eye is told which one is the safe one.
-                actionButton(String(localized: "Approve"), shortcut: showsShortcuts ? "Y" : nil,
-                             fg: isRisky ? Theme.danger : Theme.pill,
-                             bg: isRisky ? Theme.danger.opacity(0.2) : Theme.textPrimary) { answer(.allowOnce) }
-                    .keyboardShortcut(key(KeyboardShortcut("y", modifiers: .command)))
-                actionButton(String(localized: "Deny"), shortcut: showsShortcuts ? "N" : nil,
-                             fg: isRisky ? Theme.pill : Theme.textSecondary,
-                             bg: isRisky ? Theme.textPrimary : .clear) { answer(.deny) }
-                    .keyboardShortcut(key(KeyboardShortcut("n", modifiers: .command)))
-                // Only where a rule would be honoured. The risk floor is read
-                // before any allow rule, so on a risky card "Always" wrote a
-                // rule that never fired and the card came back every time.
-                if request.offersAlways {
-                    actionButton(String(localized: "Always"), shortcut: nil, fg: Theme.textSecondary,
-                                 bg: .clear) { answer(.alwaysAllow) }
-                        .help(rulesInWords
-                              ? "Allows \(Self.lowercasedFirst(alwaysRule.summary)) from now on"
-                              : "Writes the rule \(alwaysRule.text) — \(alwaysRule.summary.lowercased())")
-                }
-                Spacer(minLength: 0)
-            }
-            .opacity(settling ? 0.45 : 1)
-
-            // What Always is about to write, spelled out. It is broader than
-            // the one command in front of you, and a rule you did not read is
-            // the wrong way to fix dead rules.
-            if let request = session.pendingPermission, request.offersAlways {
-                HStack(spacing: 5) {
-                    Image(systemName: "text.badge.checkmark")
-                        .font(.system(size: 9))
-                    if rulesInWords {
-                        Text("Always allows \(Self.lowercasedFirst(alwaysRule.summary))")
-                    } else {
-                        Text("Always writes \(Text(alwaysRule.text).font(Theme.code))")
+            if let pending = pendingAlways {
+                savingRow(pending)
+            } else {
+                HStack(spacing: 14) {
+                    // One filled button, the rest plain words. A risky request
+                    // turns the weights round: Deny is the filled
+                    // button and Approve is tinted in the warning colour. The
+                    // keys and the order stay put, so a hand that knows ⌘Y is not
+                    // retrained — only the eye is told which one is the safe one.
+                    actionButton(String(localized: "Approve"), shortcut: showsShortcuts ? "Y" : nil,
+                                 fg: isRisky ? Theme.danger : Theme.pill,
+                                 bg: isRisky ? Theme.danger.opacity(0.2) : Theme.textPrimary) { answer(.allowOnce) }
+                        .keyboardShortcut(key(KeyboardShortcut("y", modifiers: .command)))
+                    actionButton(String(localized: "Deny"), shortcut: showsShortcuts ? "N" : nil,
+                                 fg: isRisky ? Theme.pill : Theme.textSecondary,
+                                 bg: isRisky ? Theme.textPrimary : .clear) { answer(.deny) }
+                        .keyboardShortcut(key(KeyboardShortcut("n", modifiers: .command)))
+                    // Only where a rule would be honoured. The risk floor is read
+                    // before any allow rule, so on a risky card "Always" wrote a
+                    // rule that never fired and the card came back every time.
+                    if request.offersAlways {
+                        actionButton(String(localized: "Always"), shortcut: nil, fg: Theme.textSecondary,
+                                     bg: .clear) {
+                            guard !settling else { return }
+                            model.alwaysAllow(session, rule: alwaysRule)
+                        }
+                        .notchHint(alwaysSentence.replacingOccurrences(of: "`", with: ""))
                     }
                     Spacer(minLength: 0)
                 }
-                .font(Theme.chrome(10))
-                .foregroundStyle(Theme.textTertiary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .help(alwaysRule.summary)
-                .id(request.id)
+                .opacity(settling ? 0.45 : 1)
+                .opacity(answered == nil ? 1 : 0)
+                .accessibilityHidden(answered != nil)
+                .overlay(alignment: .leading) {
+                    if let answered {
+                        answeredRow(answered)
+                            .transition(Motion.confirm.transition(reduceMotion: reduceMotion))
+                    }
+                }
+
+                if request.offersAlways {
+                    alwaysLine
+                }
             }
 
+            keyboardHint
             countdownLine
+        }
+    }
+
+    /// Which key answers this card, while the card does not hold the keyboard
+    /// yet (A11Y-05). The card prints ⌘Y and ⌘N only once the keys work; the
+    /// key that makes them work was said only to VoiceOver and in Settings.
+    /// Read from the live binding, and never printed when it would not work:
+    /// switched off, or not registered.
+    @ViewBuilder
+    private var keyboardHint: some View {
+        if !uiState.keyboardHeld, ownsKeys, let agents, agents.hotkeyEnabled, agents.hotkeyError == nil {
+            HStack(spacing: 5) {
+                Image(systemName: "keyboard")
+                    .font(.system(size: 9))
+                    .accessibilityHidden(true)
+                Text("\(agents.hotkey.displayName) to answer from the keyboard")
+                Spacer(minLength: 0)
+            }
+            .font(Theme.chrome(10))
+            .foregroundStyle(Theme.textSecondary)
+            .accessibilityElement(children: .combine)
         }
     }
 
@@ -718,18 +803,28 @@ struct PermissionCardView: View {
     private var countdownLine: some View {
         if let deadline = model.gateDeadlines[request.id] {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                if let left = GateCountdown.secondsLeft(until: deadline, now: context.date) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "clock")
-                            .font(.system(size: 9))
-                        Text(GateCountdown.line(secondsLeft: left))
-                            .monospacedDigit()
-                        Spacer(minLength: 0)
+                let left = GateCountdown.secondsLeft(until: deadline, now: context.date)
+                // Amber, the "needs you" colour, and rising in with Swap
+                // (A11Y-08): it was the faintest grey on the card at the one
+                // moment the app is about to give up on the person. Spoken
+                // once when the minute starts (`NotchController.lastMinute`),
+                // never re-read each second.
+                VStack(alignment: .leading, spacing: 0) {
+                    if let left {
+                        HStack(spacing: 5) {
+                            Image(systemName: "clock")
+                                .font(.system(size: 9, weight: .semibold))
+                            Text(GateCountdown.line(secondsLeft: left))
+                                .monospacedDigit()
+                            Spacer(minLength: 0)
+                        }
+                        .font(Theme.chrome(10, .medium))
+                        .foregroundStyle(Theme.needs)
+                        .accessibilityElement(children: .combine)
+                        .transition(Motion.swap.transition(reduceMotion: reduceMotion))
                     }
-                    .font(Theme.chrome(10))
-                    .foregroundStyle(Theme.textTertiary)
-                    .accessibilityElement(children: .combine)
                 }
+                .animation(Motion.swap.animation(reduceMotion: reduceMotion), value: left != nil)
             }
         }
     }
@@ -749,6 +844,16 @@ struct PermissionCardView: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// What the agent asked for, all of it.
+    ///
+    /// **Approve approves the whole request, so the whole request is on the
+    /// card.** It used to stop at five lines of a command (six of an edit's
+    /// new text), and the rest — a heredoc's tail, a line after six blank
+    /// ones — was approved unseen. Now a long one scrolls inside a box of a
+    /// fixed height (`ScrollsWhenLong`), so the island is never a wall of
+    /// text and never changes size under the pointer, and a short one looks
+    /// exactly as it did. Characters that hide are drawn as marks
+    /// (`RequestPreview.visible`).
     @ViewBuilder private var content: some View {
         if let command = request.command {
             HStack(alignment: .top, spacing: 6) {
@@ -760,22 +865,28 @@ struct PermissionCardView: View {
                     Circle().fill(Theme.danger).frame(width: 6, height: 6).padding(.top, 5)
                         .accessibilityHidden(true)
                 }
-                // Hard cap: agents pass entire documents inside commands
-                // (heredocs, gh pr --body …). The island shows the head —
-                // enough to decide — and must never become a wall of text.
-                Text(command)
-                    .font(Theme.code)
-                    .foregroundStyle(isRisky ? Theme.danger : Theme.codeText)
-                    .textSelection(.enabled)
-                    .lineLimit(5)
-                    .truncationMode(.tail)
+                let shown = RequestPreview.visible(command)
+                ScrollsWhenLong(lines: RequestPreview.lineCount(shown)) {
+                    Text(shown)
+                        .font(Theme.code)
+                        .foregroundStyle(isRisky ? Theme.danger : Theme.codeText)
+                }
+                .id(request.id)
             }
-        } else if let diff = request.diff {
-            Text(diff)
-                .font(Theme.code)
-                .foregroundStyle(Theme.codeText)
-                .lineLimit(6)
-                .truncationMode(.tail)
+        } else if let heading = fileHeading {
+            VStack(alignment: .leading, spacing: 7) {
+                fileHeadingView(heading)
+                changeBox
+            }
+        } else if !changeLines.isEmpty {
+            // NotebookEdit: its own words for the headline, then the cell.
+            VStack(alignment: .leading, spacing: 7) {
+                Text(request.summary)
+                    .font(Theme.chrome(12, .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                changeBox
+            }
         } else {
             Text(request.summary)
                 .font(Theme.chrome(12, .medium))
@@ -785,25 +896,216 @@ struct PermissionCardView: View {
         }
     }
 
-    /// Whether Always is described rather than quoted.
-    ///
-    /// An MCP tool's rule is its machine name — for a claude.ai connector,
-    /// `mcp__<uuid>__trelloWriteCard` — which is the text the policy file needs
-    /// and says nothing to the person about to click. What the rule covers,
-    /// "any use of Trello: write card", is the part worth reading, and it is
-    /// the whole of it: a tool-wide rule has no pattern to hide.
-    private var rulesInWords: Bool { ToolPhrase.isMCP(request.toolName) }
-
-    private static func lowercasedFirst(_ text: String) -> String {
-        text.prefix(1).lowercased() + text.dropFirst()
+    /// Which file, what kind of change, and where — with anything outside the
+    /// session's project said in words. The headline used to be built and
+    /// never drawn, so an edit card named no file at all, and a write over
+    /// `~/.zshrc` looked like one to `src/a.swift`.
+    private var fileHeading: RequestPreview.FileHeading? {
+        let exists = request.toolName == "Write"
+            ? request.target.map { FileManager.default.fileExists(atPath: $0) } : nil
+        return RequestPreview.fileHeading(for: request, projectRoot: session.cwd,
+                                          home: NSHomeDirectory(), fileExists: exists)
     }
 
-    /// Exact when nothing safe generalises — see `RuleGeneralizer`.
-    private var alwaysRule: RuleCandidate {
-        guard let request = session.pendingPermission else {
-            return RuleCandidate(text: "", summary: "", isExact: true)
+    private func fileHeadingView(_ heading: RequestPreview.FileHeading) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 5) {
+                Image(systemName: heading.change == .create ? "doc.badge.plus"
+                      : heading.change == .replace || heading.change == .write ? "doc.text" : "pencil")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityHidden(true)
+                Text(heading.title)
+                    .font(Theme.chrome(12, .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if heading.outsideProject {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(Theme.needs)
+                        .accessibilityHidden(true)
+                    Text("Outside this project")
+                        .foregroundStyle(Theme.needs)
+                    Text(verbatim: "·")
+                }
+                Text(heading.place)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                    .notchHint(request.target ?? heading.place)
+                Text(verbatim: "·")
+                Text(heading.effect)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+            }
+            .font(Theme.chrome(10.5))
+            .foregroundStyle(Theme.textTertiary)
         }
-        return RuleGeneralizer.recommended(for: request)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var changeLines: [RequestPreview.ChangeLine] { RequestPreview.changeLines(for: request) }
+
+    /// The change, old text then new, signed so the colour is never the only
+    /// thing telling them apart.
+    @ViewBuilder private var changeBox: some View {
+        let lines = changeLines
+        if !lines.isEmpty {
+            ScrollsWhenLong(lines: lines.count) {
+                Text(Self.changeText(lines))
+                    .font(Theme.code)
+            }
+            .id(request.id)
+        }
+    }
+
+    private static func changeText(_ lines: [RequestPreview.ChangeLine]) -> AttributedString {
+        var text = AttributedString()
+        for (index, line) in lines.enumerated() {
+            var part: AttributedString
+            switch line.kind {
+            case .removed:
+                part = AttributedString("− " + line.text)
+                part.foregroundColor = Theme.danger.opacity(0.85)
+            case .added:
+                part = AttributedString("+ " + line.text)
+                part.foregroundColor = Theme.done
+            case .content:
+                part = AttributedString(line.text)
+                part.foregroundColor = Theme.codeText
+            case .gap:
+                part = AttributedString("⋯")
+                part.foregroundColor = Theme.textTertiary
+            }
+            if index > 0 { text.append(AttributedString("\n")) }
+            text.append(part)
+        }
+        return text
+    }
+
+    // MARK: - What "Always" saves
+
+    /// Every rule "Always" could save for this request, narrowest first
+    /// (`RuleGeneralizer.candidates`).
+    private var alwaysCandidates: [RuleCandidate] { RuleGeneralizer.candidates(for: request) }
+
+    private var alwaysIndex: Int {
+        let candidates = alwaysCandidates
+        let index = ruleChoice ?? RuleGeneralizer.preferredIndex(in: candidates, projectRoot: session.cwd)
+        return min(max(index, 0), candidates.count - 1)
+    }
+
+    /// The rule "Always" will save: the one the line under the buttons says.
+    private var alwaysRule: RuleCandidate { alwaysCandidates[alwaysIndex] }
+
+    /// The rule goes in this project's rules when the session has a folder,
+    /// and in the Everywhere rules when it has none — see `AppModel.resolve`.
+    private var savesInProject: Bool { session.cwd != nil }
+
+    private var alwaysSentence: String {
+        RuleGeneralizer.sentence(for: alwaysRule, toolName: request.toolName, inProject: savesInProject)
+    }
+
+    private var pendingAlways: AppModel.PendingAlways? { model.pendingAlways[request.id] }
+
+    /// What "Always" is about to save, in words, with the narrower and wider
+    /// rules a click away.
+    ///
+    /// It was one ten-point grey line in rule syntax (`Always writes
+    /// Bash(npm *)`), cut in the middle when long, with no other choice than
+    /// the widest-but-one. Now it is a sentence, "Always allow any `npm test`
+    /// command, in this project", and Narrower and Wider step through the
+    /// rules that would also cover this request. They change the words in
+    /// place: the line never opens a list, so nothing under the pointer
+    /// moves. The rule itself, and where it is saved, are one hover away for
+    /// whoever wants them.
+    private var alwaysLine: some View {
+        let candidates = alwaysCandidates
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "text.badge.checkmark")
+                .font(.system(size: 9))
+                .foregroundStyle(Theme.textTertiary)
+                .accessibilityHidden(true)
+            Text(InlineMarkdown.render(alwaysSentence, size: 10.5))
+                .font(Theme.chrome(10.5))
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .notchHint(ruleHelp)
+            Spacer(minLength: 4)
+            if candidates.count > 1 {
+                stepButton(String(localized: "Narrower"), enabled: alwaysIndex > 0) {
+                    ruleChoice = alwaysIndex - 1
+                }
+                stepButton(String(localized: "Wider"), enabled: alwaysIndex < candidates.count - 1) {
+                    ruleChoice = alwaysIndex + 1
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .id(request.id)
+    }
+
+    /// The rule as the file will hold it, for whoever hovers to ask. Not for
+    /// an MCP tool, whose rule is a machine name that says nothing.
+    private var ruleHelp: String {
+        if ToolPhrase.isMCP(request.toolName) { return alwaysSentence.replacingOccurrences(of: "`", with: "") }
+        return savesInProject
+            ? String(localized: "Saves the rule \(alwaysRule.text) in this project's rules")
+            : String(localized: "Saves the rule \(alwaysRule.text) in your rules for every project")
+    }
+
+    private func stepButton(_ title: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(Theme.chrome(10.5, .semibold))
+                .foregroundStyle(enabled ? Theme.textSecondary : Theme.textTertiary.opacity(0.6))
+                .padding(.horizontal, 7)
+                .frame(minHeight: 20)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(Color.white.opacity(enabled ? 0.14 : 0.06), lineWidth: 1))
+                .contentShape(.rect)
+        }
+        .buttonStyle(.airlock(.rounded(radius: 6)))
+        .clickable()
+        .disabled(!enabled)
+        .fixedSize()
+    }
+
+    /// "Always" pressed: what is being saved, and Undo, until it is.
+    ///
+    /// In the place of the buttons and the line, at about their height, so
+    /// Undo is where the eye already is and the card does not jump. Escape
+    /// and the X undo too.
+    private func savingRow(_ pending: AppModel.PendingAlways) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.done)
+                    .accessibilityHidden(true)
+                Text(InlineMarkdown.render(RuleGeneralizer.sentence(for: pending.rule, toolName: request.toolName,
+                                                                     inProject: savesInProject), size: 12))
+                    .font(Theme.chrome(12, .medium))
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                actionButton(String(localized: "Undo"), shortcut: nil, fg: Theme.pill, bg: Theme.textPrimary) {
+                    model.undoAlways(requestID: request.id)
+                }
+            }
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let left = max(Int(pending.savesAt.timeIntervalSince(context.date).rounded(.up)), 0)
+                Text(left > 0 ? String(localized: "Saving and allowing this request in \(left) s")
+                              : String(localized: "Saving…"))
+                    .font(Theme.chrome(10))
+                    .foregroundStyle(Theme.textTertiary)
+                    .monospacedDigit()
+            }
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private func actionButton(
@@ -818,7 +1120,7 @@ struct PermissionCardView: View {
                 .padding(.horizontal, bg == .clear ? 0 : 14)
                 .frame(height: 26)
                 .background(Capsule().fill(bg))
-                // INSIDE the label, not outside the Button. `.buttonStyle(.plain)`
+                // INSIDE the label, not outside the Button. The button style
                 // hit-tests the label's content, and a `.background` does not
                 // extend that — so Approve/Deny/Always only clicked on their
                 // text, with the padded rectangle around it inert. The option
@@ -827,7 +1129,58 @@ struct PermissionCardView: View {
                 // visible.
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        // Plain words get a pill on hover, reaching past them as a filled
+        // button's padding would (review MOT-01: "Deny" and "Always" were
+        // bare words, and nothing but the cursor said they were buttons).
+        // A white pill cannot brighten, so it softens.
+        .buttonStyle(.airlock(bg == .clear ? .pill(inset: 9) : bg == Theme.textPrimary ? .soften : .brighten))
         .clickable()
+    }
+}
+
+/// A request's text at its own height when it is short, and in a box of a
+/// fixed height that scrolls when it is long, with a line under it saying
+/// there is more.
+///
+/// The height is measured, not guessed, and it is the text's own up to
+/// `cap`: a box that grew when clicked would move the buttons out from under
+/// the pointer, which the island never does. Short text gets no scroll bar
+/// and no wheel, so the panel around it scrolls as before.
+private struct ScrollsWhenLong<Content: View>: View {
+    let lines: Int
+    @ViewBuilder let content: () -> Content
+    @State private var height: CGFloat = 0
+
+    /// About eight lines of code type.
+    private var cap: CGFloat { 120 * Theme.textScale }
+    private var isLong: Bool { height > cap + 0.5 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ScrollView(.vertical) {
+                content()
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            }
+            .scrollIndicators(isLong ? .visible : .hidden)
+            .scrollDisabled(!isLong)
+            .frame(height: min(max(height, 1), cap))
+
+            if isLong {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.down")
+                        .font(.system(size: 8, weight: .semibold))
+                    Text(lines > 1 ? String(localized: "\(lines) lines · scroll to read them all")
+                                   : String(localized: "Long · scroll to read all of it"))
+                        .monospacedDigit()
+                    Spacer(minLength: 0)
+                }
+                .font(Theme.chrome(10))
+                .foregroundStyle(Theme.textTertiary)
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 }

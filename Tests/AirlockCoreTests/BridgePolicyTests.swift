@@ -78,9 +78,10 @@ final class BridgePolicyTests: XCTestCase {
 
         let directive = try await sendGate("git push --force origin main", to: socket)
         XCTAssertEqual(directive?.action, .deny)
-        XCTAssertEqual(directive?.reason, "Denied by Airlock policy rule Bash(git push --force*). "
-                       + "The user's policy file is .airlock/policy.yaml.",
-                       "Claude reads this: it names Airlock and the rule, not the old app name")
+        XCTAssertEqual(directive?.reason, "Denied by Airlock policy rule Bash(git push --force*), "
+                       + "from the user's rules file \(scratch.file("policy.yaml").path). "
+                       + "The user can change their rules in Airlock's Settings, under Coding agents.",
+                       "Claude reads this: it names Airlock, the rule and the file it is in")
 
         // And the row says a call was refused, not that one is under way: the
         // line was built from the RUNNING phrase, so a blocked `rm -rf` read

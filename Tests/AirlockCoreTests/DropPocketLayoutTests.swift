@@ -112,7 +112,8 @@ final class DropPocketLayoutTests: XCTestCase {
     // MARK: - What it says after
 
     func testTheLineSaysWhatTheDropDid() {
-        XCTAssertEqual(DropPocketNote.done(.shelf, count: 1).line, "Kept on the shelf")
+        XCTAssertEqual(DropPocketNote.done(.shelf, count: 1).line, "Copied to the shelf")
+        XCTAssertEqual(DropPocketNote.done(.shelf, count: 1, moved: true).line, "Moved to the shelf")
         XCTAssertEqual(DropPocketNote.done(.airDrop, count: 1).line, "Opening AirDrop")
         XCTAssertEqual(DropPocketNote.done(.choice(.picture(.png)), count: 1).line,
                        "Making a PNG copy on the shelf")

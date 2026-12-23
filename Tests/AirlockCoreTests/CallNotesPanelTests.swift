@@ -170,6 +170,44 @@ final class CallNotesPanelTests: XCTestCase {
                                                                   plan: PlanSnapshot(plan: .lifetime, isPaid: true))),
                      "Lifetime's Mac writes them: its page says why it didn't")
         XCTAssertNil(CallNotesPanel.savedWhy(.later, writer: .noNotes(.offline, at: Date())))
+
+        let long = MeetingNotesWriter.mac(at: Date(), why: .tooLong, plan: pro)
+        XCTAssertEqual(CallNotesPanel.savedWhy(.saved, writer: long), .tooLong,
+                       "a call too long for online notes says so, not \"this time\"")
+        XCTAssertEqual(CallNotesPanel.SavedWhy.tooLong.line,
+                       "This call is too long for online notes: about 5 hours is the most.")
+        XCTAssertFalse(CallNotesPanel.SavedWhy.tooLong.offersPro)
+    }
+
+    /// PLAN-05: a Pro subscriber whose payment is late is told notes are
+    /// paused until it goes through, never that they are on Pro.
+    func testALatePaymentSaysNotesArePaused() {
+        let overdue = MeetingNotesWriter.mac(at: Date(), why: .plan, plan: PlanSnapshot(plan: .pro, isPaid: false, paymentLate: true))
+        XCTAssertEqual(CallNotesPanel.savedWhy(.saved, writer: overdue), .paymentLate)
+        XCTAssertEqual(CallNotesPanel.SavedWhy.paymentLate.line,
+                       "Call notes are paused until your payment goes through.")
+        XCTAssertFalse(CallNotesPanel.SavedWhy.paymentLate.offersPro, "they are on Pro already")
+    }
+
+    /// A page whose notes are still to be written online says they will
+    /// appear, not "No summary this time" under a line that promises them;
+    /// once nothing waits, it says there is none.
+    func testAPageWaitingForNotesSaysTheyWillAppear() {
+        var made = record([MeetingSegment(speaker: .them, start: 0, end: 600,
+                                          text: Array(repeating: "budget", count: 80).joined(separator: " "))])
+        made.endedAt = made.startedAt.addingTimeInterval(600)
+        let waiting = MeetingNotesWriter.noNotes(.failed, at: Date(), notBefore: Date())
+        let page = MeetingFiles.notesPage(for: made, notes: nil, writer: waiting)
+        XCTAssertTrue(page.contains("\n\(MeetingFiles.notesWillAppear)\n"), page)
+        XCTAssertFalse(page.contains("No summary this time"))
+        XCTAssertEqual(MeetingNotesShown.line(MeetingFiles.notesWillAppear), "Notes will appear here.")
+
+        let gaveUp = MeetingFiles.withGaveUpLine(page)
+        XCTAssertTrue(gaveUp.contains("\nNo summary this time.\n"))
+        XCTAssertFalse(gaveUp.contains(MeetingFiles.notesWillAppear))
+        let stopped = MeetingFiles.withoutWaitingLine(page)
+        XCTAssertFalse(stopped.contains(MeetingFiles.notesWillAppear))
+        XCTAssertEqual(MeetingFiles.withWaitingLine(page, for: waiting), page, "still waiting: still promised")
     }
 
     /// Notes that were promised and are no longer tried: the page stops
@@ -469,5 +507,18 @@ final class MeetingNotesFlowPreviewTests: XCTestCase {
         XCTAssertFalse(flow.isWaitingForCallBack)
         XCTAssertEqual(flow.apply(.accept(at: now), enabled: true, autoStart: false),
                        [.startNotes(call, continuing: false)])
+    }
+}
+
+/// CALL-20: "Always" has a way back, said where it was chosen and in
+/// Settings, and the switch says the people on the call should be told.
+final class EveryCallWordsTests: XCTestCase {
+    func testEveryCallSaysHowToTurnItOff() {
+        XCTAssertEqual(CallNotesPanel.everyCallTitle, "Take notes of every call")
+        XCTAssertTrue(CallNotesPanel.everyCallDetail.contains("3-second countdown"))
+        XCTAssertTrue(CallNotesPanel.everyCallDetail.contains("Tell the people you talk to"))
+        let line = CallNotesPanel.everyCallLine(page: "Meeting notes")
+        XCTAssertTrue(line.contains("Turn this off"))
+        XCTAssertTrue(line.hasSuffix("Settings › Meeting notes."), line)
     }
 }

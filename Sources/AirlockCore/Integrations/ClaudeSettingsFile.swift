@@ -4,20 +4,43 @@ import Foundation
 /// status-line installers so backup/atomic-write behavior can't drift. The
 /// write itself is `ConfigFileWriter`'s, shared with Codex for the same reason.
 enum ClaudeSettingsFile {
+    /// The settings as an object: empty when there is no file (or nothing in
+    /// it), and `AgentSettingsUnreadable` when there is one Airlock can't read
+    /// or that isn't a JSON object. Valid JSON that wasn't an object used to
+    /// be read as `{}`, and Connect then replaced the file with its hooks.
     static func read(_ url: URL) throws -> [String: Any] {
-        guard FileManager.default.fileExists(atPath: url.path) else { return [:] }
-        let data = try Data(contentsOf: url)
-        if data.isEmpty { return [:] }
-        return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        try load(url).root
     }
 
-    /// Through a symbolic link to the real file, atomically, keeping its
-    /// permissions, with a one-time backup of the original — see
-    /// `ConfigFileWriter`.
-    static func write(_ root: [String: Any], to url: URL) throws {
-        let data = try JSONSerialization.data(
-            withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        try ConfigFileWriter.replace(url, with: data)
+    /// Change the settings and write back only what changed.
+    ///
+    /// The file's own text is edited in place (`JSONTextEdit`): every key,
+    /// space and number of the person's stays as they wrote it, Airlock's
+    /// entries go in at the end of their object or list, and taking them out
+    /// gives back the file as it was. Nothing changed means nothing written —
+    /// no rewrite, no backup.
+    static func edit(_ url: URL, _ change: (inout [String: Any]) throws -> Void) throws {
+        let (text, before) = try load(url)
+        var root = before
+        try change(&root)
+        guard !(root as NSDictionary).isEqual(to: before) else { return }
+        let updated: [UInt8]
+        do {
+            updated = try JSONTextEdit.apply(root, to: text)
+        } catch {
+            throw AgentSettingsUnreadable(agent: .claudeCode, path: url.path)
+        }
+        try ConfigFileWriter.replace(url, with: Data(updated))
+    }
+
+    private static func load(_ url: URL) throws -> (text: [UInt8]?, root: [String: Any]) {
+        guard let data = try ConfigFileWriter.contents(of: url, agent: .claudeCode) else { return (nil, [:]) }
+        let bytes = [UInt8](data)
+        if !bytes.contains(where: { !JSONTextEdit.isSpace($0) }) { return (bytes, [:]) }
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            throw AgentSettingsUnreadable(agent: .claudeCode, path: url.path)
+        }
+        return (bytes, root)
     }
 }
 
@@ -58,7 +81,20 @@ public struct ClaudeStatusLineInstaller: Sendable {
     }
 
     public func install(bridgeBinaryPath: String) throws {
-        var root = try ClaudeSettingsFile.read(configURL)
+        try ClaudeSettingsFile.edit(configURL) { root in
+            Self.installing(bridgeBinaryPath: bridgeBinaryPath, into: &root)
+        }
+    }
+
+    /// Remove our bridge; restore the user's original command when we chained
+    /// one, otherwise drop the key entirely.
+    public func uninstall() throws {
+        try ClaudeSettingsFile.edit(configURL) { root in Self.removing(from: &root) }
+    }
+
+    /// Only the command changes; whatever else their entry carries (padding,
+    /// anything newer) stays, so taking ours out gives it back exactly.
+    static func installing(bridgeBinaryPath: String, into root: inout [String: Any]) {
         let existing = root["statusLine"] as? [String: Any]
         let existingCommand = existing?["command"] as? String
 
@@ -73,16 +109,16 @@ public struct ClaudeStatusLineInstaller: Sendable {
         var command = "'\(bridgeBinaryPath)' --statusline"
         if let chainB64 { command += " --chain-b64 \(chainB64)" }
 
-        var entry: [String: Any] = ["type": "command", "command": command]
-        if let padding = existing?["padding"] { entry["padding"] = padding }
+        var entry = existing ?? [:]
+        entry["type"] = "command"
+        entry["command"] = command
         root["statusLine"] = entry
-        try ClaudeSettingsFile.write(root, to: configURL)
     }
 
-    /// Remove our bridge; restore the user's original command when we chained
-    /// one, otherwise drop the key entirely.
-    public func uninstall() throws {
-        var root = try ClaudeSettingsFile.read(configURL)
+    /// Takes our bridge out of `root`, giving back the command it wrapped.
+    /// Shared with `ClaudeHookInstaller.uninstall`, so Disconnect takes the
+    /// status line out in the same write as the hooks.
+    static func removing(from root: inout [String: Any]) {
         guard var entry = root["statusLine"] as? [String: Any],
               let command = entry["command"] as? String,
               Self.isOurCommand(command) else { return }
@@ -95,7 +131,6 @@ public struct ClaudeStatusLineInstaller: Sendable {
         } else {
             root.removeValue(forKey: "statusLine")
         }
-        try ClaudeSettingsFile.write(root, to: configURL)
     }
 
     public func isInstalled() -> Bool {

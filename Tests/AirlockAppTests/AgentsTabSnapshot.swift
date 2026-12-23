@@ -1,6 +1,7 @@
 import AirlockCore
 import AppKit
 import SwiftUI
+import AirlockTestSupport
 import XCTest
 @testable import AirlockApp
 
@@ -21,8 +22,8 @@ final class AgentsTabSnapshot: XCTestCase {
         let destination = ProcessInfo.processInfo.environment["AIRLOCK_AGENTS_PNG"] ?? ""
         try XCTSkipIf(destination.isEmpty, "Set AIRLOCK_AGENTS_PNG to a .png path to draw the Agents tab.")
 
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "airlock-agents-snapshot"))
-        defaults.removePersistentDomain(forName: "airlock-agents-snapshot")
+        let store = TestDefaults("AgentsTabSnapshot")
+        let defaults = store.defaults
         let model = AppModel()
         let now = Date()
 

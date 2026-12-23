@@ -169,7 +169,7 @@ struct RuleSuggestionCard: View {
             .font(Theme.chrome(size, .medium))
             .foregroundStyle(Theme.textPrimary)
             .fixedSize(horizontal: false, vertical: true)
-            .help(ToolPhrase.isMCP(suggestion.toolName) ? "" : "Writes the rule \(candidate.text)")
+            .notchHint(ToolPhrase.isMCP(suggestion.toolName) ? nil : Text("Writes the rule \(candidate.text)"))
     }
 
     /// The middle candidate — the family rule that works forever rather than

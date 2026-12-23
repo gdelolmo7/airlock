@@ -169,6 +169,31 @@ final class NotesByPlanTests: XCTestCase {
                        MeetingFiles.notesOnProDetail)
     }
 
+    /// A page written while the setting's page was still called Voice says
+    /// so; it is shown naming the page as it is now.
+    func testAnEarlierPageNamingTheVoicePageIsShownNamingMeetingNotes() {
+        XCTAssertEqual(MeetingNotesShown.line(MeetingFiles.earlierNotesOnlineOffDetail),
+                       "Switch on Write notes online in Settings › Meeting notes to get notes and to-dos.")
+        XCTAssertEqual(MeetingNotesShown.line(MeetingFiles.notesOnlineOffDetail),
+                       "Switch on Write notes online in Settings › Meeting notes to get notes and to-dos.")
+    }
+
+    /// PLAN-05: an overdue Pro subscriber's page keeps the transcript and
+    /// the title, says notes are paused until the payment goes through,
+    /// and offers no look at Pro.
+    func testALatePaymentsPageSaysNotesArePaused() {
+        let record = NotesComparisonSample.record
+        let overdue = PlanSnapshot(plan: .pro, isPaid: false, paymentLate: true)
+        let page = MeetingFiles.notesPage(for: record, notes: nil, writer: macWriter(overdue), timeZone: utc)
+        XCTAssertTrue(page.contains(MeetingFiles.notesPausedForPayment), page)
+        XCTAssertFalse(page.contains("on Pro"), page)
+        var call = record
+        call.notesWriter = macWriter(overdue)
+        XCTAssertEqual(CallNotesOffers.of(call, page: page, plan: overdue, online: online), CallNotesOffers())
+        XCTAssertEqual(MeetingNotesShown.line(MeetingFiles.notesPausedForPayment),
+                       "Call notes are paused until your payment goes through.")
+    }
+
     /// The page of a call nothing else names is named by the title
     /// written for it, as a name.
     func testATitleOnlyPageIsNamedByItsTitle() {
@@ -215,7 +240,7 @@ final class NotesByPlanTests: XCTestCase {
             for model: ModelAvailability in [.needsAppleIntelligence, .deviceNotEligible] {
                 let settingOff = call(macWriter(plan, why: .setting), model: model)
                 XCTAssertEqual(firstParagraph(settingOff), MeetingFiles.notesOnlineOff
-                               + " Switch on Write notes online in Settings › Voice to get notes and to-dos. "
+                               + " Switch on Write notes online in Settings › Meeting notes to get notes and to-dos. "
                                + MeetingFiles.transcriptLine)
                 XCTAssertEqual(offers(settingOff, on: plan), CallNotesOffers(redo: .rewritesOnline))
             }
@@ -287,6 +312,23 @@ final class NotesByPlanTests: XCTestCase {
                      "notes that heard the whole call say nothing")
     }
 
+    /// A page without notes, as Free's are since 2026-12-18: it is the
+    /// transcript that covers the first minutes, and the window reads it
+    /// as the same notice.
+    func testAPageWithoutNotesSaysTheTranscriptCoversThem() {
+        XCTAssertEqual(MeetingFiles.coverLine(60 * 60, of: 72 * 60, transcript: true),
+                       "The transcript covers the first 60 minutes of a 72-minute call.")
+        var record = NotesComparisonSample.stoppedFreeRecord
+        record.notesWriter = macWriter(.free)
+        let page = MeetingFiles.notesPage(for: record, notes: nil, writer: record.notesWriter, locale: gb, timeZone: utc)
+        let first = firstParagraph((record, page))
+        XCTAssertEqual(first, "The transcript covers the first 60 minutes of a 72-minute call.")
+        XCTAssertFalse(page.contains("These notes cover"))
+        XCTAssertEqual(first.flatMap(CallNotesNotice.of), .cover("The transcript covers the first 60 minutes of a 72-minute call."))
+        XCTAssertEqual(MeetingNotesShown.line("The transcript covers the first 60 minutes of a 72-minute call."),
+                       "The transcript covers the first 60 minutes of a 72-minute call.")
+    }
+
     // MARK: - This month's online notes used up
 
     func testUsedUpNotesSayWhenTheyComeBack() {
@@ -329,6 +371,23 @@ final class NotesByPlanTests: XCTestCase {
             XCTAssertFalse(down.page.contains("_" + MeetingFiles.basicModelFooter), name)
         }
         XCTAssertEqual(offers(call(macWriter(Self.pro, why: .serviceDown)), on: Self.pro).redo, .rewritesOnline)
+    }
+
+    // MARK: - A call too long for online notes
+
+    /// A Pro call too long to send (`CloudNotes.promptLimit`) is never
+    /// written online, now or later. The page says why and how long is the
+    /// most, rather than "No summary this time.", and the window offers no
+    /// "Write the notes online" that would fail the same way.
+    func testACallTooLongForOnlineNotesSaysSoAndOffersNoRedo() {
+        let long = call(macWriter(Self.pro, why: .tooLong), model: .deviceNotEligible)
+        XCTAssertEqual(firstParagraph(long),
+                       MeetingFiles.callTooLong + " " + MeetingFiles.callTooLongDetail + " " + MeetingFiles.transcriptLine)
+        XCTAssertTrue(MeetingFiles.callTooLongDetail.contains("about 5 hours"))
+        XCTAssertFalse(long.page.contains("No summary this time"))
+        XCTAssertNil(offers(long, on: Self.pro).redo)
+        XCTAssertEqual(MeetingNotesShown.line(MeetingFiles.callTooLong), "This call is too long for online notes.",
+                       "the window shows it in the Mac's language")
     }
 
     // MARK: - Notices
@@ -390,7 +449,8 @@ final class NotesByPlanTests: XCTestCase {
         XCTAssertEqual(MeetingNotesWriter.MacWhy(.notSubscribed), .plan)
         XCTAssertEqual(MeetingNotesWriter.MacWhy(.allowanceUsed(until: until)), .allowanceUsed)
         XCTAssertEqual(MeetingNotesWriter.MacWhy(.offline), .offline)
-        let other: [CloudNotesRoute.Reason] = [.hiddenSwitchOff, .noToken, .noServer, .tooShort, .tooLong,
+        XCTAssertEqual(MeetingNotesWriter.MacWhy(.tooLong), .tooLong)
+        let other: [CloudNotesRoute.Reason] = [.hiddenSwitchOff, .noToken, .noServer, .tooShort,
                                                .notEligible(until: until)]
         for reason in other { XCTAssertEqual(MeetingNotesWriter.MacWhy(reason), .other) }
     }

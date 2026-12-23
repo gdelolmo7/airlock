@@ -28,6 +28,10 @@ enum OwnKeyStore {
 
     static var hasKey: Bool { key() != nil }
 
+    /// Posted when a key is saved or removed: what says where notes are
+    /// written reads it again.
+    static let changed = Notification.Name("com.airlock.app.ownKeyChanged")
+
     /// Saves `key` in place of any earlier one. False when the keychain
     /// wouldn't take it.
     @discardableResult
@@ -35,18 +39,24 @@ enum OwnKeyStore {
         let data = Data(OwnKeyNotes.cleaned(key).utf8)
         let update: [String: Any] = [kSecValueData as String: data]
         let status = SecItemUpdate(query as CFDictionary, update as CFDictionary)
-        if status == errSecSuccess { return true }
+        if status == errSecSuccess {
+            NotificationCenter.default.post(name: changed, object: nil)
+            return true
+        }
         guard status == errSecItemNotFound else { return false }
         var add = query
         add[kSecValueData as String] = data
         // This Mac only: never synced to iCloud, never in a backup restored elsewhere.
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         add[kSecAttrLabel as String] = "Airlock: Anthropic API key"
-        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+        let added = SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+        if added { NotificationCenter.default.post(name: changed, object: nil) }
+        return added
     }
 
     static func remove() {
         SecItemDelete(query as CFDictionary)
+        NotificationCenter.default.post(name: changed, object: nil)
     }
 }
 

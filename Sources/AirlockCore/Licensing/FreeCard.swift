@@ -22,37 +22,39 @@ public struct PlanBefore: Codable, Equatable, Sendable {
     /// The day it ended: the trial's last day plus one, or the end of the
     /// period paid for. Nil when not known.
     public let endedOn: Date?
+    /// What the last key said of the subscription (`License.status`):
+    /// refunded, unpaid or moved lets the card say why it ended. Nil on what an
+    /// earlier version remembered.
+    public let status: License.Status?
 
-    public init(plan: PlanSnapshot, ending: Ending, endedOn: Date?) {
+    public init(plan: PlanSnapshot, ending: Ending, endedOn: Date?, status: License.Status? = nil) {
         self.plan = plan
         self.ending = ending
         self.endedOn = endedOn
+        self.status = status
     }
 
     /// What to remember about an entitlement that is not Free. Nil on Free.
-    public init?(_ entitlement: Entitlement, trialStarted: Date?, calendar: Calendar = .current) {
-        switch entitlement {
-        case .free:
-            return nil
-        case .trialing:
-            self.init(plan: .trial, ending: .trial,
-                      endedOn: trialStarted.map { Self.trialEnds(started: $0, calendar: calendar) })
-        case .licensed(let license), .grace(let license), .overdue(let license):
-            self.init(endedLicense: license)
-        }
+    public init?(_ entitlement: Entitlement) {
+        guard let license = entitlement.license else { return nil }
+        self.init(endedLicense: license)
     }
 
     /// A licence that no longer counts: the plan it paid for, ending at the
     /// end of the period paid for.
     public init(endedLicense license: License) {
         self.init(plan: PlanSnapshot(plan: AirlockPlan(license.plan), isPaid: true),
-                  ending: .subscription, endedOn: license.renewsAt)
+                  ending: .subscription, endedOn: license.renewsAt, status: license.status)
     }
 
-    /// The first day a trial that started then has no days left.
+    /// How long the trials from before plans ran. None has started since
+    /// 2026-10-15; this only dates the end of an old one.
+    public static let trialDays = 14
+
+    /// The first day a trial that started then had no days left.
     public static func trialEnds(started: Date, calendar: Calendar = .current) -> Date {
         let start = calendar.startOfDay(for: started)
-        return calendar.date(byAdding: .day, value: TrialClock.length, to: start) ?? start
+        return calendar.date(byAdding: .day, value: trialDays, to: start) ?? start
     }
 }
 
@@ -89,7 +91,16 @@ public struct FreeCard: Equatable, Sendable {
             // A date still ahead means the subscription did not run out: the
             // key stopped checking out on this Mac (moved, or refused).
             if let day, let endedOn = before.endedOn, endedOn <= now {
-                ended = String(localized: "Your \(plan) subscription ended on \(day).")
+                switch before.status {
+                case .unpaid:
+                    ended = String(localized: "Your \(plan) subscription ended on \(day) because the payment didn't go through.")
+                case .refunded:
+                    ended = String(localized: "Your \(plan) payment was refunded, so your subscription ended on \(day).")
+                case .moved:
+                    ended = String(localized: "Your \(plan) licence moved to another Mac on \(day).")
+                default:
+                    ended = String(localized: "Your \(plan) subscription ended on \(day).")
+                }
             } else {
                 ended = String(localized: "Your \(plan) licence no longer works on this Mac.")
             }

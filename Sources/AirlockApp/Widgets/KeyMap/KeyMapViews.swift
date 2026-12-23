@@ -152,11 +152,10 @@ struct KeyMapCard: View {
                     Image(systemName: "xmark")
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(Theme.textTertiary)
-                        .frame(width: 18, height: 18)
-                        .contentShape(Rectangle())
+                        .hitArea(drawn: CGSize(width: 18, height: 18))
                 }
                 .buttonStyle(.plain)
-                .help(String(localized: "Don't show this again"))
+                .notchHint(String(localized: "Don't show this again"))
                 .accessibilityLabel(String(localized: "Don't show this again"))
             }
         }

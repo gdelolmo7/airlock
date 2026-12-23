@@ -53,10 +53,12 @@ struct NextCallEntryView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.widgetRenderingMode) private var mode
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         let look = DeskLook.make(surface: entry.next.surface ?? .black,
-                                 faded: mode != .fullColor, fadedDark: scheme == .dark)
+                                 faded: mode != .fullColor, fadedDark: scheme == .dark,
+                                 increaseContrast: contrast == .increased)
         NextCallView(next: entry.next, now: entry.date, size: family == .systemSmall ? .small : .medium, look: look)
             .containerBackground(for: .widget) { DeskGround(look: look) }
             .widgetURL(DeskShelf.openURL)
@@ -75,15 +77,15 @@ enum NextCallSample {
 
     static var soon: DeskNextCall {
         DeskNextCall(events: [
-            event("a", "Client call with Hoyos", in: 12, for: 30, join: "Join Zoom"),
-            event("b", "Weekly sync", in: 90, for: 45, join: "Join Meet"),
+            event("a", "Client call with Hoyos", in: 12, for: 30, join: String(localized: "Join \("Zoom")")),
+            event("b", "Weekly sync", in: 90, for: 45, join: String(localized: "Join \("Meet")")),
         ], notes: notes)
     }
 
     static var on: DeskNextCall {
         DeskNextCall(events: [
-            event("a", "Client call with Hoyos", in: -8, for: 30, join: "Join Zoom"),
-            event("b", "Weekly sync", in: 70, for: 45, join: "Join Meet"),
+            event("a", "Client call with Hoyos", in: -8, for: 30, join: String(localized: "Join \("Zoom")")),
+            event("b", "Weekly sync", in: 70, for: 45, join: String(localized: "Join \("Meet")")),
         ], notes: notes)
     }
 

@@ -97,10 +97,23 @@ final class RecordingReader {
         guard !stopped else { return .stopped }
 
         let call = OngoingCall.inPerson(at: startedAt)
+        let plan = CloudNotesService.shared.plan()
         var record = MeetingRecord(bundleID: call.bundleID, appName: call.appName, startedAt: startedAt,
                                    languages: picked.map(\.identifier),
                                    recording: MeetingRecording(fileName: name, seconds: seconds),
-                                   startedOn: CloudNotesService.shared.plan())
+                                   startedOn: plan)
+        // Free's 60 minutes, as on a live call: the rest sealed for Pro, kept
+        // a week from now (`RecordingLimit`).
+        let limit = RecordingLimit(plan: plan, seconds: seconds) { cap in
+            guard let key = MeetingNotesModel.callLockKey else { return nil }
+            return try? CallLock.Sealer(publicKey: key, machine: MachineIdentity.current,
+                                        keptUntil: CallLock.keptUntil(startedAt: Date()), from: cap)
+        }
+        if let limit {
+            limit.start(&record)
+            log(String(format: "recording: Free reads the first %.0f s%@", limit.cap,
+                       limit.sealer == nil ? ", the rest left out (no key to seal it)" : ", the rest sealed"))
+        }
         let folder: URL
         do {
             folder = try store.makeFolder(for: record)
@@ -119,14 +132,18 @@ final class RecordingReader {
                                  vocabulary: MeetingNotesModel.typedWords(in: settings), log: log) { event in
             switch event {
             case .line(let segment):
-                heard.add(segment)
+                if let limit { limit.add(segment, to: &heard) } else { heard.add(segment) }
             case .listening(let from, let language):
                 heard.listen(.them, from: from, in: language)
                 return
             case .switched(let seam, let language, let lines, let keptAs):
-                heard.switchLanguage(of: .them, at: seam, to: language, lines: lines, keptAs: keptAs)
+                if let limit {
+                    limit.switchLanguage(&heard, of: .them, at: seam, to: language, lines: lines, keptAs: keptAs)
+                } else {
+                    heard.switchLanguage(of: .them, at: seam, to: language, lines: lines, keptAs: keptAs)
+                }
             case .shadow(let line):
-                heard.addShadow(line)
+                if let limit { limit.addShadow(line, to: &heard) } else { heard.addShadow(line) }
                 return
             }
             onLines(Array(heard.segments.suffix(Self.linesShown)))
@@ -161,6 +178,7 @@ final class RecordingReader {
         await track.finish(within: .seconds(180))
         record = heard
         record.endedAt = startedAt.addingTimeInterval(seconds)
+        limit?.finish(&record)
         if !track.languages.isEmpty { record.languages = track.languages }
         if let voices {
             let report = await voices.finish()
@@ -259,17 +277,7 @@ final class RecordingReader {
         while file.framePosition < file.length, !stopped {
             guard let read = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: chunk),
                   (try? file.read(into: read, frameCount: chunk)) != nil, read.frameLength > 0,
-                  let channels = read.floatChannelData else { break }
-            let count = Int(read.frameLength), channelCount = Int(source.channelCount)
-            var samples = [Float](repeating: 0, count: count)
-            for channel in 0..<channelCount {
-                let data = channels[channel]
-                for index in 0..<count { samples[index] += data[index] }
-            }
-            if channelCount > 1 {
-                let scale = 1 / Float(channelCount)
-                for index in 0..<count { samples[index] *= scale }
-            }
+                  let samples = CallAudioTap.mixedDown(read) else { break }
             if let out = CallAudioTap.convert(samples, rate: source.sampleRate, with: converter, to: format) {
                 feed.yield(AnalyzerInput(buffer: out))
             }

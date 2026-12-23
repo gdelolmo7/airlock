@@ -2,9 +2,8 @@ import Foundation
 import XCTest
 @testable import AirlockCore
 
-/// Settings › Plans on every plan a Mac can be on (Free, Pro, Lifetime, a trial
-/// from before plans, a key issued by hand, a payment that didn't go
-/// through), the prices it quotes, and the card that says thank you.
+/// Settings › Plans on every plan a Mac can be on (Free, Pro, Lifetime, a key
+/// issued by hand, a payment that didn't go through), the prices it quotes, and the card that says thank you.
 final class PlansPageTests: XCTestCase {
     private let gb = Locale(identifier: "en_GB")
     private let utc = TimeZone(identifier: "UTC")!
@@ -47,13 +46,17 @@ final class PlansPageTests: XCTestCase {
         XCTAssertEqual(free.current.plan, .free)
         XCTAssertEqual(free.current.title, "Free")
         XCTAssertEqual(free.current.summary, "every part of Airlock, with call notes for the first 60 minutes "
-                       + "of a call: the transcript and a title.")
+                       + "of a call: the transcript and a title. The rest of a longer call is kept on this Mac "
+                       + "for 7 days, and Pro opens it.")
         XCTAssertEqual(free.current.sentence, "You're on **Free**: every part of Airlock, with call notes for "
-                       + "the first 60 minutes of a call: the transcript and a title.")
+                       + "the first 60 minutes of a call: the transcript and a title. The rest of a longer call "
+                       + "is kept on this Mac for 7 days, and Pro opens it.")
         XCTAssertNil(free.current.price)
         XCTAssertFalse(free.current.manages)
         XCTAssertFalse(free.current.needsAttention)
 
+        XCTAssertTrue(free.current.summary.contains("for \(CallLock.keptDays) days"),
+                      "the days Free's page names are the days CallLock keeps (review PLAN-14)")
         XCTAssertEqual(free.hero.plan, .pro)
         XCTAssertFalse(free.hero.isYours)
         XCTAssertEqual(free.hero.title, "The whole call, written down")
@@ -140,14 +143,17 @@ final class PlansPageTests: XCTestCase {
         XCTAssertEqual(buttons(grace), [])
     }
 
-    /// A payment that didn't go through is said, never as a lock, and the
-    /// way out is the subscription page, not a second checkout.
-    func testAPaymentThatDidntGoThrough() {
+    /// A subscription Airlock couldn't check is said, never as a lock, and
+    /// the way out is checking again or the subscription page, not a second
+    /// checkout. It doesn't say the payment failed: nobody said so
+    /// (`SubscriptionStateTests`).
+    func testASubscriptionThatCouldntBeChecked() {
         let overdue = page(.overdue(license(.pro, renewsAt: "2026-09-01")))
         XCTAssertTrue(overdue.current.needsAttention)
         XCTAssertTrue(overdue.current.manages)
-        XCTAssertTrue(overdue.current.summary.contains("didn't go through"))
-        XCTAssertTrue(overdue.current.summary.contains("keeps working"))
+        XCTAssertTrue(overdue.current.checksFirst)
+        XCTAssertTrue(overdue.current.summary.contains("couldn't check"))
+        XCTAssertFalse(overdue.current.summary.contains("didn't go through"))
         XCTAssertNil(overdue.current.price, "no price beside a payment that failed")
         XCTAssertEqual(overdue.current.title, "Pro", "a payment problem is never a downgrade")
         XCTAssertEqual(overdue.hero.title, "You're on Pro")
@@ -179,10 +185,10 @@ final class PlansPageTests: XCTestCase {
                        "You keep Pro to the end of what you paid for, then you're on Free.")
     }
 
-    /// Nothing to step down from on Free or an old trial, and beside a
+    /// Nothing to step down from on Free, and beside a
     /// payment that didn't go through that is fixed first.
     func testNoStepsDownWhenNotPaying() {
-        for page in [page(.free), page(.trialing(daysRemaining: 5)),
+        for page in [page(.free),
                      page(.free, stored: license(.pro, renewsAt: "2026-09-01")),
                      page(.overdue(license(.pro, renewsAt: "2026-09-01"))),
                      page(.overdue(license(.pro, renewsAt: "2026-09-01", sold: false)))] {
@@ -243,38 +249,18 @@ final class PlansPageTests: XCTestCase {
         XCTAssertEqual(lifetime.stepsDown, [])
     }
 
-    // MARK: - A trial from before plans
-
-    /// It has Pro's things and has paid for nothing, so it is offered Pro
-    /// the way Free is, with its days left in the sentence.
-    func testATrialFromBeforePlans() {
-        let trial = page(.trialing(daysRemaining: 5))
-        XCTAssertEqual(trial.current.plan, .pro)
-        XCTAssertEqual(trial.current.title, "Pro trial")
-        XCTAssertEqual(trial.current.summary, "5 days left, then Free. No card needed.")
-        XCTAssertEqual(trial.current.sentence, "You're on a **Pro trial**: 5 days left, then Free. No card needed.")
-        XCTAssertFalse(trial.current.manages)
-        XCTAssertFalse(trial.hero.isYours)
-        XCTAssertEqual(trial.hero.plan, .pro)
-        XCTAssertEqual(trial.plansHeading, "Plans")
-        XCTAssertEqual(buttons(trial), [.get(.pro)])
-        XCTAssertFalse(trial.canCheckNow)
-
-        XCTAssertEqual(page(.trialing(daysRemaining: 1)).current.summary, "1 day left, then Free. No card needed.")
-    }
-
     // MARK: - Prices and what Pro adds
 
     func testThePricesFollowTheSwitch() {
         let yearly = page(.free, period: .yearly)
         XCTAssertEqual(yearly.hero.offer?.amount, "€71.99")
         XCTAssertEqual(yearly.hero.offer?.per, "a year")
-        XCTAssertEqual(yearly.hero.offer?.note, "€6 a month, billed yearly · a set number of online notes each month")
+        XCTAssertEqual(yearly.hero.offer?.note, "€6 a month, billed yearly · about 40 hours of calls a month")
 
         let monthly = page(.free, period: .monthly)
         XCTAssertEqual(monthly.hero.offer?.amount, "€7.99")
         XCTAssertEqual(monthly.hero.offer?.per, "a month")
-        XCTAssertEqual(monthly.hero.offer?.note, "Stop any time · a set number of online notes each month")
+        XCTAssertEqual(monthly.hero.offer?.note, "Stop any time · about 40 hours of calls a month")
     }
 
     /// The lists are the website's. Pro lists only what Free leaves out:
@@ -283,7 +269,7 @@ final class PlansPageTests: XCTestCase {
     /// voices, windows, the drop box) would be a reason to pay that isn't one.
     func testWhatEachPlanAdds() {
         let pro = PlanCatalog.features(.pro)
-        XCTAssertEqual(pro.map(\.title), ["The whole call", "The best notes", "Redo past calls", "Any Mac"])
+        XCTAssertEqual(pro.map(\.title), ["The whole call", "The best notes", "Redo past calls", "One Mac"])
         for free in ["Window layouts", "Drop box extras", "Who said what", "Every agent"] {
             XCTAssertFalse(pro.contains { $0.title == free }, "\(free) is on every plan")
         }
@@ -294,6 +280,27 @@ final class PlansPageTests: XCTestCase {
         XCTAssertTrue(PlanCatalog.features(.free).isEmpty)
         XCTAssertFalse(page(.free).current.summary.contains("voice"))
         XCTAssertFalse(pro.contains { $0.line.isEmpty })
+    }
+
+    /// A key is for one Mac (`License.machine`). Somebody with two Macs
+    /// reads that on the card and beside the price, before paying, not
+    /// only when the second Mac refuses the key. "Any Mac" read as "all
+    /// your Macs" and is gone; what it meant is said instead.
+    func testOneMacIsSaidBeforePaying() {
+        for entitlement in [Entitlement.free] {
+            let offered = page(entitlement)
+            XCTAssertTrue(offered.hero.features.contains {
+                $0.detail == "One subscription covers one Mac, with or without Apple Intelligence"
+            }, "the Pro card says it")
+            XCTAssertEqual(offered.checkoutAside, "Paying opens in your browser.\nOne subscription covers one Mac.")
+        }
+        for plan in [AirlockPlan.free, .lifetime, .pro] {
+            for feature in PlanCatalog.features(plan) {
+                XCTAssertFalse("\(feature.title) \(feature.detail) \(feature.line)".contains("Any Mac"))
+            }
+        }
+        XCTAssertNil(page(.licensed(license(.pro))).checkoutAside, "somebody paying is sold nothing")
+        XCTAssertFalse(WelcomeCard(.pro)!.rows.contains { $0.sentence.contains("every Mac") })
     }
 
     func testTheButtons() {
@@ -324,6 +331,12 @@ final class PlansPageTests: XCTestCase {
         XCTAssertEqual(PlanCatalog.euros(300), "€3")
         XCTAssertEqual(PlanCatalog.euros(705), "€7.05")
         XCTAssertEqual(PlanCatalog.euros(0), "€0")
+        // Spanish writes money its own way (review SET-14).
+        XCTAssertEqual(PlanCatalog.euros(799, spanish: true), "7,99\u{00A0}€")
+        XCTAssertEqual(PlanCatalog.euros(7199, spanish: true), "71,99\u{00A0}€")
+        XCTAssertEqual(PlanCatalog.euros(705, spanish: true), "7,05\u{00A0}€")
+        XCTAssertEqual(PlanCatalog.euros(600, spanish: true), "6\u{00A0}€")
+        XCTAssertEqual(PlanCatalog.euros(799, spanish: false), "€7.99")
     }
 
     // MARK: - Welcome to Pro / Lifetime
@@ -416,15 +429,12 @@ final class PlansPageTests: XCTestCase {
         XCTAssertEqual(due(.free, .licensed(pro)), .pro)
         XCTAssertEqual(due(.free, .licensed(lifetime)), .lifetime)
         XCTAssertEqual(due(.licensed(lifetime), .licensed(pro)), .pro)
-        XCTAssertEqual(due(.trialing(daysRemaining: 3), .licensed(pro)), .pro,
-                       "a trial paid for nothing, so buying Pro at its end is welcomed")
         XCTAssertNil(due(.licensed(pro), .licensed(pro)), "the same key twice, or a renewal")
         XCTAssertNil(due(.licensed(plus), .licensed(pro)), "a Plus key was Pro already")
         XCTAssertNil(due(.overdue(pro), .licensed(pro)), "a late payment going through unlocks nothing new")
         XCTAssertNil(due(.grace(pro), .licensed(pro)))
         XCTAssertNil(due(.licensed(pro), .licensed(lifetime)), "going down is never welcomed")
         XCTAssertNil(due(.free, .overdue(pro)), "only money known to be flowing")
-        XCTAssertNil(due(.free, .trialing(daysRemaining: 14)))
         XCTAssertNil(due(.licensed(pro), .free))
     }
 
@@ -452,29 +462,176 @@ final class PlansPageTests: XCTestCase {
         }
     }
 
-    /// The last call that ended, never one still going, and only when the
-    /// notes window would offer the same redo.
-    func testTheCardOffersTheLastFinishedCall() {
+    /// A call with a transcript and a title only, as Free keeps them
+    /// since 2026-12-18.
+    private func titleOnly(_ name: String, startedAt: Date) -> (folder: URL, record: MeetingRecord) {
+        var made = call(name, startedAt: startedAt)
+        made.record.notesWriter = .mac(at: made.record.endedAt!, why: .plan, plan: .free)
+        return made
+    }
+
+    private func titleOnlyPage(of calls: [(folder: URL, record: MeetingRecord)]) -> (URL) -> String? {
+        { folder in
+            guard let record = calls.first(where: { $0.folder == folder })?.record else { return nil }
+            return MeetingFiles.notesPage(for: record, notes: nil, writer: record.notesWriter, timeZone: self.utc)
+        }
+    }
+
+    private var gbCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = utc
+        calendar.locale = gb
+        return calendar
+    }
+
+    /// Every finished call of the last week the notes window would offer
+    /// to write online, newest first; never one still going.
+    func testTheCardOffersEveryRecentFinishedCall() {
         let calls = [call("monday", startedAt: date("2026-10-12")),
                      call("thursday", startedAt: date("2026-10-15")),
                      call("now", startedAt: now, ended: false)]
-        XCTAssertEqual(WelcomeCard.redoCall(calls, page: page(of: calls), plan: pro, online: online)?.folder.lastPathComponent,
-                       "thursday")
+        XCTAssertEqual(WelcomeCard.redoCalls(calls, page: page(of: calls), plan: pro, online: online, now: now)
+            .map(\.folder.lastPathComponent), ["thursday", "monday"])
     }
 
-    func testNoRedoWhenTheLastCallsNotesWereWrittenOnline() {
+    /// A call older than the week its sealed part is kept, and a day, is
+    /// one they have moved on from.
+    func testTheCardLooksBackAWeek() {
+        let calls = [call("long ago", startedAt: date("2026-10-06")),
+                     call("thursday", startedAt: date("2026-10-15"))]
+        XCTAssertEqual(WelcomeCard.redoCalls(calls, page: page(of: calls), plan: pro, online: online, now: now)
+            .map(\.folder.lastPathComponent), ["thursday"])
+    }
+
+    func testNoRedoForACallWhoseNotesWereWrittenOnline() {
         let ended = date("2026-10-15")
         let calls = [call("monday", startedAt: date("2026-10-12")),
                      call("thursday", startedAt: ended,
                           writer: .online(model: "google/gemini-3.8-flash", at: ended, plan: pro))]
-        XCTAssertNil(WelcomeCard.redoCall(calls, page: page(of: calls), plan: pro, online: online),
-                     "an older call is one they have likely moved on from")
+        XCTAssertEqual(WelcomeCard.redoCalls(calls, page: page(of: calls), plan: pro, online: online, now: now)
+            .map(\.folder.lastPathComponent), ["monday"])
     }
 
     func testNoRedoWhenOnlineNotesCantBeAsked() {
         let calls = [call("thursday", startedAt: date("2026-10-15"))]
         let off = CallNotesOffers.Online(exists: true, settingOn: false, blocked: false)
-        XCTAssertNil(WelcomeCard.redoCall(calls, page: page(of: calls), plan: pro, online: off))
-        XCTAssertNil(WelcomeCard.redoCall([], page: { _ in nil }, plan: pro, online: online))
+        XCTAssertEqual(WelcomeCard.redoCalls(calls, page: page(of: calls), plan: pro, online: off, now: now), [])
+        XCTAssertEqual(WelcomeCard.redoCalls([], page: { _ in nil }, plan: pro, online: online, now: now), [])
+        XCTAssertNil(WelcomeCard(.pro)!.offer([], now: now))
+    }
+
+    /// One call with notes from the Mac keeps the redo question.
+    func testOneCallWithMacNotesIsOfferedARedo() throws {
+        let calls = [call("thursday", startedAt: date("2026-10-15"))]
+        let found = WelcomeCard.redoCalls(calls, page: page(of: calls), plan: pro, online: online, now: now)
+        XCTAssertEqual(found.map(\.hasNotes), [true])
+        let offer = try XCTUnwrap(WelcomeCard(.pro)!.offer(found, now: now, calendar: gbCalendar))
+        XCTAssertTrue(offer.question.hasPrefix("Redo the notes of "), offer.question)
+        XCTAssertEqual(offer.reason, "Its notes were written on your Mac.")
+        XCTAssertEqual(offer.button, "Redo")
+    }
+
+    /// A Free call since 2026-12-18 has a transcript and no notes: these
+    /// would be its first, and nothing "was written on your Mac".
+    func testOneCallWithoutNotesIsOfferedItsFirstNotes() throws {
+        let start = date("2026-10-16").addingTimeInterval(-3_600)
+        let calls = [titleOnly("today", startedAt: start)]
+        let found = WelcomeCard.redoCalls(calls, page: titleOnlyPage(of: calls), plan: pro, online: online, now: now)
+        XCTAssertEqual(found.map(\.hasNotes), [false])
+        let record = calls[0].record
+        let minutes = Int((record.endedAt!.timeIntervalSince(start) / 60).rounded())
+        let offer = try XCTUnwrap(WelcomeCard(.pro)!.offer(found, now: now, calendar: gbCalendar))
+        XCTAssertEqual(offer.question, "Write notes for “\(MeetingFiles.title(of: record))” (today, \(minutes) min)?")
+        XCTAssertEqual(offer.reason, "It has a transcript and no notes yet.")
+        XCTAssertEqual(offer.button, "Write notes")
+        XCTAssertFalse(offer.reason.contains("your Mac"))
+    }
+
+    /// An opened call without notes says its rest is open, not that Free's
+    /// notes covered anything.
+    func testAnOpenedCallWithoutNotesSaysItsRestIsOpen() throws {
+        var made = titleOnly("thursday", startedAt: date("2026-10-15"))
+        made.record.openedMinutes = 12
+        let offer = try XCTUnwrap(WelcomeCard(.pro)!.offer(
+            [WelcomeCard.RedoCall(folder: made.folder, record: made.record, hasNotes: false)],
+            now: now, calendar: gbCalendar))
+        XCTAssertTrue(offer.question.hasPrefix("Write notes for "))
+        XCTAssertEqual(offer.reason,
+                       "It has a transcript and no notes yet. Its last 12 minutes were kept on this Mac, and are open now.")
+    }
+
+    /// Several calls: one question, one press, every one of them.
+    func testSeveralCallsAreOfferedTogether() throws {
+        let calls = [titleOnly("monday", startedAt: date("2026-10-12")),
+                     titleOnly("tuesday", startedAt: date("2026-10-13")),
+                     call("thursday", startedAt: date("2026-10-15"))]
+        let both: (URL) -> String? = { folder in
+            folder.lastPathComponent == "thursday" ? self.page(of: calls)(folder) : self.titleOnlyPage(of: calls)(folder)
+        }
+        let found = WelcomeCard.redoCalls(calls, page: both, plan: pro, online: online, now: now)
+        let offer = try XCTUnwrap(WelcomeCard(.pro)!.offer(found, now: now))
+        XCTAssertEqual(offer.question, "Write notes for your 3 calls from the last week?")
+        XCTAssertEqual(offer.reason, "Each is written online and counts toward this month's notes.")
+        XCTAssertEqual(offer.button, "Write notes")
+        XCTAssertEqual(offer.folders.map(\.lastPathComponent), ["thursday", "tuesday", "monday"])
+    }
+
+    func testOnePressWritesAtMostTenCalls() {
+        let calls = (0..<14).map { titleOnly("call \($0)", startedAt: now.addingTimeInterval(-Double($0 + 1) * 3 * 3_600)) }
+        XCTAssertEqual(WelcomeCard.redoCalls(calls, page: titleOnlyPage(of: calls), plan: pro, online: online, now: now).count,
+                       WelcomeCard.mostCalls)
+    }
+
+    /// The one moment that says what upgrading opened.
+    func testTheCardSaysHowManyCallsOpened() {
+        var first = titleOnly("monday", startedAt: date("2026-10-12"))
+        var second = titleOnly("thursday", startedAt: date("2026-10-15"))
+        var old = titleOnly("long ago", startedAt: date("2026-10-01"))
+        let plain = titleOnly("tuesday", startedAt: date("2026-10-13"))
+        XCTAssertNil(WelcomeCard.openedLine([first, second, plain], now: now))
+        first.record.openedMinutes = 35
+        XCTAssertEqual(WelcomeCard.openedLine([first, plain], now: now),
+                       "1 call opened: 35 more minutes are in its transcript.")
+        second.record.openedMinutes = 12
+        old.record.openedMinutes = 90
+        XCTAssertEqual(WelcomeCard.openedLine([first, second, plain, old], now: now),
+                       "2 calls opened: 47 more minutes are in their transcripts.")
+        first.record.openedMinutes = 1
+        XCTAssertEqual(WelcomeCard.openedLine([first], now: now),
+                       "1 call opened: 1 more minute is in its transcript.")
+    }
+
+    func testTheWritingAndWrittenLinesCount() {
+        XCTAssertEqual(WelcomeCard.writing(1, of: 1), "Writing them online…")
+        XCTAssertEqual(WelcomeCard.writing(2, of: 3), "Writing notes for call 2 of 3…")
+        XCTAssertEqual(WelcomeCard.written(1), "New notes are on the call's page.")
+        XCTAssertEqual(WelcomeCard.written(3), "New notes are on the pages of 3 calls.")
+    }
+
+    // MARK: - A call opened whole
+
+    func testAWholeCallsPageDropsItsCoverLine() {
+        var record = NotesComparisonSample.record
+        record.stoppedAtLimit = 60 * 60
+        let page = MeetingFiles.notesPage(for: record, notes: MeetingNotes(summary: "Travel is halved."),
+                                          writer: nil, timeZone: utc)
+        XCTAssertTrue(page.contains(MeetingFiles.coverLead))
+        record.stoppedAtLimit = nil
+        let whole = MeetingFiles.notesPage(for: record, notes: MeetingNotes(summary: "Travel is halved."),
+                                           writer: nil, timeZone: utc)
+        XCTAssertEqual(MeetingFiles.withoutCoverLine(page), whole)
+        XCTAssertEqual(MeetingFiles.withoutCoverLine(whole), whole, "nothing else is touched")
+    }
+
+    /// A Free call's page has no notes, so its line says the transcript
+    /// covers the first minutes; opening the call drops that one too.
+    func testAWholeCallsTranscriptPageDropsItsCoverLine() {
+        var record = NotesComparisonSample.record
+        record.stoppedAtLimit = 60 * 60
+        let page = MeetingFiles.notesPage(for: record, notes: nil, writer: nil, timeZone: utc)
+        XCTAssertTrue(page.contains(MeetingFiles.transcriptCoverLead), page)
+        record.stoppedAtLimit = nil
+        let whole = MeetingFiles.notesPage(for: record, notes: nil, writer: nil, timeZone: utc)
+        XCTAssertEqual(MeetingFiles.withoutCoverLine(page), whole)
     }
 }

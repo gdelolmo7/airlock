@@ -9,10 +9,10 @@ extension SessionStatus {
     /// words. The plainer list won: "Idle" read as nothing happening when what
     /// it means is that the agent is waiting for your next prompt.
     ///
-    /// The two waiting states share theirs. `waitingQuestion` is an approval an
-    /// agent that cannot wait for the notch asks in its own terminal, and it
-    /// said "Question" where every other approval says "Needs you" — the card
-    /// under the pill is what tells the two apart, with where to answer.
+    /// The two waiting states share theirs. `waitingQuestion` was Codex's
+    /// "Approve in terminal", which no real install could produce and which
+    /// is gone; the state stays for `AgentEvent.questionAsked`, which nothing
+    /// sends today.
     public var word: String {
         switch self {
         case .starting: return String(localized: "Starting")
@@ -142,8 +142,6 @@ public enum SessionCardText {
         guard !line.isEmpty, !restatesState(line, session.status) else { return nil }
         // The receipt under the card says it, with where and when.
         if line == handedBack, session.questionReceipt?.reason == .ignored { return nil }
-        // So does the terminal-ask card.
-        if terminalAsk(of: session) != nil, line == session.pendingQuestion { return nil }
         return shown(line)
     }
 
@@ -158,7 +156,7 @@ public enum SessionCardText {
         }
     }
 
-    /// An agent asking in its own terminal, which the notch cannot answer.
+    /// A request that went back to its agent's terminal, still being asked there.
     public struct TerminalAsk: Equatable, Sendable {
         /// "Codex is asking in tmux".
         public let heading: String
@@ -166,26 +164,25 @@ public enum SessionCardText {
         public let subject: String
     }
 
-    /// Why there are no buttons: Codex's hooks report and cannot wait, so its
-    /// approvals happen in its terminal and only there.
-    public static let answerThere = String(localized: "Airlock can't answer this one for it. Answer it in the terminal.")
-
-    /// The card for a session waiting on its own terminal's prompt.
-    ///
-    /// The panel opened for it — with the sound — and then drew a title and a
-    /// "Question" pill: the only line saying what was wanted was one the
-    /// waiting view hides, and nothing said where to answer.
-    public static func terminalAsk(of session: AgentSession) -> TerminalAsk? {
-        guard session.pendingPermission == nil, let asked = session.pendingQuestion,
-              !asked.isEmpty else { return nil }
-        let prefix = ClaudeStyleHookDecoder.terminalAskPrefix
-        let subject = asked.hasPrefix(prefix) ? String(asked.dropFirst(prefix.count)) : asked
+    /// The card for a session whose request went back to its terminal —
+    /// it ran out of time on the card, or was ignored — while it is still
+    /// asking there. The "needs you" row was blank: a name, a terminal and
+    /// nothing to do (AGT-09). Nil while anything else answers the session:
+    /// a card, or a question's receipt.
+    public static func handedBackAsk(of session: AgentSession) -> TerminalAsk? {
+        guard session.pendingPermission == nil, session.questionReceipt == nil,
+              asksInItsTerminal(session) else { return nil }
         let place = TerminalName.pretty(session.terminal?.app ?? session.jumpTarget?.terminalApp)
         let agent = session.agent.displayName
-        let heading = place.map { String(localized: "\(agent) is asking in \($0)") }
-            ?? String(localized: "\(agent) is asking in its terminal")
+        let heading = place.map { String(localized: "\(agent) is now asking in \($0)") }
+            ?? String(localized: "\(agent) is now asking in its terminal")
+        let line = session.lastSummary.trimmingCharacters(in: .whitespacesAndNewlines)
+        let subject = session.handedBackAsk ?? (line == handedBack ? "" : line)
         return TerminalAsk(heading: heading, subject: subject)
     }
+
+    /// Under a handed-back ask: what happened, and where the answer goes now.
+    public static let wentBack = String(localized: "It went back to its terminal unanswered. Answer it there.")
 
     /// "Working…" beside a "Working" pill, "Running" beside it once the
     /// words drifted — the same state said twice.
@@ -211,7 +208,8 @@ public enum TerminalName {
         case "iTerm.app": return "iTerm"
         case "Apple_Terminal": return "Terminal"
         case "tmux": return "tmux"
-        case "vscode": return "VS Code"
+        case "vscode", "Visual Studio Code", "Code": return "VS Code"
+        case "WarpTerminal": return "Warp"
         case "ghostty": return "Ghostty"
         case "WezTerm": return "WezTerm"
         case HostApp.unknown: return nil

@@ -5,7 +5,8 @@ import Foundation
 public enum JumpStrategy: Equatable, Sendable {
     case iterm(tty: String?, sessionID: String?)
     case terminalApp(tty: String?)
-    case tmux(pane: String)
+    /// `socket` is the tmux server's, when it is not the default one.
+    case tmux(pane: String, socket: String? = nil)
     case activate(app: String)
     case none
 }
@@ -18,7 +19,7 @@ public enum JumpStrategy: Equatable, Sendable {
 public enum TerminalJumpPlanner {
     public static func plan(for session: AgentSession) -> JumpStrategy {
         if let pane = tmuxPane(for: session) {
-            return .tmux(pane: pane)
+            return .tmux(pane: pane, socket: session.terminal?.tmuxSocket)
         }
         guard let terminal = session.terminal else { return .none }
         switch terminal.app {

@@ -43,7 +43,8 @@ public struct AgentsConnection: Equatable, Sendable {
     }
 
     public init(_ links: [Link]) {
-        connected = links.filter { $0.status == .installed }.map(\.name)
+        // Partly connected still reaches the notch; Settings says what is missing.
+        connected = links.filter { $0.status.hasOurEntries }.map(\.name)
         blocked = links.filter { if case .conflict = $0.status { return true } else { return false } }
     }
 
@@ -93,12 +94,33 @@ public enum TerminalTrouble: Equatable, Sendable {
     case didNotOpen(app: String)
     /// A typed reply did not reach the agent.
     case didNotSend(app: String)
+    /// The app is there, but not the window or tab the session was in: it
+    /// was closed, or the app isn't running. The jump used to report success
+    /// whatever happened (AGT-10, AGT-11).
+    case windowNotFound(app: String)
+    /// The app came forward, but which of its windows holds the session
+    /// could not be told: the person picks it there.
+    case pickWindow(app: String)
+    /// The tmux pane is there, but no terminal window is showing its server.
+    case tmuxNotAttached
+    /// The folder picked for the quick prompt is no longer there.
+    case folderMissing(folder: String)
 
     /// `errAEEventNotPermitted` — the refusal Automation gives.
     public static let notPermittedCode = -1743
 
     public init(appleScriptCode code: Int, app: String) {
         self = code == Self.notPermittedCode ? .notAllowed(app: app) : .didNotOpen(app: app)
+    }
+
+    /// `errAENoSuchObject`: what the jump's scripts raise when no tab has the
+    /// session's tty.
+    public static let noSuchObjectCode = -1728
+
+    /// A jump's script failing: the same, except that "no such tab" is a
+    /// window that isn't there any more, not a terminal that didn't answer.
+    public init(jumpScriptCode code: Int, app: String) {
+        self = code == Self.noSuchObjectCode ? .windowNotFound(app: app) : TerminalTrouble(appleScriptCode: code, app: app)
     }
 
     public var sentence: String {
@@ -109,6 +131,15 @@ public enum TerminalTrouble: Equatable, Sendable {
             return String(localized: "Your reply didn't reach the agent in \(app). It's still in the box: try again, or open \(app).")
         case .didNotOpen(let app):
             return String(localized: "\(app) didn't respond, so nothing opened. Check it's working, then try again.")
+        case .windowNotFound(let app):
+            return String(localized: "Couldn't find that window in \(app). It may have been closed.")
+        case .pickWindow(let app):
+            return String(localized: "Brought \(app) forward, but couldn't tell which window the agent is in. Pick it there.")
+        case .tmuxNotAttached:
+            return String(localized: "Couldn't find that window: its tmux session isn't open in any terminal. Attach to it (tmux attach), then try again.")
+        case .folderMissing(let folder):
+            let name = URL(fileURLWithPath: folder).lastPathComponent
+            return String(localized: "The folder “\(name)” isn't there any more, so nothing opened. Pick another one under the prompt box.")
         }
     }
 

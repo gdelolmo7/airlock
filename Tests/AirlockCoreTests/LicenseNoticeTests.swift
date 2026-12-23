@@ -25,21 +25,7 @@ final class LicenseNoticeTests: XCTestCase {
         XCTAssertEqual(LicenseNotice.forIsland(.grace(license(renewsIn: -3))), .none)
     }
 
-    /// Most of a trial is silent too. A countdown running for a fortnight is
-    /// just an advert you cannot close.
-    func testMostOfTheTrialSaysNothing() {
-        XCTAssertEqual(LicenseNotice.forIsland(.trialing(daysRemaining: 14)), .none)
-        XCTAssertEqual(LicenseNotice.forIsland(.trialing(daysRemaining: 4)), .none)
-    }
-
     // MARK: - Speaking up
-
-    func testTheLastFewDaysOfATrialAreMentioned() {
-        XCTAssertEqual(LicenseNotice.forIsland(.trialing(daysRemaining: 3)),
-                       .endingSoon(daysRemaining: 3))
-        XCTAssertEqual(LicenseNotice.forIsland(.trialing(daysRemaining: 1)),
-                       .endingSoon(daysRemaining: 1))
-    }
 
     func testOverdueAsksAboveTheWidgets() {
         XCTAssertEqual(LicenseNotice.forIsland(.overdue(license(renewsIn: -40))), .overdue)
@@ -49,18 +35,5 @@ final class LicenseNoticeTests: XCTestCase {
     /// one-time "You're on Free now" card is the app's, not this notice's.
     func testFreeSaysNothing() {
         XCTAssertEqual(LicenseNotice.forIsland(.free), .none)
-    }
-
-    /// The last-day card was gated on zero days, which a trial never reports:
-    /// `resolve` says `.trialing` only while days remain, so the final day is
-    /// one. The card was written, designed and unreachable.
-    func testTheLastDayIsTheDayWithOneLeft() {
-        let trialStarted = now.addingTimeInterval(-13 * 86_400)
-        let entitlement = Entitlement.resolve(verdict: nil, trialStarted: trialStarted, now: now)
-        XCTAssertEqual(entitlement, .trialing(daysRemaining: 1))
-        XCTAssertTrue(LicenseNotice.forIsland(entitlement).isLastDay)
-
-        XCTAssertFalse(LicenseNotice.endingSoon(daysRemaining: 2).isLastDay)
-        XCTAssertFalse(LicenseNotice.overdue.isLastDay)
     }
 }

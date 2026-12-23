@@ -52,6 +52,14 @@ enum StateGallery {
             + GallerySettings.states + GalleryMeetings.states + GalleryLiveTranscript.states
             + GalleryCallNotesPanel.states
             + GalleryMotion.states
+            + GalleryDisplay.states
+    }
+
+    /// Every state but the display-settings copies, which are drawn from
+    /// these (`GalleryDisplay`).
+    static var plain: [GalleryState] {
+        GalleryIsland.states + GalleryAgents.states + GalleryWidgets.states
+            + GallerySettings.states
     }
 
     static func run(_ request: Request) {
@@ -89,6 +97,15 @@ enum StateGallery {
     /// half of Settings look broken in the export when it is not. Reading our
     /// own view's pixels needs no permission.
     static func png(of state: GalleryState) -> Data? {
+        // Colours resolve while drawing, so the stand-in for Increase
+        // Contrast has to hold for the whole of it, not only while the view
+        // is built.
+        DisplaySettings.drawGallery(increasedContrast: state.display?.increaseContrast ?? false) {
+            drawnPNG(of: state)
+        }
+    }
+
+    private static func drawnPNG(of state: GalleryState) -> Data? {
         let host = NSHostingView(rootView: GalleryFrame(state: state, showsLabel: true)
             .environment(\.colorScheme, .dark))
         host.appearance = NSAppearance(named: .darkAqua)
@@ -155,6 +172,9 @@ struct GalleryState: Identifiable {
     /// view that only settles on a run loop, like a list that opens on its
     /// newest line.
     var settles = false
+    /// The Mac's display settings to draw this state under, for the
+    /// `GalleryDisplay` rows. Nil is every setting off.
+    var display: DisplayPreferences?
 
     /// The default panel width (`NotchAppearanceModel`'s default), not the
     /// person's own: a gallery picture should look the same on every Mac.
@@ -206,6 +226,11 @@ struct GalleryFrame: View {
                     .foregroundStyle(.white.opacity(0.45))
             }
             grounded
+                .environment(\._colorSchemeContrast,
+                             state.display?.increaseContrast == true ? .increased : .standard)
+                .environment(\._accessibilityDifferentiateWithoutColor,
+                             state.display?.differentiateWithoutColor ?? false)
+                .environment(\._accessibilityReduceTransparency, state.display?.reduceTransparency ?? false)
                 // Every wait drawn at the same moment, and a still one: two
                 // seconds in, the dots are up and no words have joined them.
                 // A row that shows another stage says so itself (card B2).

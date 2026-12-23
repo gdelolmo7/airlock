@@ -23,12 +23,17 @@ public struct LockedPart: Codable, Equatable, Sendable {
         /// The `MeetingSegment` as JSON, sealed with the call's key
         /// (ChaCha20-Poly1305, combined), in base64.
         public var sealed: String
+        /// Which key sealed it: nil for the part's `key`, n for
+        /// `moreKeys[n - 1]`.
+        public var keyIndex: Int?
 
-        public init(speaker: MeetingSpeaker, start: TimeInterval, end: TimeInterval, sealed: String) {
+        public init(speaker: MeetingSpeaker, start: TimeInterval, end: TimeInterval, sealed: String,
+                    keyIndex: Int? = nil) {
             self.speaker = speaker
             self.start = start
             self.end = end
             self.sealed = sealed
+            self.keyIndex = keyIndex
         }
     }
 
@@ -57,6 +62,12 @@ public struct LockedPart: Codable, Equatable, Sendable {
     public var machine: String?
     /// Nil once the part is removed.
     public var key: SealedKey?
+    /// Keys made after the first, each sealed the same way: the app was
+    /// relaunched while the call went on (a crash, an update), and the
+    /// first key had gone with it, since it lived in memory only. Each
+    /// line says which key sealed it (`Line.keyIndex`). Nil on a part heard
+    /// in one go, and once the part is removed.
+    public var moreKeys: [SealedKey]?
     /// In time order.
     public private(set) var lines: [Line]
     /// When the week ran out and the lines were removed.
@@ -103,22 +114,35 @@ public struct LockedPart: Codable, Equatable, Sendable {
         guard removedAt == nil, now >= keptUntil else { return false }
         lines = []
         key = nil
+        moreKeys = nil
         removedAt = now
         return true
     }
 }
 
 public enum CallLock {
-    /// How long a locked part is kept.
-    public static let keptFor: TimeInterval = 7 * 86_400
+    /// How long a locked part is kept: this many days after the day of the
+    /// call, to the end of that day.
+    public static let keptDays = 7
+    /// A week, for sentences that say "7 days".
+    public static let keptFor: TimeInterval = TimeInterval(keptDays) * 86_400
 
     static let suite = HPKE.Ciphersuite(kem: .Curve25519_HKDF_SHA256, kdf: .HKDF_SHA256, aead: .AES_GCM_256)
     static let info = Data("airlock call lock v1".utf8)
 
-    /// The week a call's locked part is kept, from the call's start, in
-    /// whole seconds.
-    public static func keptUntil(startedAt: Date) -> Date {
-        Date(timeIntervalSince1970: (startedAt.timeIntervalSince1970 + keptFor).rounded(.down))
+    /// The last second a call's locked part is kept: the end of the day a
+    /// week after the call's, in the Mac's time zone (the owner's call,
+    /// 2026-12-21). Every sentence names a day, never a time, so "kept until
+    /// Saturday" keeps it all of Saturday; until then it went at the hour
+    /// the call began, and somebody upgrading that afternoon found it gone.
+    /// Whole seconds, since it is sealed into the key (`aad`). The server
+    /// takes any week ending within 9 days (`worker/src/unlock.js`).
+    public static func keptUntil(startedAt: Date, calendar: Calendar = .current) -> Date {
+        let day = calendar.startOfDay(for: startedAt)
+        guard let after = calendar.date(byAdding: .day, value: keptDays + 1, to: day) else {
+            return Date(timeIntervalSince1970: (startedAt.timeIntervalSince1970 + keptFor).rounded(.down))
+        }
+        return Date(timeIntervalSince1970: after.timeIntervalSince1970.rounded(.down) - 1)
     }
 
     /// What the call's key is sealed with besides the key itself. The server
@@ -142,6 +166,8 @@ public enum CallLock {
         let key: SymmetricKey
         /// The part as it starts: no lines yet, the key sealed.
         public let part: LockedPart
+        /// Where this key is in the part (`LockedPart.Line.keyIndex`).
+        let index: Int
 
         public init(publicKey: Curve25519.KeyAgreement.PublicKey, machine: String?,
                     keptUntil: Date, from: TimeInterval) throws {
@@ -151,15 +177,34 @@ public enum CallLock {
                 try sender.seal(Data($0), authenticating: CallLock.aad(machine: machine, keptUntil: keptUntil))
             }
             self.key = key
+            self.index = 0
             self.part = LockedPart(from: from, keptUntil: keptUntil, machine: machine,
                                    key: .init(encapsulated: sender.encapsulatedKey.base64EncodedString(),
                                               sealed: sealed.base64EncodedString()))
         }
 
+        /// A new key for a part that is already sealed, for lines heard
+        /// after a relaunch: sealed to the server with the same Mac and week,
+        /// so the server opens it as it opens the first. `part` has it added.
+        public init(extending existing: LockedPart, publicKey: Curve25519.KeyAgreement.PublicKey) throws {
+            let key = SymmetricKey(size: .bits256)
+            var sender = try HPKE.Sender(recipientKey: publicKey, ciphersuite: CallLock.suite, info: CallLock.info)
+            let sealed = try key.withUnsafeBytes {
+                try sender.seal(Data($0), authenticating: CallLock.aad(machine: existing.machine,
+                                                                       keptUntil: existing.keptUntil))
+            }
+            var part = existing
+            part.moreKeys = (existing.moreKeys ?? []) + [.init(encapsulated: sender.encapsulatedKey.base64EncodedString(),
+                                                               sealed: sealed.base64EncodedString())]
+            self.key = key
+            self.index = part.moreKeys?.count ?? 0
+            self.part = part
+        }
+
         public func seal(_ segment: MeetingSegment) throws -> LockedPart.Line {
             let box = try ChaChaPoly.seal(try JSONEncoder().encode(segment), using: key)
             return .init(speaker: segment.speaker, start: segment.start, end: segment.end,
-                         sealed: box.combined.base64EncodedString())
+                         sealed: box.combined.base64EncodedString(), keyIndex: index == 0 ? nil : index)
         }
     }
 
@@ -170,9 +215,18 @@ public enum CallLock {
     /// The part's lines, opened with the call's key. Throws when any line
     /// doesn't open: a wrong key opens none of them.
     public static func open(_ part: LockedPart, with key: SymmetricKey) throws -> [MeetingSegment] {
+        try open(part, with: [key])
+    }
+
+    /// The same for a part with more than one key (`LockedPart.moreKeys`):
+    /// `keys` in the part's order, its `key` first.
+    public static func open(_ part: LockedPart, with keys: [SymmetricKey]) throws -> [MeetingSegment] {
         try part.lines.map { line in
-            guard let data = Data(base64Encoded: line.sealed) else { throw OpenError.unreadable }
-            let plain = try ChaChaPoly.open(try ChaChaPoly.SealedBox(combined: data), using: key)
+            let index = line.keyIndex ?? 0
+            guard keys.indices.contains(index), let data = Data(base64Encoded: line.sealed) else {
+                throw OpenError.unreadable
+            }
+            let plain = try ChaChaPoly.open(try ChaChaPoly.SealedBox(combined: data), using: keys[index])
             return try JSONDecoder().decode(MeetingSegment.self, from: plain)
         }
     }
@@ -183,6 +237,17 @@ public enum CallLock {
 public enum CallUnlockWire {
     public static func requestBody(token: String, part: LockedPart) -> Data? {
         guard let key = part.key else { return nil }
+        return requestBody(token: token, part: part, key: key)
+    }
+
+    /// One request for each of the part's keys, its `key` first
+    /// (`LockedPart.moreKeys`). Empty once the part is removed.
+    public static func requestBodies(token: String, part: LockedPart) -> [Data] {
+        guard let first = part.key else { return [] }
+        return ([first] + (part.moreKeys ?? [])).compactMap { requestBody(token: token, part: part, key: $0) }
+    }
+
+    private static func requestBody(token: String, part: LockedPart, key: LockedPart.SealedKey) -> Data? {
         var body: [String: Any] = ["token": token, "keptUntil": Int(part.keptUntil.timeIntervalSince1970),
                                    "enc": key.encapsulated, "key": key.sealed]
         if let machine = part.machine { body["machine"] = machine }

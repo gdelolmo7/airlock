@@ -32,21 +32,22 @@ final class CloudNotesServiceTests: XCTestCase {
          "keyPoints": [{"text": "Catering is cheaper this year", "sources": ["S6"]}]}
         """#
 
-    private var suite = ""
+    private var prefs: TestDefaults!
     private var defaults: UserDefaults!
     private var scratch: TestScratch!
     private var store: MeetingStore!
 
     override func setUp() {
         super.setUp()
-        suite = "CloudNotesServiceTests.\(UUID())"
-        defaults = UserDefaults(suiteName: suite)
+        prefs = TestDefaults("CloudNotesServiceTests")
+        defaults = prefs.defaults
         scratch = TestScratch("cns")
         store = MeetingStore(root: scratch.root)
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
+        prefs.remove()
+        prefs = nil
         scratch = nil
         super.tearDown()
     }
@@ -227,6 +228,24 @@ final class CloudNotesServiceTests: XCTestCase {
         XCTAssertEqual(notes.decisions.map(\.text), ["Launch on the twentieth"])
     }
 
+    /// Every answer says how much of the month's online notes is used; the
+    /// last one is kept with its UTC month for Settings › Plans, and an
+    /// answer that says nothing leaves it as it was.
+    func testTheMonthsUseIsKeptForThePlansPage() async {
+        let server = Server([.notes(text: Self.answer, model: "gpt-test", usedFraction: 0.62),
+                             .notes(text: Self.answer, model: "gpt-test", usedFraction: nil)])
+        let service = service(server)
+        let december = ISO8601DateFormatter().date(from: "2026-12-21T09:00:00Z")!
+        service.now = { december }
+        XCTAssertNil(CloudNotesService.notesUse(in: defaults).reading, "nothing known before any notes")
+
+        _ = await service.write(Self.record(), log: { _ in })
+        XCTAssertEqual(CloudNotesService.notesUse(in: defaults).reading, NotesMeter(fraction: 0.62, month: "2026-12"))
+
+        _ = await service.write(Self.record(), log: { _ in })
+        XCTAssertEqual(CloudNotesService.notesUse(in: defaults).reading?.fraction, 0.62)
+    }
+
     /// A server error, an answer that can't be read, a refused token: the
     /// Mac writes this meeting's notes, and the next meeting asks again.
     func testAFailureIsNotRememberedForTheNextMeeting() async {
@@ -288,6 +307,28 @@ final class CloudNotesServiceTests: XCTestCase {
         guard case .failed = attempt else { return XCTFail("\(attempt)") }
         let asked = await server.asked
         XCTAssertEqual(asked, 2)
+    }
+
+    /// A subscription whose payment hasn't gone through is refused, and
+    /// asked about again when the server says, not a month later (SRV-07).
+    func testNotPaidNowIsRememberedOnlyUntilTheServerSays() async {
+        let retryAt = Date().addingTimeInterval(6 * 3_600)
+        let server = Server([.notPaidNow(retryAt: retryAt), .unavailable])
+        let service = service(server)
+        let first = await service.write(Self.record(), log: { _ in })
+        guard case let .mac(.notEligible(until)) = first else { return XCTFail("\(first)") }
+        XCTAssertEqual(until.timeIntervalSince(retryAt), 0, accuracy: 60)
+        XCTAssertEqual(defaults.string(forKey: CloudNotesService.notEligibleTokenKey),
+                       CloudNotesAllowance.tokenMark("token"))
+        let second = await service.write(Self.record(), log: { _ in })
+        guard case .mac(.notEligible) = second else { return XCTFail("\(second)") }
+        var asked = await server.asked
+        XCTAssertEqual(asked, 1, "not asked again before then")
+
+        defaults.set(Date().addingTimeInterval(-60), forKey: CloudNotesService.notEligibleUntilKey)
+        _ = await service.write(Self.record(), log: { _ in })
+        asked = await server.asked
+        XCTAssertEqual(asked, 2, "asked again once it has passed")
     }
 
     /// 1.0.20 kept a 403 for a day, with no mark: not believed, asked again.
@@ -602,6 +643,87 @@ final class CloudNotesServiceTests: XCTestCase {
         XCTAssertTrue(page.contains(MeetingFiles.noNotesGaveUpLine))
         XCTAssertEqual(told, ["Call notes couldn't be written"])
         XCTAssertEqual(gaveUp.map(\.lastPathComponent), [folder.lastPathComponent])
+    }
+
+    // MARK: - A payment that is late
+
+    private static var overdue: Entitlement {
+        .overdue(License(id: "lic_1", email: "a@b.com", product: "airlock", period: .yearly,
+                         issued: start, renewsAt: Date().addingTimeInterval(-30 * 86_400),
+                         checkBy: Date().addingTimeInterval(-16 * 86_400), plan: .pro))
+    }
+
+    /// A Pro call that ends while the payment can't be confirmed is not
+    /// sent, and is kept waiting: no notes yet, and the page says why.
+    func testAnOverdueCallIsNotSentAndWaits() async throws {
+        let server = Server([])
+        let service = service(server)
+        service.plan = { Self.overdue.snapshot }
+        service.paymentLate = { true }
+
+        let attempt = await service.write(Self.record(), log: { _ in })
+        guard case .mac(.paymentLate) = attempt else { return XCTFail("\(attempt)") }
+        let asked = await server.asked
+        XCTAssertEqual(asked, 0)
+    }
+
+    /// While the payment is still late a waiting call stays as it is, no try
+    /// spent; once the licence is good again its notes are written, the
+    /// call's first.
+    func testAnOverdueCallGetsItsNotesOnceThePaymentClears() async throws {
+        let folder = try savedWithoutNotes(.mac(.paymentLate))
+        XCTAssertTrue(notes(in: folder).contains(MeetingFiles.noNotesPaymentLine))
+        XCTAssertFalse(notes(in: folder).contains(MeetingFiles.notesOnPro))
+        let server = Server([.notes(text: Self.answer, model: "gpt-test", usedFraction: nil)])
+        let service = service(server)
+        var late = true
+        service.plan = { late ? Self.overdue.snapshot : Self.subscriber.snapshot }
+        service.paymentLate = { late }
+        var redone: [Bool] = []
+        service.onRedone = { _, _, first in redone.append(first) }
+
+        await service.redoNow()
+        var asked = await server.asked
+        XCTAssertEqual(asked, 0, "not while the payment is late")
+        XCTAssertEqual(writer(in: folder)?.noNotesYet, .paymentLate)
+        XCTAssertEqual(writer(in: folder)?.onlineTries, 0, "waiting costs no try")
+        XCTAssertNil(service.nextLookAt, "it waits for the licence, not a day")
+
+        late = false
+        await service.redoNow()
+        asked = await server.asked
+        XCTAssertEqual(asked, 1)
+        let page = notes(in: folder)
+        XCTAssertTrue(page.contains("A call to plan the launch."))
+        XCTAssertFalse(page.contains(MeetingFiles.noNotesPaymentLine))
+        XCTAssertEqual(writer(in: folder)?.place, .online)
+        XCTAssertEqual(redone, [true])
+    }
+
+    /// The shop said the subscription ended (Free): the call stops waiting
+    /// and its page says what any Free call's says. Not "Airlock has
+    /// stopped trying", and no notification: nothing failed.
+    func testOnFreeTheWaitForThePaymentEnds() async throws {
+        let folder = try savedWithoutNotes(.mac(.paymentLate))
+        let server = Server([])
+        let service = service(server, paid: false)
+        service.paymentLate = { false }
+        var told: [String] = []
+        service.notify = { notice, _ in told.append(notice.title) }
+
+        await service.redoNow()
+
+        let asked = await server.asked
+        XCTAssertEqual(asked, 0)
+        let stopped = try XCTUnwrap(writer(in: folder))
+        XCTAssertFalse(stopped.waitsForOnline)
+        XCTAssertNil(stopped.noNotesYet)
+        XCTAssertEqual(stopped.why, .plan)
+        let page = notes(in: folder)
+        XCTAssertFalse(page.contains(MeetingFiles.noNotesPaymentLine))
+        XCTAssertFalse(page.contains(MeetingFiles.noNotesGaveUpLine))
+        XCTAssertTrue(page.contains(MeetingFiles.notesOnPro))
+        XCTAssertTrue(told.isEmpty)
     }
 
     /// The Mac's own notes, sent again and refused for the month: as before,

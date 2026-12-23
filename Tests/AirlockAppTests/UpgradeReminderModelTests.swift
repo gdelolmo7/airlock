@@ -1,3 +1,4 @@
+import AirlockTestSupport
 import XCTest
 import AirlockCore
 @testable import AirlockApp
@@ -8,17 +9,18 @@ import AirlockCore
 @MainActor
 final class UpgradeReminderModelTests: XCTestCase {
     private let t0 = Date(timeIntervalSince1970: 1_792_000_000) // a weekday morning
-    private var suite = ""
+    private var store: TestDefaults!
     private var defaults: UserDefaults!
 
     override func setUp() {
         super.setUp()
-        suite = "UpgradeReminderModelTests.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suite)
+        store = TestDefaults("UpgradeReminderModelTests")
+        defaults = store.defaults
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
+        store.remove()
+        store = nil
         super.tearDown()
     }
 

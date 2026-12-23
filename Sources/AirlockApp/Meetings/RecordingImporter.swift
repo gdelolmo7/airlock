@@ -38,6 +38,9 @@ final class RecordingImporter {
     @ObservationIgnored var onSaved: ((URL, MeetingRecord, MeetingNotes?) -> Void)?
     /// A reading is over, however it ended: lists read again.
     @ObservationIgnored var onEnded: (() -> Void)?
+    /// Where this Mac would write the notes now (`MeetingNotesModel.notesPlace`),
+    /// for what the picker says leaves the Mac.
+    @ObservationIgnored var notesPlace: (() -> NotesPlace)?
 
     @ObservationIgnored private var reader: RecordingReader?
     @ObservationIgnored private var awake: IOPMAssertionID?
@@ -67,8 +70,12 @@ final class RecordingImporter {
         guard !isBusy, !previewing else { return }
         let panel = NSOpenPanel()
         panel.title = String(localized: "Add a Recording")
-        panel.message = String(localized: "Pick a recording to get notes from. The file stays where it is, and nothing leaves your Mac.")
-        panel.prompt = String(localized: "Get Notes")
+        // What leaves the Mac follows the plan and the person's own key
+        // (`RecordingImport.picker`): on Pro the words go online.
+        let words = RecordingImport.picker(place: notesPlace?() ?? .transcriptOnly(.none),
+                                           ownKey: OwnKeyStore.hasKey)
+        panel.message = words.message
+        panel.prompt = words.prompt
         panel.allowedContentTypes = Self.contentTypes
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false

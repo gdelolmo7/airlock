@@ -185,6 +185,7 @@ public struct SessionState: Codable, Sendable, Equatable {
               session.status == .running,
               session.lastSummary == Self.lineAfter(request, decision) else { return false }
         session.lastSummary = SessionCardText.handedBack
+        if request.question == nil { session.handedBackAsk = request.command ?? request.summary }
         // Nobody was answered, so nothing goes quiet on the strength of it.
         session.answeredAt = nil
         if let question = request.question(at: questionStep) {
@@ -471,6 +472,9 @@ public struct SessionState: Codable, Sendable, Equatable {
     private func mutate(_ s: inout AgentSession, with event: AgentEvent) {
         // Never backwards: a gate event may be applied after newer ones.
         s.lastActivity = max(s.lastActivity, event.timestamp)
+        // A handed-back ask is only true while the row still says the agent
+        // is asking in its terminal; anything else it says next ends it.
+        defer { if !SessionCardText.asksInItsTerminal(s) { s.handedBackAsk = nil } }
         switch event.kind {
         case let .sessionStarted(project, cwd, terminal):
             s.projectName = project
@@ -588,6 +592,9 @@ public struct SessionState: Codable, Sendable, Equatable {
                     s.queuedPermissions = queued.count > 1 ? Array(queued.dropFirst()) : nil
                 } else {
                     s.lastSummary = Self.lineAfter(card, decision)
+                    if decision == .deferred, card.question == nil {
+                        s.handedBackAsk = card.command ?? card.summary
+                    }
                             s.status = s.pendingQuestion == nil ? .running : .waitingQuestion
                 }
             } else if let queued = s.queuedPermissions,

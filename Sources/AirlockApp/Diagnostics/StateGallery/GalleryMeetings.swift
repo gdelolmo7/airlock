@@ -57,6 +57,19 @@ enum GalleryMeetings {
             GalleryState("K39", area, "Window: searching \"budget\"", ground: .window, width: size.width) {
                 window(CallNotesLibrary(previewing: [intoCatalan] + calls, tab: .notes, search: "budget"))
             },
+            // Where in each call the words are: the time and a piece of the
+            // line under the call, how many places beside it, and "1 of N
+            // in this call" with the arrows ⌘G presses (review CALL-13).
+            GalleryState("K39a", area, "Window: searching \"pictures\", opened where it was said",
+                         ground: .window, width: size.width) {
+                window(CallNotesLibrary(previewing: calls, tab: .transcript,
+                                        spotlightAt: Self.firstSaid("pictures", in: calls), search: "pictures"))
+            },
+            // One list with no day headings, each row saying its day
+            // (review CALL-12).
+            GalleryState("K39b", area, "Window: calls sorted longest first", ground: .window, width: size.width) {
+                window(CallNotesLibrary(previewing: [intoCatalan, checkIn] + calls, tab: .notes, sort: .longest))
+            },
             GalleryState("K40", area, "Window: a search that finds nothing", ground: .window, width: size.width) {
                 window(CallNotesLibrary(previewing: [intoCatalan] + calls, tab: .notes, search: "giraffe"))
             },
@@ -214,9 +227,85 @@ enum GalleryMeetings {
                 wholePage(budget(on: .pro, .mac(at: budgetEnd, why: .serviceDown,
                                              plan: PlanSnapshot(plan: .pro, isPaid: true))))
             },
+            // Share (release F, row F1): what leaves the window, made by the
+            // same code Share runs. The menu itself is macOS's and is not drawn.
+            GalleryState("K120", area, "Shared as PDF: Pro, notes and to-dos (page 1)",
+                         ground: .window, width: 680) {
+                sharedPDF(budget(on: .pro, .online(model: "openai/gpt-6.1-sol", at: budgetEnd,
+                                                   plan: PlanSnapshot(plan: .pro, isPaid: true))),
+                          transcript: false)
+            },
+            GalleryState("K121", area, "Shared as PDF: Free past \(limit) minutes, the Pro line and the transcript (page 1)",
+                         ground: .window, width: 680) {
+                sharedPDF(budget(on: .free, .mac(at: budgetEnd, why: .plan, plan: PlanSnapshot(plan: .free, isPaid: false)),
+                                 stopped: true, written: false, locked: .kept),
+                          transcript: true)
+            },
+            GalleryState("K122", area, "Copy for Slack: Pro, the text that goes on the clipboard",
+                         ground: .window, width: 680) {
+                sharedText(budget(on: .pro, .online(model: "openai/gpt-6.1-sol", at: budgetEnd,
+                                                    plan: PlanSnapshot(plan: .pro, isPaid: true))),
+                           transcript: false, as: .slack)
+            },
+            GalleryState("K123", area, "Copy for Slack: Free, the Pro line and the start of the transcript",
+                         ground: .window, width: 680) {
+                sharedText(budget(on: .free, .mac(at: budgetEnd, why: .plan, plan: PlanSnapshot(plan: .free, isPaid: false)),
+                                  written: false, titleOnly: "Marketing budget and offsite dates"),
+                           transcript: true, as: .slack)
+            },
+            GalleryState("K124", area, "Save as Markdown: Pro with its transcript (the file's start)",
+                         ground: .window, width: 680) {
+                sharedText(budget(on: .pro, .online(model: "openai/gpt-6.1-sol", at: budgetEnd,
+                                                    plan: PlanSnapshot(plan: .pro, isPaid: true))),
+                           transcript: true, as: .markdown)
+            },
+            GalleryState("K125", area, "Email: Pro, the body of the new message",
+                         ground: .window, width: 680) {
+                sharedText(budget(on: .pro, .online(model: "openai/gpt-6.1-sol", at: budgetEnd,
+                                                    plan: PlanSnapshot(plan: .pro, isPaid: true))),
+                           transcript: false, as: .email)
+            },
             GalleryState("K85", area, "Window: Free, no notes, titled by Apple Intelligence",
                          ground: .window, width: size.width) {
                 wholePage(budget(on: .free, .mac(at: budgetEnd, why: .plan, plan: PlanSnapshot(plan: .free, isPaid: false)),
+                              written: false, titleOnly: "Marketing budget and offsite dates"))
+            },
+            // Free's one try of Pro's notes (FreeNotesTry): offered on the
+            // card while this Mac never had it, then Pro's notes with a line
+            // that says so, and gone for good once used.
+            GalleryState("K85f", area, "Window: Free, no notes, the one free try of Pro notes offered",
+                         ground: .window, width: size.width) {
+                wholePage(budget(on: .free, .mac(at: budgetEnd, why: .plan, plan: PlanSnapshot(plan: .free, isPaid: false)),
+                              written: false, titleOnly: "Marketing budget and offsite dates", freeTryUsed: false))
+            },
+            GalleryState("K85g", area, "Window: Free, after the free try: Pro's notes, the line and Get Pro",
+                         ground: .window, width: size.width) {
+                wholePage(budget(on: .free, .freeTry(model: "openai/gpt-6.1-sol", at: budgetEnd)))
+            },
+            GalleryState("K85h", area, "Window: Free, the server says this Mac already had its free try",
+                         ground: .window, width: size.width) {
+                wholePage(budget(on: .free, .mac(at: budgetEnd, why: .plan, plan: PlanSnapshot(plan: .free, isPaid: false)),
+                              written: false, redone: FreeNotesTry.said(.used),
+                              titleOnly: "Marketing budget and offsite dates"))
+            },
+            GalleryState("K85i", area, "Window: Free, free tries busy today, the offer kept",
+                         ground: .window, width: size.width) {
+                wholePage(budget(on: .free, .mac(at: budgetEnd, why: .plan, plan: PlanSnapshot(plan: .free, isPaid: false)),
+                              written: false, redone: FreeNotesTry.said(.busy),
+                              titleOnly: "Marketing budget and offsite dates", freeTryUsed: false))
+            },
+            // A late payment is still Pro: paused, never "on Pro".
+            GalleryState("K85a", area, "Window: Pro, payment late, no notes: paused until it goes through",
+                         ground: .window, width: size.width) {
+                wholePage(budget(on: .pro, .mac(at: budgetEnd, why: .plan,
+                                             plan: PlanSnapshot(plan: .pro, isPaid: false, paymentLate: true)),
+                              written: false, titleOnly: "Marketing budget and offsite dates", paymentLate: true))
+            },
+            // The same call after upgrading: nothing is "on Pro" for
+            // somebody on it, and its notes can be written now.
+            GalleryState("K85p", area, "Window: Pro, a call kept on Free with no notes yet",
+                         ground: .window, width: size.width) {
+                wholePage(budget(on: .pro, .mac(at: budgetEnd, why: .plan, plan: PlanSnapshot(plan: .free, isPaid: false)),
                               written: false, titleOnly: "Marketing budget and offsite dates"))
             },
             GalleryState("K86", area, "Window: Free, no notes, no Apple Intelligence: titled by the day",
@@ -358,6 +447,12 @@ enum GalleryMeetings {
 
     /// `store` stands in for this Mac's settings: by default "Remember
     /// voices" is off and was offered already, so no picture asks.
+    /// When the first call first says `word`: where a search opens it.
+    private static func firstSaid(_ word: String, in calls: [CallNotesLibrary.Call]) -> TimeInterval? {
+        guard let call = calls.first else { return nil }
+        return CallSearch.find(word, in: CallSearch.Document(record: call.record, page: call.page))?.moments.first
+    }
+
     private static func window(_ library: CallNotesLibrary, store: UserDefaults = askedStore) -> some View {
         CallNotesView().environment(library).frame(width: size.width, height: size.height)
             .defaultAppStorage(store)
@@ -655,8 +750,10 @@ enum GalleryMeetings {
                                titleOnly: String? = nil,
                                online: CallNotesOffers.Online = .init(exists: true, settingOn: true, blocked: false),
                                locked: Locked? = nil, tab: CallNotesLibrary.Tab = .notes,
-                               onlyFrom: TimeInterval? = nil, problem: CallUnlock.Problem? = nil)
+                               onlyFrom: TimeInterval? = nil, problem: CallUnlock.Problem? = nil,
+                               paymentLate: Bool = false, freeTryUsed: Bool = true)
         -> CallNotesLibrary {
+        let now = PlanSnapshot(plan: plan, isPaid: plan != .free && !paymentLate, paymentLate: paymentLate)
         var record = stopped ? NotesComparisonSample.stoppedFreeRecord : NotesComparisonSample.record
         // A picture of the transcript's end: the lines before are left out.
         if let onlyFrom {
@@ -689,14 +786,66 @@ enum GalleryMeetings {
         let page = MeetingFiles.notesPage(for: record, notes: written ? budgetNotes : nil,
                                           writer: writer, noModel: noModel)
         let call = CallNotesLibrary.Call(folder: URL(fileURLWithPath: "/var/empty/budget"), record: record, page: page)
-        let offers = CallNotesOffers.of(record, page: page, plan: PlanSnapshot(plan: plan, isPaid: plan != .free),
-                                        online: online)
+        let offers = CallNotesOffers.of(record, page: page, plan: now, online: online, freeTryUsed: freeTryUsed)
         return CallNotesLibrary(previewing: [call] + calls, tab: tab, offers: offers, redone: redone,
-                                plan: PlanSnapshot(plan: plan, isPaid: plan != .free))
+                                plan: now)
     }
 
     /// A Free call's part past its limit, still kept or a week on.
     private enum Locked { case kept, removed }
+
+    // MARK: - Shared notes
+
+    /// What Share sends of `library`'s first call, on the plan it previews.
+    private static func shared(_ library: CallNotesLibrary, transcript: Bool) -> CallNotesExport.Content? {
+        guard let call = library.selected else { return nil }
+        return CallNotesExport.content(of: call.record, page: call.page, includeTranscript: transcript,
+                                       onPro: library.offering?.plan().limits.writesNotesOnline == true)
+    }
+
+    /// The first page of the PDF Share saves, on white, with how many pages
+    /// it has.
+    private static func sharedPDF(_ library: CallNotesLibrary, transcript: Bool) -> some View {
+        let data = shared(library, transcript: transcript).map(CallNotesSharing.pdf) ?? Data()
+        let rep = NSPDFImageRep(data: data)
+        rep?.currentPage = 0
+        let image = NSImage(size: rep?.bounds.size ?? NSSize(width: 595, height: 842))
+        if let rep { image.addRepresentation(rep) }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(verbatim: "Page 1 of \(rep?.pageCount ?? 0)")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Theme.textSecondary)
+            Image(nsImage: image)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 600)
+                .background(Color.white)
+        }
+        .padding(20)
+    }
+
+    /// The text Share puts on the clipboard, in a file or in an email, as
+    /// it is: the start of it, when it is long.
+    private static func sharedText(_ library: CallNotesLibrary, transcript: Bool, as way: CallNotesShare)
+        -> some View {
+        let content = shared(library, transcript: transcript)
+        let text: String = switch way {
+        case .slack: content.map(CallNotesExport.slack) ?? ""
+        case .markdown, .pdf: content.map(CallNotesExport.markdown) ?? ""
+        case .email: content.map(CallNotesExport.plainText) ?? ""
+        }
+        let lines = text.components(separatedBy: "\n")
+        let shown = lines.prefix(70).joined(separator: "\n") + (lines.count > 70 ? "\n…" : "")
+        return Text(verbatim: shown)
+            .font(.system(size: 11.5, design: .monospaced))
+            .foregroundStyle(Theme.textPrimary)
+            .lineSpacing(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: 600, alignment: .leading)
+            .padding(16)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.wash(0.06, high: 0.18)))
+            .padding(20)
+    }
 
     /// Notes of the budget review.
     private static var budgetNotes: MeetingNotes {

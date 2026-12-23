@@ -13,11 +13,17 @@ struct ClipboardPane: View {
     /// Clear all deletes the saved pictures with the rows and can't be undone,
     /// so it asks first (X21). Clear unpinned keeps what was pinned and doesn't.
     @State private var confirmingClearAll = false
+    /// "Clear unpinned" pressed once: "Sure?" for 3 seconds, as the same
+    /// button in the notch does (review WID-05).
+    @State private var confirmingClearUnpinned = false
     @State private var moreOptions: Bool
+    /// The Keys row opened, listing every key the tab answers to.
+    @State private var showingKeys: Bool
     @AppStorage(AdvancedSwitch.key) private var advanced = false
 
-    init(moreOptions: Bool = false) {
+    init(moreOptions: Bool = false, showingKeys: Bool = false) {
         _moreOptions = State(initialValue: moreOptions)
+        _showingKeys = State(initialValue: showingKeys)
     }
 
     var body: some View {
@@ -47,17 +53,61 @@ struct ClipboardPane: View {
             // "146" in your head while deciding what to delete.
             LookRow("Stored now", subtitle: storedSummary) {
                 HStack(spacing: 6) {
-                    LookButton("Clear unpinned") { clipboard.clearUnpinned() }
+                    LookButton(confirmingClearUnpinned ? "Sure?" : "Clear unpinned") {
+                        if confirmingClearUnpinned {
+                            clipboard.clearUnpinned()
+                            confirmingClearUnpinned = false
+                        } else {
+                            confirmingClearUnpinned = true
+                        }
+                    }
                         .disabled(nothingStored)
                     LookButton("Clear all") { confirmingClearAll = true }
                         .disabled(nothingStored)
                 }
+            }
+            .task(id: confirmingClearUnpinned) {
+                guard confirmingClearUnpinned else { return }
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                confirmingClearUnpinned = false
             }
             .confirmationDialog("Delete all clipboard history?", isPresented: $confirmingClearAll) {
                 Button("Delete all", role: .destructive) { clipboard.clearAll() }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Every item goes, pinned ones too, along with the images Airlock saved from them. This can't be undone.")
+            }
+
+            // Never by default, so nobody loses history by updating.
+            LookRow("Forget copies older than", subtitle: String(localized: "Pinned copies are always kept")) {
+                LookMenu(clipboard.forgetting.title) {
+                    Picker("Forget copies older than", selection: Bindable(clipboard).forgetting) {
+                        ForEach(ClipboardForgetting.allCases) { choice in
+                            Text(choice.title).tag(choice)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                }
+            }
+            .settingsAnchor(.forgetOldCopies)
+
+            // The same pause as the clipboard tab's footer.
+            if let sentence = clipboard.pauseSentence {
+                LookRow(sentence, subtitle: String(localized: "Nothing new is kept. Copying still works.")) {
+                    LookButton("Resume") { clipboard.resumeHistory() }
+                }
+                .settingsAnchor(.clipboardPause)
+            } else {
+                LookRow("Pause history", subtitle: String(localized: "Stop keeping what you copy for a while")) {
+                    LookMenu("Pause") {
+                        ForEach(ClipboardPause.Length.allCases) { length in
+                            Button(length.title) { clipboard.pauseHistory(length) }
+                        }
+                    }
+                }
+                .settingsAnchor(.clipboardPause)
+                .disabled(!clipboard.isEnabled)
             }
 
             LookGroupLabel("Never remembered")
@@ -97,6 +147,18 @@ struct ClipboardPane: View {
                 LookNote("⇧⌘C is also Maccy's default. If Maccy is still running, one of the two will get the key and it won't be predictable which.")
             }
 
+            // The tab's keys, in the same list as its "?" (review WID-19):
+            // until this they were taught once, in setup, and nowhere after.
+            LookRow("Keys in the clipboard tab", subtitle: String(localized: "Pick, pin and delete without the mouse")) {
+                LookButton(showingKeys ? "Hide" : "Show") { showingKeys.toggle() }
+            }
+            if showingKeys {
+                ClipboardKeysList(keys: ClipboardKeys.all(
+                    pastes: clipboard.pastesAutomatically && clipboard.pasteIsTrusted,
+                    opener: clipboard.openerKeyName))
+                    .lookRowBox()
+            }
+
             LookToggleRow("Paste automatically when I pick an item",
                           subtitle: clipboard.pastesAutomatically ? String(localized: "Types ⌘V into the app in front") : String(localized: "You paste it yourself"),
                           isOn: $clipboard.pastesAutomatically)
@@ -110,6 +172,8 @@ struct ClipboardPane: View {
             LookGroupLabel("History")
             LookNote("With history off, Airlock doesn't look at what you copy, and nothing new is kept. Items already saved stay until you clear them.")
             LookNote("Pinned items survive Clear unpinned. Clear all deletes the saved images too, not just the rows.")
+            LookNote("Old copies are forgotten when Airlock starts and about every hour after, with the pictures saved from them. Pinned copies never are.")
+            LookNote("A pause lasts through a restart until its end. When it ends by itself, history starts again from the next copy; what was copied during it is never kept.")
             // Where it is kept belongs with what is kept, not with what is
             // refused.
             // The folder itself is for whoever turned on advanced settings;
@@ -261,4 +325,28 @@ private struct IgnoredAppChips: View {
     /// INSTALLED, and this list is seven password managers of which somebody
     /// has at most one. The pane read `com.bitwarden.desktop`. See `AppName`.
     private func name(for bundleID: String) -> String { AppName.of(bundleID) }
+}
+
+/// The clipboard tab's keys, as Settings draws them: what to press, then
+/// what it does. The list itself is `ClipboardKeys`, shared with the tab.
+private struct ClipboardKeysList: View {
+    let keys: [ClipboardKeys.Key]
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
+            ForEach(keys) { key in
+                GridRow {
+                    Text(key.keys)
+                        .font(Theme.chrome(11.5, .medium))
+                        .foregroundStyle(Theme.textPrimary)
+                        .fixedSize()
+                    Text(key.does)
+                        .font(Theme.chrome(11.5))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 }

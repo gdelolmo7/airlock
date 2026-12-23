@@ -34,7 +34,7 @@ struct UsageLineView: View {
             case .current:
                 if let usage {
                     line(usage, now: now, age: nil)
-                        .help(UsageReadout.currentHelp)
+                        .notchHint(UsageReadout.currentHelp)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(Self.spoken(usage, now: now, age: nil))
                 }
@@ -50,7 +50,7 @@ struct UsageLineView: View {
                     }
                     .buttonStyle(.plain)
                     .clickable()
-                    .help(UsageReadout.oldHelp(age))
+                    .notchHint(UsageReadout.oldHelp(age))
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Self.spoken(usage, now: now, age: age))
                 }

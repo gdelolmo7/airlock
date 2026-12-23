@@ -327,6 +327,22 @@ final class CallAudioTap {
         }
     }
 
+    /// A buffer read from a file (deinterleaved floats, as `AVAudioFile`
+    /// reads them) with every channel mixed into one. `AVAudioConverter`
+    /// never mixes: given two channels it keeps the first, so the person
+    /// recorded on the other side would be lost.
+    nonisolated static func mixedDown(_ buffer: AVAudioPCMBuffer) -> [Float]? {
+        guard let channels = buffer.floatChannelData else { return nil }
+        let count = Int(buffer.frameLength), channelCount = Int(buffer.format.channelCount)
+        let scale = 1 / Float(channelCount)
+        var samples = [Float](repeating: 0, count: count)
+        for channel in 0..<channelCount {
+            let data = channels[channel]
+            for index in 0..<count { samples[index] += data[index] * scale }
+        }
+        return samples
+    }
+
     nonisolated static func convert(_ samples: [Float], rate: Double,
                                             with converter: AVAudioConverter,
                                             to format: AVAudioFormat) -> AVAudioPCMBuffer? {

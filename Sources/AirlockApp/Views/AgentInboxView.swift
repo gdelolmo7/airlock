@@ -78,10 +78,15 @@ struct AgentInboxView: View {
                         .padding(.vertical, 8)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.airlock(.rounded(radius: 8)))
                 .clickable()
             }
         }
+        // A session arriving, leaving or moving between groups moves the
+        // rows with Swap rather than rebuilding the list in place, so the
+        // eye can tell which one changed (motion item 11).
+        .animation(Motion.swap.animation(reduceMotion: reduceMotion),
+                   value: [waiting.map(\.id), working.map(\.id), finished.map(\.id)])
     }
 
     /// One group's sessions in one card, a rule between them.
@@ -92,6 +97,7 @@ struct AgentInboxView: View {
             ForEach(sessions) { session in
                 if session.id != sessions.first?.id { InboxRule() }
                 row(session)
+                    .transition(Motion.swap.transition(reduceMotion: reduceMotion))
             }
         }
         .inboxCard()
@@ -160,7 +166,7 @@ private struct InboxLine: View {
                         .background(Capsule().fill(Theme.textPrimary))
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.airlock(.soften))
                 .clickable()
             } else {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -176,6 +182,7 @@ private struct InboxLine: View {
         .background(isHovered ? Color.white.opacity(0.04) : .clear)
         .contentShape(Rectangle())
         .onTapGesture(perform: read)
+        .keyPressable(cornerRadius: 6, inset: 0, perform: read)
         .clickable()
         .onHover { hovering in
             withAnimation(MotionEffect.pointer) { isHovered = hovering }
@@ -210,6 +217,7 @@ private struct InboxOpenItem: View {
             }
             .contentShape(Rectangle())
             .onTapGesture(perform: read)
+            .keyPressable(cornerRadius: 6, perform: read)
             .clickable()
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
@@ -245,10 +253,12 @@ struct InboxAnswer: View {
         VStack(alignment: .leading, spacing: 9) {
             if let request = session.pendingPermission {
                 PermissionCardView(session: session, request: request, holdsKeys: true)
-            } else if let ask = SessionCardText.terminalAsk(of: session) {
-                TerminalAskCard(ask: ask) { model.jump(to: session) }
             } else if let receipt = session.questionReceipt {
                 QuestionReceiptView(session: session, receipt: receipt)
+            } else if let ask = SessionCardText.handedBackAsk(of: session) {
+                // A request that went back to its terminal (AGT-09): what it
+                // asked, where it is asking now, and the way there.
+                TerminalAskCard(ask: ask, note: SessionCardText.wentBack) { model.jump(to: session) }
             }
         }
     }

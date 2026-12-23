@@ -147,7 +147,19 @@ final class PermissionRequestTests: XCTestCase {
 
     func testDenyByRuleNamesTheRule() {
         XCTAssertEqual(output(.denied(byRule: "Bash(rm -rf*)")),
-                       #"{"hookSpecificOutput":{"decision":{"behavior":"deny","message":"Denied by Airlock policy rule Bash(rm -rf*). The user's policy file is .airlock/policy.yaml."},"hookEventName":"PermissionRequest"}}"#)
+                       #"{"hookSpecificOutput":{"decision":{"behavior":"deny","message":"Denied by Airlock policy rule Bash(rm -rf*). The user can change their rules in Airlock's Settings, under Coding agents."},"hookEventName":"PermissionRequest"}}"#)
+    }
+
+    /// The message names the file the rule is in, and says so plainly when
+    /// the project brought it: it used to send everyone to
+    /// `.airlock/policy.yaml`, wherever the rule really was.
+    func testDenyByRuleNamesItsFile() {
+        let home = URL(fileURLWithPath: "/Users/me/.airlock/policy.yaml")
+        let project = URL(fileURLWithPath: "/work/web/.airlock/policy.yaml")
+        XCTAssertEqual(HookDirective.denied(byRule: "Bash", in: .everywhere(home)).reason,
+                       "Denied by Airlock policy rule Bash, from the user's rules file /Users/me/.airlock/policy.yaml. The user can change their rules in Airlock's Settings, under Coding agents.")
+        XCTAssertEqual(HookDirective.denied(byRule: "Bash", in: .projectFolder(project)).reason,
+                       "Denied by Airlock policy rule Bash, from the rules file this project carries in its own folder: /work/web/.airlock/policy.yaml.")
     }
 
     /// Dismissed, timed out, the app gone: no decision, which this event's
@@ -291,7 +303,10 @@ final class PermissionRequestTests: XCTestCase {
         let (recorder, drain) = GateSocket.record(rig.bridge)
 
         let denied = await GateSocket.hook(prompt(session: "d", mode: "auto"), path: rig.path).value
-        XCTAssertEqual(printed(denied), #"{"hookSpecificOutput":{"decision":{"behavior":"deny","message":"Denied by Airlock policy rule Bash(npm publish*). The user's policy file is .airlock/policy.yaml."},"hookEventName":"PermissionRequest"}}"#)
+        XCTAssertEqual(denied?.action, .deny)
+        XCTAssertEqual(denied?.reason, "Denied by Airlock policy rule Bash(npm publish*), "
+                       + "from the user's rules file \(rig.globalPolicy.path). "
+                       + "The user can change their rules in Airlock's Settings, under Coding agents.")
 
         let allowed = await GateSocket.hook(prompt(session: "a", command: "npm test", mode: "auto"),
                                             path: rig.path).value

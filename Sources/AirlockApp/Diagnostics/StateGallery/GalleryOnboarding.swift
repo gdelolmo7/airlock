@@ -27,8 +27,23 @@ enum GalleryOnboarding {
             GalleryState("O3", area, "Connect your agents") {
                 panel(at: .agents)
             },
-            GalleryState("O4", area, "The keys that reach it") {
+            GalleryState("O4", area, "Shortcuts") {
                 panel(at: .features)
+            },
+            // A new Mac starts without the window keys; turned on here, the
+            // permissions step asks for Accessibility for them (WID-06).
+            GalleryState("O4a", area, "The keys step: window keys turned on") {
+                panel(at: .features, windowKeys: true)
+            },
+            GalleryState("O4b", area, "Permissions: the window keys need Accessibility") {
+                panel(at: .permissions, windowKeys: true)
+            },
+            GalleryState("O4c", area, "Permissions: the window keys allowed") {
+                panel(at: .permissions, windowKeys: true, canMoveWindows: true)
+            },
+            GalleryState("O4d", area, "Setup window: the window keys need Accessibility", ground: .window,
+                         width: windowWidth) {
+                window(at: .permissions, windowKeys: true)
             },
             GalleryState("O5", area, "Two permissions / that's setup") {
                 // Each at its own height: stacked, the first would be squeezed
@@ -58,8 +73,8 @@ enum GalleryOnboarding {
             GalleryState("O14", area, "Wizard: Automation") {
                 panel(at: .permissions)
             },
-            // Apple Intelligence writes call notes on the Mac, and on Free it
-            // is the only thing that does, so setup says which of these it is.
+            // On Free, Apple Intelligence names each call on the Mac; setup
+            // says which of these states it is in, without a warning tag.
             GalleryState("O14a", area, "Setup: Apple Intelligence switched off") {
                 panel(at: .permissions, appleIntelligence: .needsAppleIntelligence)
             },
@@ -124,14 +139,21 @@ enum GalleryOnboarding {
             GalleryState("O21g", area, "Setup: hold to talk, Input Monitoring on but an old approval") {
                 panel(at: .permissions, switches: walk(.allowed, keyApprovalIsOld: true))
             },
+            // The window is only shown when the notch has no screen, so its
+            // last step says so and offers the switch (review SET-15).
+            GalleryState("O22", area, "Setup window: the last step, no screen for the notch", ground: .window,
+                         width: windowWidth) {
+                window(at: .finish)
+            },
         ]
     }
 
     // MARK: - Fixtures
 
-    /// The wizard's window (the fallback, and the menu bar's "Set up
-    /// Airlock…"). Its Liquid Glass is composited by the window server, so
-    /// it is drawn here with `onboardingFlatGlass`: bordered buttons, same words.
+    /// The wizard's window: the fallback when the notch has no screen to be
+    /// drawn on, where the menu bar's "Setup Guide…" opens it too. Its Liquid
+    /// Glass is composited by the window server, so it is drawn here with
+    /// `onboardingFlatGlass`: bordered buttons, same words.
     static let windowWidth: CGFloat = 640
 
     /// The once-only notice after the rename (L10), naming every permission
@@ -163,7 +185,8 @@ enum GalleryOnboarding {
     private static func model(at step: OnboardingPlan.Step, agents: [SettingsModel.AgentRow],
                               basis: AgentsPresence.Basis, calendar: CalendarWidgetModel,
                               resumed: Bool = false,
-                              appleIntelligence: ModelAvailability = .ready) -> OnboardingModel {
+                              appleIntelligence: ModelAvailability = .ready,
+                              windowKeys: Bool = false, canMoveWindows: Bool = false) -> OnboardingModel {
         let dictation = DictationModel()
         dictation.previewCleanupAvailability = appleIntelligence
         let model = OnboardingModel(settings: SettingsModel(previewing: agents),
@@ -176,6 +199,13 @@ enum GalleryOnboarding {
         // build carries somewhere to send.
         model.offersCrashReports = true
         model.offersUsageCounts = true
+        // The window keys as a new Mac has them (off) unless a state says
+        // otherwise, whatever this Mac's own switches are.
+        model.previewWindowKeys = windowKeys
+        model.previewCanMoveWindows = canMoveWindows
+        // The voice model still to come, as on a first run, whatever this
+        // Mac already has.
+        model.previewVoiceDownload = true
         model.restart(at: step, resumed: resumed)
         return model
     }
@@ -188,9 +218,11 @@ enum GalleryOnboarding {
                               calendar: CalendarWidgetModel = CalendarWidgetModel(),
                               resumed: Bool = false,
                               appleIntelligence: ModelAvailability = .ready,
-                              switches: DictationSwitches? = nil) -> some View {
+                              switches: DictationSwitches? = nil,
+                              windowKeys: Bool = false, canMoveWindows: Bool = false) -> some View {
         let wizard = model(at: step, agents: agents, basis: basis, calendar: calendar, resumed: resumed,
-                           appleIntelligence: appleIntelligence)
+                           appleIntelligence: appleIntelligence,
+                           windowKeys: windowKeys, canMoveWindows: canMoveWindows)
         wizard.previewSwitches = switches
         return PanelOnboardingView(maxContentHeight: 420, tabs: NotchTab.allCases)
             .environment(wizard)
@@ -199,9 +231,13 @@ enum GalleryOnboarding {
 
     private static func window(at step: OnboardingPlan.Step,
                                calendar: CalendarWidgetModel = CalendarWidgetModel(),
-                               switches: DictationSwitches? = nil) -> some View {
-        let wizard = model(at: step, agents: unwired, basis: .noHooksInstalled, calendar: calendar)
+                               switches: DictationSwitches? = nil,
+                               windowKeys: Bool = false) -> some View {
+        let wizard = model(at: step, agents: unwired, basis: .noHooksInstalled, calendar: calendar,
+                           windowKeys: windowKeys)
         wizard.previewSwitches = switches
+        // The only time the window is shown: nowhere to draw the notch.
+        wizard.previewHasNotchScreen = false
         return OnboardingView()
             .environment(wizard)
             .environment(\.onboardingFlatGlass, true)

@@ -103,7 +103,7 @@ struct BloubFace: Equatable {
             switch work {
             case .working:
                 return BloubFace(expression: .curious, tint: .working, motion: .working, isDimmed: false)
-            case .done, .copied:
+            case .done, .copied, .inHistory:
                 return BloubFace(expression: .happy, tint: .done, motion: .still, isDimmed: false)
             case .failed:
                 return BloubFace(expression: .confused, tint: .error, motion: .still, isDimmed: false)

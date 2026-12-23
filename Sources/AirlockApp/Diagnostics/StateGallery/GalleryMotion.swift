@@ -19,8 +19,8 @@ enum GalleryMotion {
         [
             GalleryState("N1", area, "Open") {
                 MotionStrip(motion: .open, times: springTimes,
-                            about: "The island growing out of the notch. Calm: no bounce. The notch "
-                                + "still grows, because that shape belongs to the panel itself.")
+                            about: "The island growing out of the notch. Calm: the shape does not grow; "
+                                + "the panel fades in at its full size.")
             },
             GalleryState("N2", area, "Close") {
                 MotionStrip(motion: .close, times: springTimes,

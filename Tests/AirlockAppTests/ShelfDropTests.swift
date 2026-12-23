@@ -51,6 +51,29 @@ final class ShelfDropTests: XCTestCase {
             atPath: root.appendingPathComponent("Airlock/tray/notes.txt").path))
     }
 
+    /// WID-02: a drop that moves says so, and the file has left its folder;
+    /// one that copies says so, and the original is still there.
+    func testTheDropBoxSaysWhetherTheFileWasMovedOrCopied() async throws {
+        let tray = tray()
+        let moving = try file("moving.txt")
+        put([moving])
+        var ended: TrayIngestResult?
+        _ = tray.drop(pasteboard: pasteboard, gesture: .drag(allowsMove: true)) { ended = $0 }
+        for _ in 0..<200 where ended == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(ended, TrayIngestResult(added: 1, moved: 1, failures: []))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: moving.path), "gone from where it was")
+        XCTAssertEqual(DropPocketNote.shelfEnded(try XCTUnwrap(ended)).line, "Moved to the shelf")
+
+        let copying = try file("copying.txt")
+        put([copying])
+        ended = nil
+        _ = tray.drop(pasteboard: pasteboard, gesture: .drag(allowsMove: false)) { ended = $0 }
+        for _ in 0..<200 where ended == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(ended, TrayIngestResult(added: 1, moved: 0, failures: []))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copying.path), "the original stays")
+        XCTAssertEqual(DropPocketNote.shelfEnded(try XCTUnwrap(ended)).line, "Copied to the shelf")
+    }
+
     func testACopyThatFailsIsHeardWithItsReason() async throws {
         let tray = tray()
         // On the pasteboard, and gone by the time the copy runs.

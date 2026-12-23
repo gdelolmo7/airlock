@@ -11,20 +11,21 @@ import AirlockCore
 /// was, and "You're on Free now" is due once, saying the right thing.
 @MainActor
 final class WaysIntoFreeTests: XCTestCase {
-    private var suite = ""
+    private var store: TestDefaults!
     private var defaults: UserDefaults!
     private var scratch: TestScratch!
     private let issuer = Curve25519.Signing.PrivateKey()
 
     override func setUp() {
         super.setUp()
-        suite = "WaysIntoFreeTests.\(UUID())"
-        defaults = UserDefaults(suiteName: suite)
+        store = TestDefaults("WaysIntoFreeTests")
+        defaults = store.defaults
         scratch = TestScratch("free")
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
+        store.remove()
+        store = nil
         scratch.remove()
         super.tearDown()
     }
@@ -67,30 +68,29 @@ final class WaysIntoFreeTests: XCTestCase {
 
     // MARK: - An old trial
 
-    /// A trial running at the update keeps its days, with everything Pro has.
-    func testAnOldTrialKeepsItsDays() {
+    /// There is no trial state any more (review PLAN-19): a marker, even
+    /// one only days old as a wrong clock or a hand edit would leave, is
+    /// Free, told once that the trial ended, and lists Free's limits. Not
+    /// notes online: a trial never wrote them. Nothing is written back.
+    func testAnOldTrialMarkerIsFreeWithItsCard() throws {
         defaults.set(Date().addingTimeInterval(-3 * 86_400), forKey: "license.trialStarted")
-        let model = launch()
-        guard case .trialing(let days) = model.entitlement else { return XCTFail("\(model.entitlement)") }
-        XCTAssertEqual(days, TrialClock.length - 3)
-        XCTAssertEqual(model.entitlement.plan, .pro)
-        XCTAssertNil(model.freeCard)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path), "the second copy is healed")
-    }
-
-    /// Run out, it is Free, and the card says the trial ended and lists
-    /// Free's limits. Not notes online: a trial never wrote them.
-    func testAnOldTrialRunningOutMovesToFree() throws {
-        defaults.set(Date().addingTimeInterval(-3 * 86_400), forKey: "license.trialStarted")
-        _ = launch()
-        defaults.set(Date().addingTimeInterval(-20 * 86_400), forKey: "license.trialStarted")
-
         let model = launch()
         XCTAssertEqual(model.entitlement, .free)
+        XCTAssertEqual(model.entitlement.plan, .free)
         let card = try XCTUnwrap(model.freeCard)
         XCTAssertEqual(card.before.ending, .trial)
         XCTAssertEqual(card.changes, [.shorterCallNotes])
         XCTAssertTrue(card.message(now: Date()).hasPrefix("Your trial ended on"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path), "the second copy is not written")
+    }
+
+    /// Seen once, it stays seen.
+    func testTheTrialCardIsShownOnce() {
+        defaults.set(Date().addingTimeInterval(-40 * 86_400), forKey: "license.trialStarted")
+        let model = launch()
+        XCTAssertNotNil(model.freeCard)
+        model.dismissFreeCard()
+        XCTAssertNil(launch().freeCard)
     }
 
     /// The first launch of this version on a Mac whose trial ran out under

@@ -11,6 +11,9 @@ struct NotchView<Expanded, CompactLeading, CompactTrailing>: View where Expanded
     @ObservedObject private var dynamicNotch: DynamicNotch<Expanded, CompactLeading, CompactTrailing>
     @State private var compactLeadingWidth: CGFloat = 0
     @State private var compactTrailingWidth: CGFloat = 0
+    /// agentic-notch (LOCAL MODIFICATION 6): bumped on each change of state
+    /// under `calmGeometry`, to play the fade-in once.
+    @State private var calmFade = 0
     private let safeAreaInset: CGFloat = 15
 
     init(dynamicNotch: DynamicNotch<Expanded, CompactLeading, CompactTrailing>) {
@@ -78,8 +81,32 @@ struct NotchView<Expanded, CompactLeading, CompactTrailing>: View where Expanded
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
             .offset(x: xOffset)
-            .animation(.smooth, value: [compactLeadingWidth, compactTrailingWidth])
+            // agentic-notch (LOCAL MODIFICATION 6): no slide of the compact
+            // sides under `calmGeometry`.
+            .animation(calm ? nil : .smooth, value: [compactLeadingWidth, compactTrailingWidth])
+            // agentic-notch (LOCAL MODIFICATION 6): under `calmGeometry` the
+            // shape does not grow out of the notch. The state change's own
+            // animation is dropped for this view, so every frame and the mask
+            // take their new size at once, and the whole notch fades in over
+            // 0.2 s instead. A keyframe on opacity rather than an insertion
+            // transition, on purpose: modification 2 records how an
+            // interrupted transition strands a view at opacity 0, while a
+            // keyframe always ends at 1, and a new change only restarts it.
+            .transaction(value: dynamicNotch.state) { transaction in
+                if calm { transaction.animation = nil }
+            }
+            .keyframeAnimator(initialValue: 1.0, trigger: calmFade) { content, opacity in
+                content.opacity(opacity)
+            } keyframes: { _ in
+                MoveKeyframe(0.0)
+                CubicKeyframe(1.0, duration: 0.2)
+            }
+            .onChange(of: dynamicNotch.state) { _ in
+                if calm { calmFade += 1 }
+            }
     }
+
+    private var calm: Bool { dynamicNotch.transitionConfiguration.calmGeometry }
 
     private func notchContent() -> some View {
         ZStack {

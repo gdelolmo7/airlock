@@ -133,6 +133,7 @@ struct ProblemCard: View {
             card
                 .contentShape(Rectangle())
                 .onTapGesture(perform: action)
+                .keyPressable(perform: action)
                 .clickable()
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)

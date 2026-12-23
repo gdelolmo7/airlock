@@ -266,6 +266,12 @@ final class WindowLayoutOutlineWindow {
         hosting?.rootView = WindowLayoutOutline(name: name)
         let wasVisible = panel.isVisible
         if wasVisible {
+            // The outline jumps to its new place under Reduce Motion rather
+            // than gliding there (review MOT-04).
+            guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+                panel.setFrame(frame, display: true)
+                return
+            }
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.15
                 panel.animator().setFrame(frame, display: true)

@@ -66,10 +66,24 @@ public struct HookDirective: Codable, Sendable, Hashable {
     }
 
     /// See `approved(byRule:)`. The agent reads this one, so it also says where
-    /// the rule lives.
-    public static func denied(byRule rule: String) -> HookDirective {
-        HookDirective(action: .deny,
-                      reason: "Denied by Airlock policy rule \(rule). The user's policy file is .airlock/policy.yaml.")
+    /// the rule lives: the file itself, and plainly when it is the one the
+    /// project carries in its own folder rather than one of the person's.
+    /// It used to name `.airlock/policy.yaml` whatever the file, which sent
+    /// people to look in the project for rules kept in their home folder.
+    /// The person's own rules are also seen and removed in Airlock's
+    /// Settings, so the message says so; a project's own file is edited
+    /// where it is (Settings lists it read-only).
+    public static func denied(byRule rule: String, in file: PolicyStore.RuleFile? = nil) -> HookDirective {
+        let reason: String
+        switch file {
+        case .projectFolder(let url):
+            reason = "Denied by Airlock policy rule \(rule), from the rules file this project carries in its own folder: \(url.path)."
+        case .everywhere(let url), .yoursForProject(let url):
+            reason = "Denied by Airlock policy rule \(rule), from the user's rules file \(url.path). The user can change their rules in Airlock's Settings, under Coding agents."
+        case nil:
+            reason = "Denied by Airlock policy rule \(rule). The user can change their rules in Airlock's Settings, under Coding agents."
+        }
+        return HookDirective(action: .deny, reason: reason)
     }
 
     /// How long a blocking hook waits for its reply: the `timeout` the

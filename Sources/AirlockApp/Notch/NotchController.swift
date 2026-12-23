@@ -184,7 +184,15 @@ final class NotchUIState {
     /// The box under the dragged files: it lights up.
     var overShelfChoice: DropChoice?
     /// What the last drop on the box did, said while it is `landed`.
-    var pocketNote: DropPocketNote?
+    var pocketNote: DropPocketNote? {
+        didSet {
+            // What the drop box says it did, or why not, said to VoiceOver
+            // too (review A11Y-03): the line is all there is, and it goes.
+            if let pocketNote, pocketNote != oldValue {
+                Spoken.say(SpokenLine(pocketNote.line, pocketNote.ok ? .medium : .high))
+            }
+        }
+    }
     /// Drop box work that outlasted the box, for the compact island's small
     /// cloud: working until it ends, then done for a moment. Nil otherwise.
     var dropWork: DropWorkGlance?
@@ -219,6 +227,9 @@ final class NotchUIState {
     /// fires. Anything that *prints* its shortcut has to read this first, or it
     /// advertises a key that does nothing.
     var keyboardHeld = false
+    /// Tiles in a row of the Shelf's grid, published by its layout, so the
+    /// up and down arrows step a whole row (`GridCursor`).
+    var shelfColumns = 1
     /// A hold, a notice or one of dictation's cards just
     /// ended and the panel is on its way closed. `DictationOverlayView` keeps
     /// drawing what it last showed instead of the panel mounting the Home tab
@@ -419,6 +430,8 @@ final class NotchController {
     /// Consumed by `transition`, because that is the only place that knows the
     /// expand has finished and which window it finished on.
     private var wantsKeyboard = false
+    /// The panel's own keys — see `watchPanelKeys`.
+    private var panelKeyMonitor: Any?
     /// Takes key status so the panel can lose it without leaving the screen —
     /// see `releaseKeyboard`. Built once, on first release.
     private var keySink: KeySinkPanel?
@@ -740,8 +753,20 @@ final class NotchController {
         systemControls.onAwakeLetGo = { [weak self] in self?.apply() }
         system.onChange = { [weak self] in self?.apply() }
         model.agentsOn = { [weak agents] in agents?.isEnabled ?? false }
+        // A waiting request's notification (`GateNotice`): whether it is
+        // wanted, whether the card is being looked at, and its last minute.
+        model.requestNoticesOn = { [weak agents] in agents?.notifiesOnRequest ?? false }
+        model.cardWatch = { [weak self] in
+            self?.gateWatch() ?? GateNotice.Watch(panelShowsCard: false, pointerOnPanelDisplay: false,
+                                                  secondsSinceInput: .infinity, screenLocked: false)
+        }
+        model.onLastMinute = { [weak self] sessionID in self?.lastMinute(sessionID: sessionID) }
         model.wantsUsage = { [weak agents] in agents?.wantsUsage() ?? false }
-        agents.accountsAnswer = { [weak model] in !(model?.usageAccounts.isEmpty ?? true) }
+        model.readsClaudeSignIn = { [weak agents] in agents?.readsClaudeSignIn() ?? false }
+        agents.accountsAnswer = { [weak model] in
+            guard let model else { return false }
+            return model.readsClaudeSignIn() && !model.usageAccounts.isEmpty
+        }
         repository.onChange = { [weak self] in self?.apply() }
         // Switching agents off has to re-derive presentation immediately: a
         // running session stops being a reason for the island to be on screen.
@@ -785,6 +810,11 @@ final class NotchController {
         // `focusPendingGate`.
         agents.onGateHotkey = { [weak self] in self?.focusPendingGate() }
 
+        // "Open Airlock", off until switched on in Settings, and the keys the
+        // open panel answers (review A11Y-02).
+        OpenPanelHotkey.shared.onPress = { [weak self] in self?.openFromKeyboard() }
+        watchPanelKeys()
+
         // Dictation has no surface of its own — you hold a key in another app
         // entirely — so the panel IS its indicator. Opening on a gesture the
         // user just made is not the unsolicited kind of expansion the island
@@ -797,6 +827,13 @@ final class NotchController {
             guard let self else { return .none }
             return DropOffer.make(sources: urls.map(DropReader.source(of:)), abilities: self.dropAbilities)
         }
+        tray.shelfWorkStarted = { [weak self] in
+            guard let self else { return }
+            dropWorkRunning += 1
+            showWorkInIsland()
+            apply()
+        }
+        tray.shelfWorkEnded = { [weak self] result in self?.dropWorkEnded(result, drop: nil) }
 
         // A drag arriving over the cutout opens the tray, even from hidden —
         // otherwise the shelf is unreachable at the one moment you want it.
@@ -900,6 +937,7 @@ final class NotchController {
         let agents = agents
         sounds = Sounds(needsYouChoice: { agents.gateSoundName })
         Ticks.listen()
+        Spoken.listen()
     }
 
     /// Push the current Reduce Motion setting into the kit's transition
@@ -1063,6 +1101,56 @@ final class NotchController {
     /// whichever window sent it — Settings and onboarding are windows too.
     private func syncKeyboardHeld() {
         uiState.keyboardHeld = notch?.windowController?.window?.isKeyWindow ?? false
+    }
+
+    /// Set when the panel was closed by hand over a waiting card; cleared
+    /// when another arrives or takes a card.
+    private var closedOnWaitingCard = false
+
+    /// What `GateNotice` needs to know about whether the card is in front of
+    /// somebody. Nothing here needs a permission: the pointer's place, the
+    /// time since the last input and the lock state are all public.
+    private func gateWatch() -> GateNotice.Watch {
+        let panelShowsCard = applied == .expanded && uiState.selectedTab == .agents
+        let screen = notch?.windowController?.window?.screen ?? NotchScreen.target
+        let pointer = NSEvent.mouseLocation
+        let onPanelDisplay = screen.map { NSMouseInRect(pointer, $0.frame, false) } ?? false
+        return GateNotice.Watch(panelShowsCard: panelShowsCard,
+                                pointerOnPanelDisplay: onPanelDisplay,
+                                secondsSinceInput: Self.secondsSinceInput(),
+                                screenLocked: Self.screenIsLocked(),
+                                closedByHand: closedOnWaitingCard)
+    }
+
+    /// Seconds since any key, click, scroll or pointer move.
+    private static func secondsSinceInput() -> TimeInterval {
+        if let any = CGEventType(rawValue: ~0) {
+            return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any)
+        }
+        let kinds: [CGEventType] = [.keyDown, .mouseMoved, .leftMouseDown, .rightMouseDown, .scrollWheel]
+        return kinds.map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }
+            .min() ?? .infinity
+    }
+
+    private static func screenIsLocked() -> Bool {
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return session["CGSSessionScreenIsLocked"] as? Bool ?? false
+    }
+
+    /// A waiting request's last minute (A11Y-08): said once to VoiceOver, at
+    /// high priority, and heard once as Needs you (behind the Sounds
+    /// setting). The card's own line turns amber as it appears.
+    private func lastMinute(sessionID: String) {
+        Moments.shared.announce(.gateLastMinute, "one minute left")
+        let element: Any = notch?.windowController?.window ?? NSApp as Any
+        NSAccessibility.post(
+            element: element,
+            notification: .announcementRequested,
+            userInfo: [
+                .announcement: GateCountdown.lastMinuteAnnouncement,
+                .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            ]
+        )
     }
 
     /// Speak a gate that has just arrived.
@@ -1281,7 +1369,8 @@ final class NotchController {
     }
 
     /// The copy onto the shelf ended. While the box is still this drop's it
-    /// says "Kept on the shelf", or why not, for as long as a reason stays. A
+    /// says "Moved to the shelf" or "Copied to the shelf", or why not, for as
+    /// long as a reason stays. A
     /// copy that outlasts the box and fails is said as one Mac notification:
     /// by then nothing on screen would show the file never arrived. One that
     /// works needs nothing more, the file is on the shelf.
@@ -1304,10 +1393,24 @@ final class NotchController {
     /// "Making…", and a failure then puts why in that line, for as long as a
     /// reason stays. Work that outlasts the box, a long film, ends in the
     /// compact island instead (`lateDropWorkEnded`), and the tray keeps the
-    /// whole message.
-    private func dropWorkEnded(_ result: DropWorkResult, drop: Int) {
+    /// whole message. `drop` is nil for work no box started.
+    private func dropWorkEnded(_ result: DropWorkResult, drop: Int?) {
         dropWorkRunning = max(0, dropWorkRunning - 1)
         let boxIsThisDrop = drop == pocketDrops && dropPocket.phase == .landed
+        // Stopped from its tile (review WID-04): the person did it and is
+        // looking at the shelf, so the island only stops saying "Making…".
+        if result.stopped {
+            if boxIsThisDrop {
+                uiState.pocketNote = .stopped
+                holdPocketNote(for: DropPocket.landedFor)
+                pocketChanged()
+            } else if uiState.dropWork == .working, dropWorkRunning == 0 {
+                dropWorkDoneTask?.cancel()
+                uiState.dropWork = nil
+                apply()
+            }
+            return
+        }
         guard let reason = result.failures.first?.reason else {
             if boxIsThisDrop {
                 uiState.pocketNote = .finished(result)
@@ -1326,6 +1429,13 @@ final class NotchController {
         uiState.pocketNote = .failed(reason)
         holdPocketNote(for: DropPocket.refusedFor)
         pocketChanged()
+    }
+
+    /// Work going on with no box to show it: the compact island says
+    /// "Making…" until the last of it ends (`lateDropWorkEnded`).
+    private func showWorkInIsland() {
+        dropWorkDoneTask?.cancel()
+        uiState.dropWork = .working
     }
 
     /// Work that outlasted the box ended. The island keeps saying "Making…"
@@ -1375,10 +1485,7 @@ final class NotchController {
     private func pocketChanged() {
         HoverTrace.note("drop box: \(dropPocket.phase.map(String.init(describing:)) ?? "none")")
         // The box went with work still going: the compact island takes over.
-        if dropPocket.phase == nil, dropWorkRunning > 0, uiState.dropWork != .working {
-            dropWorkDoneTask?.cancel()
-            uiState.dropWork = .working
-        }
+        if dropPocket.phase == nil, dropWorkRunning > 0, uiState.dropWork != .working { showWorkInIsland() }
         if dropPocket.phase != .over { uiState.overPocketTarget = nil }
         dropCatcher?.pocket(dropPocket.isCatching,
                             content: DropPocketLayout(offer: uiState.pocketOffer).size)
@@ -1643,13 +1750,119 @@ final class NotchController {
         }
     }
 
+    /// The menu bar's "Show / Hide Panel". Opening takes the keyboard as
+    /// well (review A11Y-02): whoever chose it from a menu is not using the
+    /// pointer, and a panel that opened deaf to every key left them nowhere.
     func toggle() {
         if applied == .expanded {
             collapseExplicitly()
         } else {
-            stickyExpand = true
-            apply()
+            openTakingKeyboard()
         }
+    }
+
+    // MARK: - The keyboard in the panel (review A11Y-02, WID-08)
+
+    /// What "Open Airlock" does, decided by `PanelHotkey` (Core): opens the
+    /// panel where it was and gives it the keyboard, hands the keyboard to a
+    /// panel that is open without it, and closes one that has it.
+    func openFromKeyboard() {
+        switch PanelHotkey.press(panelOpen: applied == .expanded,
+                                 holdsKeyboard: uiState.keyboardHeld,
+                                 setupRunning: uiState.onboarding != nil) {
+        case .nothing:
+            return
+        case .close:
+            collapseExplicitly()
+        case .takeKeyboard:
+            // Pinned, so the peek it may have been falling back from does not
+            // close it under the keys just pressed.
+            stickyExpand = true
+            hotkeyExpand = false
+            apply()
+            focusForTyping()
+            syncKeyboardHeld()
+        case .open:
+            openTakingKeyboard()
+        }
+    }
+
+    /// Open, pinned like a click, and take the keyboard once the panel is
+    /// actually on screen. A pin and not a hotkey peek: a peek closes when the
+    /// pointer passes, and somebody on the keyboard has no pointer to keep it.
+    private func openTakingKeyboard() {
+        // Read BEFORE `apply` — see `toggleClipboard`.
+        let wasExpanded = applied == .expanded
+        hoverSuppressed = false
+        stickyExpand = true
+        wantsKeyboard = true
+        apply()
+        // An already-open panel gets no transition to take the keyboard on,
+        // and `wantsKeyboard` left set would fire on some later expand.
+        if wasExpanded, applied == .expanded {
+            wantsKeyboard = false
+            focusForTyping()
+        }
+    }
+
+    /// The panel's own keys, whatever tab: ⌃Tab between tabs, Escape to
+    /// close, the arrows on the Shelf (`PanelKeys`, Core). A local monitor
+    /// for the reason the clipboard's is one: ⌘-keys arrive as key
+    /// equivalents and never reach SwiftUI's `.onKeyPress`. It sees only
+    /// keys sent to Airlock, and acts only on ones aimed at the panel, so
+    /// Settings and the calls window keep theirs.
+    private func watchPanelKeys() {
+        guard panelKeyMonitor == nil else { return }
+        panelKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let handled = MainActor.assumeIsolated { self?.handlePanelKey(event) ?? false }
+            return handled ? nil : event
+        }
+    }
+
+    private func handlePanelKey(_ event: NSEvent) -> Bool {
+        guard let panel = notch?.windowController?.window, event.window === panel, panel.isKeyWindow,
+              applied == .expanded, let key = PanelKeyEvent.key(of: event) else { return false }
+        let tabs = registry.visibleTabs()
+        // A field with the cursor: arrows, Return and ⌘C are its own, and an
+        // Escape over words in it empties it rather than closing.
+        let editor = panel.firstResponder as? NSTextView
+        let typing = editor != nil
+        let wordsInField = !(editor?.string.isEmpty ?? true)
+        // A request card answers its own Escape (it dismisses the card), and
+        // Clipboard's first Escape empties the search.
+        let cardOnScreen = uiState.selectedTab == .agents && model.attentionCount > 0
+        let context = PanelKeys.Context(
+            tabCount: tabs.count,
+            selectedTab: tabs.firstIndex(of: uiState.selectedTab) ?? 0,
+            standsAside: uiState.panelIsTaken || dictation.isActive || CallNotesTyping.isActive,
+            screenTakesEscape: cardOnScreen || uiState.selectedTab == .clipboard || wordsInField,
+            typing: typing,
+            arranging: uiState.isArranging,
+            onShelfWithFiles: uiState.selectedTab == .tray && !tray.items.isEmpty,
+            shelfHasSelection: !tray.chosen.isEmpty)
+        switch PanelKeys.decide(key, in: context) {
+        case .pass:
+            return false
+        case .selectTab(let index):
+            let tab = tabs[index]
+            if tab != uiState.selectedTab {
+                Moments.shared.announce(.tabChanged, "\(tab)")
+                uiState.selectedTab = tab
+            }
+        case .close:
+            collapseExplicitly()
+        case .stopArranging:
+            uiState.isArranging = false
+        case .shelfMove(let direction):
+            tray.moveSelection(direction, columns: uiState.shelfColumns)
+        case .shelfOpen:
+            tray.open(tray.chosen)
+        case .shelfRemove:
+            tray.remove(tray.chosen)
+        case .shelfCopy:
+            tray.copyToClipboard(tray.chosen)
+        }
+        return true
     }
 
     /// Open it, and leave it open. Distinct from `toggle()` because the caller —
@@ -1700,6 +1913,15 @@ final class NotchController {
         // `OnboardingWindowController.windowWillClose` applies to the window.
         // Without it, skipping means being asked again next launch.
         OnboardingModel.hasCompletedSetup = true
+        // Done leaves the panel open on Home, with "Try these" in view, as if
+        // the person had clicked it open: it falls back the way any click-open
+        // panel does. Skip setup and a collapse close it (review SET-07).
+        // Staying expanded, the wizard swaps for Home in place
+        // (`transition(to:)` drops `onboardingLeaving` at once).
+        if OnboardingPlan.leavesPanelOpen(after: onboarding.ended) {
+            uiState.selectedTab = .home
+            stickyExpand = true
+        }
         apply()
     }
 
@@ -1824,16 +2046,21 @@ final class NotchController {
         apply()
     }
 
-    /// What the clipboard hotkey does. Pressing it lands you on the clipboard
-    /// tab from anywhere, including from hidden; pressing it again while you are
-    /// already there closes up, so one key is both the way in and the way out.
-    /// Arriving from another tab switches rather than closing — otherwise the
-    /// shortcut would appear to do nothing whenever the panel happened to be
-    /// open on Home.
+    /// What the clipboard hotkey does, decided by `ClipboardHotkey` (Core):
+    /// the clipboard tab from anywhere, including from hidden, and closed
+    /// again when you are already there. While setup holds the panel it does
+    /// nothing, because closing the panel there ends setup.
     func toggleClipboard() {
-        if applied == .expanded && uiState.selectedTab == .clipboard {
+        switch ClipboardHotkey.press(panelOpen: applied == .expanded,
+                                     onClipboard: uiState.selectedTab == .clipboard,
+                                     setupRunning: uiState.onboarding != nil) {
+        case .nothing:
+            return
+        case .close:
             collapseExplicitly()
             return
+        case .open:
+            break
         }
         // Read BEFORE `apply`, which sets `applied` synchronously: afterwards a
         // panel that was already open and one that just opened look identical,
@@ -2373,6 +2600,11 @@ final class NotchController {
 
 
     private func collapseExplicitly() {
+        // Closing the panel over a waiting card is somebody who saw it and
+        // left it for now: its notification is not sent (`GateNotice.Watch`).
+        if model.attentionCount > 0, applied == .expanded, uiState.selectedTab == .agents {
+            closedOnWaitingCard = true
+        }
         stickyExpand = false
         hoverExpand = false
         // Arranging is a mode you are in, not a preference you set. Left on, the
@@ -2577,6 +2809,11 @@ final class NotchController {
         // there to switch to because `AgentsWidget.demandsAttention` puts it
         // back for exactly as long as something is blocking. Suppressing it
         // would leave the agent waiting on an answer nobody can see.
+        if attention > lastAttention || promoted != nil {
+            // Somebody may have closed the panel on the last card; this one
+            // they have not seen.
+            closedOnWaitingCard = false
+        }
         if attention > lastAttention {
             stickyExpand = true
             uiState.selectedTab = .agents
@@ -3130,7 +3367,7 @@ final class NotchController {
             String(format: "%.0f%@@%.0f", $0.height, $0.hasContent ? "" : "·", $0.time * 1000)
         }.joined(separator: " "))
         let found = FrameWatch.motionProblems(samples, presentation: presentation,
-                                              glassGround: appearance.surface.isGlassGround(showing: presentation),
+                                              glassGround: appearance.shownSurface.isGlassGround(showing: presentation),
                                               reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         FrameWatch.report(timingElsewhere ? found.filter { $0 != .lateContent } : found,
                           context: context + " (frames)", reading: nil)
@@ -3177,7 +3414,7 @@ final class NotchController {
                                kitAgrees: kit == String(describing: presentation),
                                notchSize: Self.notchSize(),
                                overflow: presentation == .expanded ? uiState.panelOverflow : 0,
-                               glassGround: appearance.surface.isGlassGround(showing: presentation),
+                               glassGround: appearance.shownSurface.isGlassGround(showing: presentation),
                                hovering: notch?.isHovering ?? false)
         lastShapeHeight = reading.shape?.height
         return reading
@@ -3294,7 +3531,7 @@ final class NotchController {
     /// a black hole.
     private func applyGround(for presentation: IslandPresentation? = nil) {
         let showing = presentation ?? applied
-        let glassGround = appearance.surface.isGlassGround(showing: showing)
+        let glassGround = appearance.shownSurface.isGlassGround(showing: showing)
         notch?.backgroundStyle = glassGround ? AnyShapeStyle(.clear) : AnyShapeStyle(.black)
         pinPanelAppearance(for: presentation)
     }
@@ -3320,7 +3557,7 @@ final class NotchController {
     /// and not the surface setting because a collapsed island is black hardware
     /// whatever the expanded panel is made of — see `applyGround`.
     private func pinPanelAppearance(for presentation: IslandPresentation? = nil) {
-        let scheme = appearance.surface.groundScheme(showing: presentation ?? applied)
+        let scheme = appearance.shownSurface.groundScheme(showing: presentation ?? applied)
         notch?.windowController?.window?.appearance =
             NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
     }

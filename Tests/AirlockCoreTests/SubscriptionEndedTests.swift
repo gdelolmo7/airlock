@@ -25,7 +25,6 @@ final class SubscriptionEndedTests: XCTestCase {
 
     private func resolve(_ license: License, ended: Bool, daysAfterIssue: Int) -> Entitlement {
         Entitlement.resolve(verdict: .valid(license),
-                            trialStarted: t0.addingTimeInterval(-90 * 86_400),
                             now: t0.addingTimeInterval(Double(daysAfterIssue) * 86_400),
                             subscriptionEnded: ended)
     }
@@ -71,20 +70,11 @@ final class SubscriptionEndedTests: XCTestCase {
         XCTAssertTrue(entitlement.isPaid)
     }
 
-    /// The flag is about a licence, never about a trial. Someone mid-trial has
-    /// no subscription to end.
-    func testATrialIsUnaffected() {
-        let entitlement = Entitlement.resolve(verdict: nil, trialStarted: t0,
-                                              now: t0.addingTimeInterval(3 * 86_400),
-                                              subscriptionEnded: true)
-        XCTAssertEqual(entitlement, .trialing(daysRemaining: 11))
-    }
-
     /// Default false, so every existing caller keeps the old behaviour and the
     /// new one is opt-in at exactly one site.
     func testTheFlagDefaultsToOff() {
         let byDefault = Entitlement.resolve(verdict: .valid(license(renewsInDays: 30)),
-                                            trialStarted: t0, now: t0.addingTimeInterval(60 * 86_400))
+                                            now: t0.addingTimeInterval(60 * 86_400))
         XCTAssertEqual(byDefault, .overdue(license(renewsInDays: 30)))
     }
 }

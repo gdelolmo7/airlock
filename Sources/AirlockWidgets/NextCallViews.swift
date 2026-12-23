@@ -106,6 +106,7 @@ struct NextCallView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(look.accent)
                 .widgetAccentable()
+                .accessibilityHidden(true)
             Text(isOn ? DeskCallWords.now : DeskCallWords.next)
                 .font(DeskType.title(14))
                 .foregroundStyle(isOn ? look.accent : look.fg)

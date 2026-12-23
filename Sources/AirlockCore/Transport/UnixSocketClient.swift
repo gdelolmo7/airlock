@@ -1,9 +1,16 @@
 import Foundation
 import Darwin
 
-/// Client side, used by the hook CLI. Connects, sends envelopes, and — for a
-/// blocking permission gate — waits up to `timeout` for a single directive.
-/// Every failure path returns without throwing to the agent's flow (fail-open).
+/// Client side, used by the hook CLI. Connects, sends envelopes, and waits up
+/// to `timeout`: for a blocking permission gate, for its directive; for
+/// anything else, for the app's acknowledgement or the connection closing.
+///
+/// The second wait is new (AGT-18). The app checks the signature of the
+/// program on the other end while it is connected, through the kernel; a hook
+/// that wrote and exited at once could be gone before the check, and its event
+/// would be refused. It is short: the app answers as soon as it has read the
+/// event. Every failure path returns without throwing to the agent's flow
+/// (fail-open).
 public enum UnixSocketClient {
     public static func send(
         path: String,
@@ -26,8 +33,8 @@ public enum UnixSocketClient {
             guard writeAll(fd, data) else { return nil }
         }
 
-        guard awaitDirective else { return nil }
-        return readDirective(on: fd, timeout: timeout)
+        let reply = readDirective(on: fd, timeout: timeout)
+        return awaitDirective ? reply : nil
     }
 
     private static func readDirective(on fd: Int32, timeout: TimeInterval) -> HookDirective? {

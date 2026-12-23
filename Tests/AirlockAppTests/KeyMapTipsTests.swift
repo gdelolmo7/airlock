@@ -1,3 +1,4 @@
+import AirlockTestSupport
 import XCTest
 @testable import AirlockApp
 
@@ -6,15 +7,16 @@ import XCTest
 @MainActor
 final class KeyMapTipsTests: XCTestCase {
     private var defaults: UserDefaults!
-    private var suite: String!
+    private var store: TestDefaults!
 
     override func setUp() {
-        suite = "airlock-tests-keymap-\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suite)
+        store = TestDefaults("KeyMapTipsTests")
+        defaults = store.defaults
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
+        store.remove()
+        store = nil
     }
 
     func testAClosedTipStaysClosedAfterARestart() {

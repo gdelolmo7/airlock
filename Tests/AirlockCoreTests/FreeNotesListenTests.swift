@@ -81,11 +81,11 @@ final class FreeNotesListenTests: XCTestCase {
         _ = look(&proNotes, half - 60, plan: pro)
         XCTAssertNil(proNotes.limitWord(running: boot + half - 60, plan: pro))
 
-        XCTAssertEqual(MeetingNotesFlow.LimitWord.stopsSoon.pillWord, "Notes stop at 60 min")
+        XCTAssertEqual(MeetingNotesFlow.LimitWord.stopsSoon.pillWord, "Transcript stops at 60 min")
         XCTAssertEqual(MeetingNotesFlow.LimitWord.stopsSoon.line,
-                       "Notes stop at 60 minutes on Free. The call itself goes on.")
+                       "The transcript stops at 60 minutes on Free. The call itself goes on.")
         XCTAssertEqual(MeetingNotesFlow.LimitWord.stopped.line,
-                       "The first 60 minutes are saved. Pro takes notes of the whole call.")
+                       "The first 60 minutes are in the transcript. Pro takes the whole call, with notes.")
     }
 
     func testWithoutARunningTimeNothingIsCounted() {
@@ -172,8 +172,14 @@ final class FreeNotesListenTests: XCTestCase {
         XCTAssertEqual(look(&flow, 4 * 3600 + half - 1200), [.finishNotes], "the room notes carry on the call's count")
     }
 
-    func testWithinTenMinutesOfTheEndItCarriesOnAndAfterItIsANewMeeting() {
+    /// Every call has its own 60 minutes (the owner's call, 2026-12-21). The
+    /// same call dropping and coming straight back (`sameMeetingWindow`)
+    /// carries on its count; a new call in the same app a few minutes after
+    /// a 60-minute one starts its own. Until then the ten minutes after a
+    /// call shared its count, and the next meeting got nothing.
+    func testOnlyTheSameCallComingStraightBackCarriesOnTheCount() {
         let ended = half + 600
+        let window = MeetingNotesFlow.sameMeetingWindow
         func used() -> MeetingNotesFlow {
             var flow = notes()
             _ = look(&flow, half)
@@ -182,21 +188,27 @@ final class FreeNotesListenTests: XCTestCase {
             _ = send(&flow, .dismiss, ended + 10)
             return flow
         }
-        var soon = used()
-        XCTAssertEqual(send(&soon, .callStarted(zoom(at: at(ended + 599)), at: at(ended + 599)), ended + 599), [])
-        XCTAssertEqual(soon.phase, .idle, "9:59 after the end: the same meeting, used up")
+        var back = used()
+        XCTAssertEqual(send(&back, .callStarted(zoom(at: at(ended + window)), at: at(ended + window)), ended + window), [])
+        XCTAssertEqual(back.phase, .idle, "back within the window: the same call, its 60 minutes used")
+        XCTAssertEqual(back.notesOff?.reason, .usedUp)
 
-        var later = used()
-        _ = send(&later, .callStarted(zoom(at: at(ended + 601)), at: at(ended + 601)), ended + 601)
-        XCTAssertEqual(later.phase, .offering(zoom(at: at(ended + 601))), "10:01 after: a new meeting")
-        _ = send(&later, .accept(at: at(ended + 601)), ended + 601)
-        XCTAssertEqual(look(&later, ended + 601 + half - 1), [])
-        XCTAssertTrue(isRecording(later), "with its own limit")
+        for gap: TimeInterval in [window + 1, 5 * 60, 9 * 60] {
+            var next = used()
+            let start = ended + gap
+            _ = send(&next, .callStarted(zoom(at: at(start)), at: at(start)), start)
+            XCTAssertEqual(next.phase, .offering(zoom(at: at(start))), "\(Int(gap)) s after: another call")
+            XCTAssertNil(next.notesOff)
+            _ = send(&next, .accept(at: at(start)), start)
+            XCTAssertEqual(look(&next, start + half - 1), [])
+            XCTAssertTrue(isRecording(next), "with its own 60 minutes")
+            XCTAssertEqual(look(&next, start + half), [.finishNotes], "and no more")
+        }
     }
 
-    /// The ten minutes go by running time too: a clock set forward does not
-    /// pass them at once.
-    func testTheTenMinutesCannotBeSkippedWithTheClock() {
+    /// The window goes by running time too: a clock set forward does not
+    /// pass it at once.
+    func testTheWindowCannotBeSkippedWithTheClock() {
         var flow = notes()
         _ = look(&flow, half)
         _ = send(&flow, .saved(folder: "f"), half + 5)
@@ -217,7 +229,9 @@ final class FreeNotesListenTests: XCTestCase {
     }
 
     /// The count is kept across a quit; the call it was of is taken as over
-    /// when it was kept, so only the ten minutes after carry it on.
+    /// when it was kept, so only the ten minutes after carry it on: a crash
+    /// or an update is back within them, and the call can't be followed
+    /// meanwhile.
     func testAQuitAndRelaunchCarriesOnTheCountForTenMinutes() throws {
         var before = notes()
         _ = look(&before, 1500)
@@ -231,6 +245,12 @@ final class FreeNotesListenTests: XCTestCase {
         _ = send(&soon, .accept(at: at(1800)), 1800)
         XCTAssertEqual(look(&soon, 1800 + half - 1500 - 1), [])
         XCTAssertEqual(look(&soon, 1800 + half - 1500), [.finishNotes], "25 minutes before the quit, the rest after")
+
+        var tooLate = MeetingNotesFlow()
+        tooLate.restore(back)
+        let late = 1500 + NotesListening.carriesOnAfterRelaunch + 1
+        _ = send(&tooLate, .callStarted(zoom(at: at(late)), at: at(late)), late)
+        XCTAssertEqual(tooLate.phase, .offering(zoom(at: at(late))), "eleven minutes after the quit: another call")
 
         var nextDay = MeetingNotesFlow()
         nextDay.restore(back)

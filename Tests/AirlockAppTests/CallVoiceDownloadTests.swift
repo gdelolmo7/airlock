@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import AirlockTestSupport
 import XCTest
 @testable import AirlockApp
 @testable import AirlockCore
@@ -262,7 +263,8 @@ final class CallVoiceDownloadTests: XCTestCase {
     // MARK: - The switch
 
     func testTheSwitchIsOnUntilTurnedOff() throws {
-        let settings = try XCTUnwrap(UserDefaults(suiteName: "airlock-tests-voices-\(UUID().uuidString)"))
+        let store = TestDefaults("CallVoiceDownloadTests")
+        let settings = store.defaults
         XCTAssertTrue(CallVoiceModel.isSwitchedOn(in: settings))
         settings.set(false, forKey: CallVoiceModel.enabledKey)
         XCTAssertFalse(CallVoiceModel.isSwitchedOn(in: settings))

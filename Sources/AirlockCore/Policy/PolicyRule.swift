@@ -76,7 +76,43 @@ public struct PolicyRule: Sendable, Equatable, Hashable {
         guard let pattern else { return true } // tool-only rule
         guard let subject = Self.subject(of: request) else { return false }
         if !stretching, Self.isWildcard(pattern), Self.escapesWildcard(request) { return false }
-        return fnmatch(pattern, subject, 0) == 0
+        if fnmatch(pattern, subject, 0) == 0 { return true }
+        guard stretching else { return false }
+        // A deny rule is a text match, and the shell runs `npm pu''blish`,
+        // `n\pm publish` and `"npm" publish` all the same: it is also tried
+        // against the line with its quotes and backslashes taken out. And
+        // without regard to case, because macOS file names ignore it, so
+        // `NPM` runs `npm` and `/proj/.ENV` is `/proj/.env`. Both only ever
+        // refuse more, which is the safe direction for a deny rule.
+        let raw = request.target ?? request.command ?? ""
+        let readings = [subject, Self.normalize(Self.unquoted(raw))]
+        return readings.contains { fnmatch(pattern, $0, FNM_CASEFOLD) == 0 }
+    }
+
+    /// `text` with the shell's quoting taken out: quote marks dropped, a
+    /// backslash before a character dropped, a backslash before a newline
+    /// dropped with the newline (the shell joins the two lines), and the `$`
+    /// of `$'…'` dropped. What is left is close to the words the shell would
+    /// run. Not a shell parser: inside single quotes a backslash is kept by
+    /// the shell and dropped here, which can only make a deny rule or the
+    /// risk floor catch more.
+    static func unquoted(_ text: String) -> String {
+        var result = ""
+        var characters = text.makeIterator()
+        var previous: Character?
+        while let character = characters.next() {
+            defer { previous = character }
+            switch character {
+            case "\\":
+                guard let next = characters.next() else { continue }
+                if next != "\n" { result.append(next) }
+            case "'", "\"":
+                if previous == "$", result.last == "$" { result.removeLast() }
+            default:
+                result.append(character)
+            }
+        }
+        return result
     }
 
     /// Whether a pattern can match more than one subject. A character with a
@@ -111,7 +147,8 @@ public struct PolicyRule: Sendable, Equatable, Hashable {
     /// A subject no wildcard rule may approve, so it falls through to asking.
     ///
     /// `fnmatch` with no flags lets `*` match anything, `;` and `/` included,
-    /// so `Bash(git log *)` would also approve `git log; anything`, and
+    /// so `Bash(git log *)` would also approve `git log; anything` (or
+    /// `git log & anything`), and
     /// `Write(/proj/*)` would approve `/proj/../../elsewhere`. A command that
     /// chains, pipes, redirects or substitutes, or a path that climbs with
     /// `..`, is only ever approved by a rule that names it exactly. Read from

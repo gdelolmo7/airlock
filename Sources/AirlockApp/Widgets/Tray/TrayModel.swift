@@ -42,9 +42,24 @@ struct TrayItem: Identifiable, Equatable {
     /// then a placeholder 0, and an empty folder is a real 0 — this is what
     /// tells the two apart, so neither is drawn as "0 bytes" forever.
     var sizeIsKnown = true
+    /// When the file arrived in the shelf's folder: dropped, copied, made or
+    /// put there by Finder. A move or a copy keeps the file's own modified
+    /// date, so that one says nothing about when it came (review WID-10).
+    /// Nil where the disk won't say, and the modified date stands in.
+    var added: Date? = nil
 
     var id: String { url.path }
     var name: String { url.lastPathComponent }
+
+    /// The shelf's order: the file that arrived last first, "the thing you
+    /// just dropped is the thing you want". Then the newest change, then the
+    /// name, so two files that came together never swap places on a reload.
+    static func newestFirst(_ a: TrayItem, _ b: TrayItem) -> Bool {
+        let (arrivedA, arrivedB) = (a.added ?? a.modified, b.added ?? b.modified)
+        if arrivedA != arrivedB { return arrivedA > arrivedB }
+        if a.modified != b.modified { return a.modified > b.modified }
+        return a.name.localizedStandardCompare(b.name) == .orderedAscending
+    }
 }
 
 /// The tray's contents, backed directly by `WorkspaceLayout.tray`.
@@ -85,6 +100,17 @@ final class TrayModel {
     /// notch entirely. A same-volume move is instant; a cross-volume one costs
     /// exactly what a copy does, because underneath it is one.
     private(set) var ingesting: [String] = []
+    /// What each of `ingesting` is doing, for its tile: moving, copying or
+    /// making, and how far (review WID-04). It used to be three dots and
+    /// "Adding…" for all of it, with no way to stop a 4 GB copy.
+    private(set) var arrivals: [String: ShelfArrival] = [:]
+    /// The work behind each arriving name, which writes its progress off the
+    /// main actor and hears the x on its tile.
+    @ObservationIgnored private var arrivalWork: [String: ShelfProgress] = [:]
+    /// Drop box work, under every name it makes: the x on any of its tiles
+    /// stops the whole of it, which is one task.
+    @ObservationIgnored private var makingJobs: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var following: Task<Void, Never>?
     /// Names on their way to the Trash. `NSWorkspace.recycle` is asynchronous
     /// and the folder watcher does not wait for it: a reload in the gap between
     /// asking and the file actually going finds it still on disk and puts the
@@ -113,6 +139,20 @@ final class TrayModel {
         }
     }
 
+    /// "When you drop a file" in Settings › Shelf: moved onto the shelf (the
+    /// default) or copied, on both ways of dropping (`ShelfDropMode`). Stored
+    /// like `isEnabled`, so Observation sees it move.
+    var dropMode: ShelfDropMode = ShelfDropMode(dropsCopy: UserDefaults.standard.bool(forKey: ShelfDropMode.key)) {
+        didSet {
+            guard dropMode != oldValue else { return }
+            UserDefaults.standard.set(dropMode.dropsCopy, forKey: ShelfDropMode.key)
+        }
+    }
+
+    /// The same setting, read where a drag is decided: the catcher's
+    /// `NSDraggingInfo` seam has no model at hand.
+    nonisolated static var dropsCopy: Bool { UserDefaults.standard.bool(forKey: ShelfDropMode.key) }
+
     @ObservationIgnored var onChange: (() -> Void)?
     /// The switch moved. Apart from `onChange` because the controller does
     /// more than redraw for it: the drop catcher and the mouse watch follow.
@@ -123,6 +163,11 @@ final class TrayModel {
     /// What the drop box would offer files already on the shelf. Set by the
     /// notch, which knows what this Mac can do and Calls.
     @ObservationIgnored var shelfOffer: ((_ urls: [URL]) -> DropOffer)?
+    /// Work on files already on the shelf started and ended. Set by the
+    /// notch: no drop box is there to say "Making…", so the closed island
+    /// says it, and how the work went.
+    @ObservationIgnored var shelfWorkStarted: (() -> Void)?
+    @ObservationIgnored var shelfWorkEnded: ((DropWorkResult) -> Void)?
     /// Dragging an item out means moving the pointer off the panel, which is
     /// exactly the gesture that collapses it. The controller pins it open.
     @ObservationIgnored var onDragOut: (([URL]) -> Void)?
@@ -146,11 +191,12 @@ final class TrayModel {
     /// handed, and no folder behind them. `start()` is never called on it, so
     /// nothing is created, watched or read — the URLs need not exist, and the
     /// user's real shelf never reaches a picture.
-    init(previewing items: [TrayItem], ingesting: [String] = [], lastError: String? = nil,
-         lastErrorFix: TrayFix? = nil, layout: WorkspaceLayout) {
+    init(previewing items: [TrayItem], ingesting: [String] = [], arrivals: [String: ShelfArrival] = [:],
+         lastError: String? = nil, lastErrorFix: TrayFix? = nil, layout: WorkspaceLayout) {
         self.layout = layout
         self.items = items
         self.ingesting = ingesting
+        self.arrivals = arrivals
         self.lastError = lastError
         self.lastErrorFix = lastErrorFix
     }
@@ -166,6 +212,8 @@ final class TrayModel {
         } catch {
             lastError = Self.couldNotCreate(layout.root, error)
         }
+        // Copies a quit or a crash cut short, under their hidden names.
+        ShelfCopy.sweep(layout.tray)
         reload()
         startWatching()
     }
@@ -179,7 +227,7 @@ final class TrayModel {
     func reload() {
         let contents = (try? FileManager.default.contentsOfDirectory(
             at: layout.tray,
-            includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey, .isDirectoryKey],
+            includingPropertiesForKeys: Array(Self.readKeys),
             options: [.skipsHiddenFiles])) ?? []
 
         // Both `moveItem` and `copyItem` write straight to the destination, so
@@ -197,7 +245,7 @@ final class TrayModel {
         let next = contents.compactMap { url -> TrayItem? in
             guard !inFlight.contains(url.lastPathComponent) else { return nil }
             guard !leaving.contains(url.lastPathComponent) else { return nil }
-            let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .isDirectoryKey])
+            let values = try? url.resourceValues(forKeys: Self.readKeys)
             let modified = values?.contentModificationDate ?? .distantPast
             let isDirectory = values?.isDirectory ?? false
             // Folders are legitimate shelf items — a dropped folder should not
@@ -206,10 +254,11 @@ final class TrayModel {
             let measured = isDirectory ? directorySizes[Self.sizeKey(url, modified)] : nil
             let size = isDirectory ? (measured ?? 0) : Int64(values?.fileSize ?? 0)
             return TrayItem(url: url, size: size, modified: modified, isDirectory: isDirectory,
-                            sizeIsKnown: !isDirectory || measured != nil)
+                            sizeIsKnown: !isDirectory || measured != nil,
+                            added: values?.addedToDirectoryDate)
         }
-        // Newest first: the thing you just dropped is the thing you want.
-        .sorted { $0.modified > $1.modified }
+        // By when each file arrived, not when it last changed (WID-10).
+        .sorted(by: TrayItem.newestFirst)
 
         guard next != items else { return }
         items = next
@@ -217,6 +266,10 @@ final class TrayModel {
         onChange?()
         measureDirectories()
     }
+
+    private static let readKeys: Set<URLResourceKey> = [
+        .fileSizeKey, .contentModificationDateKey, .isDirectoryKey, .addedToDirectoryDateKey,
+    ]
 
     private static func sizeKey(_ url: URL, _ modified: Date) -> String {
         "\(url.path)|\(modified.timeIntervalSince1970)"
@@ -383,7 +436,7 @@ final class TrayModel {
         problem(String(localized: "The Shelf's folder couldn't be made, so nothing can go on it yet."), error)
     }
     static func couldNotSaveImage(_ error: Error) -> String {
-        problem(String(localized: "The picture couldn't go on the Shelf."), error)
+        problem(String(localized: "The picture couldn't go on the shelf."), error)
     }
     static func couldNotTrash(_ error: Error) -> String {
         problem(String(localized: "That couldn't be moved to the Trash."), error)
@@ -396,6 +449,7 @@ final class TrayModel {
     }
     static func couldNotOpen(_ name: String) -> String { String(localized: "Couldn't open \(name).") }
     static let nothingSelectedInFinder = String(localized: "Nothing is selected in Finder.")
+    static let finderDidNotAnswer = String(localized: "Finder didn't say what's selected. Try again.")
     /// Finder refused the question. It used to be reported as an empty
     /// selection, which sent people to select files that were already selected.
     static let finderNotAllowed =
@@ -415,7 +469,7 @@ final class TrayModel {
         do {
             try layout.ensureExists()
         } catch {
-            lastError = Self.problem(String(localized: "The picture couldn't go on the Shelf."), error)
+            lastError = Self.problem(String(localized: "The picture couldn't go on the shelf."), error)
             return false
         }
 
@@ -548,14 +602,14 @@ final class TrayModel {
         return true
     }
 
-    /// A file dragged onto the CUTOUT moves onto the shelf: drag something out
-    /// of Downloads and it leaves Downloads, the way it would if you had
-    /// dragged it into a folder. Hold Option and it copies instead, which is
-    /// the same escape hatch Finder gives you. `TrayIngestDisposition.decide`
-    /// is where that is written down, and `place(_:)` is what never lets a move
-    /// lose the file. A drop on the open panel copies — that seam cannot see
-    /// the source's operation mask, so it does not claim one
-    /// (`gestureFromPanelDrop`).
+    /// A file dragged onto the notch or the open Shelf tab moves onto the
+    /// shelf: drag something out of Downloads and it leaves Downloads, the way
+    /// it would if you had dragged it into a folder. Hold Option and it copies
+    /// instead, which is the same escape hatch Finder gives you, and "Copy it"
+    /// in Settings › Shelf makes every drop copy (`ShelfDropMode`).
+    /// `TrayIngestGesture.fromPointerDrag` and `TrayIngestDisposition.decide`
+    /// are where that is written down, and `place(_:)` is what never lets a
+    /// move lose the file.
     ///
     /// The seam: `gesture` defaults to `.handoff`, which copies. Non-drag entry
     /// points — `open -a Airlock <file>`, a share sheet, an agent handing us a
@@ -585,7 +639,7 @@ final class TrayModel {
         do {
             try layout.ensureExists()
         } catch {
-            let problem = Self.problem(String(localized: "That couldn't go on the Shelf."), error)
+            let problem = Self.problem(String(localized: "That couldn't go on the shelf."), error)
             lastError = problem
             return .refused(problem)
         }
@@ -596,14 +650,15 @@ final class TrayModel {
         // Only what the shelf already owns is left out of a plan.
         guard !plan.isEmpty else { return .refused(ShelfRefusal.alreadyThere(count: urls.count)) }
 
-        ingesting.append(contentsOf: plan.names)
+        let progress = plan.items.map { ShelfProgress($0.disposition == .move ? .moving : .copying) }
+        arrive(plan.names, progress)
         Task { [weak self] in
             // A cross-volume move is a copy underneath, so a few GB blocks for
             // as long as the bytes take and a network mount for as long as the
             // mount does — never on the cooperative pool, and never on the main
             // actor, which is where it used to happen with the panel frozen
             // until it finished.
-            let result = await BlockingWork.run { Self.ingest(plan) }
+            let result = await BlockingWork.run { Self.ingest(plan, progress: progress) }
             self?.finish(plan, result)
             onDone?(result)
         }
@@ -612,96 +667,171 @@ final class TrayModel {
 
     /// Runs on whatever thread `BlockingWork` hands it, so it touches nothing
     /// but the plan it was given and reports back as a value. Static and
-    /// `nonisolated` for the same reason `directorySize(at:)` is.
-    private nonisolated static func ingest(_ plan: TrayIngestPlan) -> TrayIngestResult {
+    /// `nonisolated` for the same reason `directorySize(at:)` is. `progress`
+    /// is one per item, in plan order.
+    private nonisolated static func ingest(_ plan: TrayIngestPlan, progress: [ShelfProgress]) -> TrayIngestResult {
         var added = 0
+        var moved = 0
+        var stopped = 0
         var failures: [TrayIngestResult.Failure] = []
-        for item in plan.items {
+        for (item, work) in zip(plan.items, progress) {
+            let name = item.source.lastPathComponent
             do {
-                try place(item)
+                if try place(item, progress: work) { moved += 1 }
                 added += 1
+            } catch ShelfCopy.Failure.stopped {
+                stopped += 1
+            } catch let ShelfCopy.Failure.noRoom(needed, free) {
+                failures.append(.init(name: name, reason: ShelfRoom.refusal(needed: needed, free: free)
+                                        ?? PlainProblem.file(POSIXError(.ENOSPC))))
             } catch {
                 Self.log.error("shelf add: \(error.localizedDescription, privacy: .private)")
-                failures.append(TrayIngestResult.Failure(name: item.source.lastPathComponent,
-                                                         reason: PlainProblem.file(error)))
+                failures.append(.init(name: name, reason: PlainProblem.file(error)))
             }
         }
-        return TrayIngestResult(added: added, failures: failures)
+        return TrayIngestResult(added: added, moved: moved, failures: failures, stopped: stopped)
     }
 
     /// Move where it can, copy where it must, and never lose the file.
+    /// True when the file was moved, false when it was copied.
     ///
-    /// `moveItem` fails for a source the user cannot remove — inside a mounted
-    /// DMG, on a read-only volume, in somebody else's directory — and that is
-    /// not a reason to refuse the drop. It falls back to copying and counts as
-    /// a success with the original left where it was: the shelf gets the file
-    /// either way, and the difference is only whether the source still has it.
+    /// A move on the same disk is a rename: instant, and never onto a name
+    /// something already holds (`RENAME_EXCL`). Anything else, another disk
+    /// above all, is a copy that can say how far it has got and be stopped
+    /// (`ShelfCopy`, review WID-04), and only once every byte is on the shelf
+    /// does a move take the original away. So a stop, a failure, a full disk
+    /// or a quit half way always leaves the original where it was.
     ///
-    /// The recovery itself is decided in Core (`TrayMoveRecovery`), from what
-    /// the two paths look like afterwards rather than from the error, because
-    /// a cross-volume move is a copy-then-delete underneath and can fail in the
-    /// middle. `predated` is sampled BEFORE the attempt for one reason: it is
-    /// the only way to tell our own half-written debris, which is safe to
-    /// clear, from a file that was already sitting there, which is not.
-    private nonisolated static func place(_ item: TrayIngestPlan.Item) throws {
-        let manager = FileManager.default
-        guard item.disposition == .move else {
-            try manager.copyItem(at: item.source, to: item.destination)
-            return
-        }
-        let predated = manager.fileExists(atPath: item.destination.path)
-        do {
-            try manager.moveItem(at: item.source, to: item.destination)
-        } catch let moveFailure {
-            switch TrayMoveRecovery.after(
-                sourceExists: manager.fileExists(atPath: item.source.path),
-                destinationExists: manager.fileExists(atPath: item.destination.path),
-                destinationPredated: predated) {
-            case .succeeded:
-                return
-            case let .copy(clearingDestination):
-                if clearingDestination { try? manager.removeItem(at: item.destination) }
-                // The copy's own error, not the move's: it is the one that
-                // actually stopped the file arriving.
-                try manager.copyItem(at: item.source, to: item.destination)
-            case .giveUp:
-                throw moveFailure
+    /// A source that will not be let go of (inside a mounted DMG, on a
+    /// read-only volume, in somebody else's folder) is not a reason to refuse
+    /// the drop: it is copied and stays where it was, and the drop counts as
+    /// a copy. The shelf gets the file either way.
+    ///
+    /// It used to be `moveItem`, whose cross-volume move is the same copy
+    /// and delete with no way to watch it or stop it, and whose failure half
+    /// way needed `TrayMoveRecovery` to tell what was left where. Copying
+    /// first and removing after leaves nothing to recover.
+    @discardableResult
+    nonisolated static func place(_ item: TrayIngestPlan.Item, progress: ShelfProgress) throws -> Bool {
+        guard !progress.isStopped else { throw ShelfCopy.Failure.stopped }
+        if item.disposition == .move {
+            if renamex_np(item.source.path, item.destination.path, UInt32(RENAME_EXCL)) == 0 {
+                progress.reached(1)
+                return true
             }
+            let failure = errno
+            // Something holds the name, or the source has gone: copying
+            // would fail the same way, so it is said now.
+            if failure == EEXIST || failure == ENOENT {
+                throw POSIXError(POSIXErrorCode(rawValue: failure) ?? .EIO)
+            }
+            // Another disk (EXDEV), or a source this folder won't give up.
+        }
+        try ShelfCopy.copy(item.source, to: item.destination, progress: progress)
+        guard item.disposition == .move else { return false }
+        do {
+            try FileManager.default.removeItem(at: item.source)
+            return true
+        } catch {
+            Self.log.error("shelf add: original kept: \(error.localizedDescription, privacy: .private)")
+            return false
         }
     }
 
     /// SwiftUI's `onDrop` hands over providers and nothing else — no
-    /// `NSDraggingInfo`, so no source operation mask. **So this path copies.**
+    /// `NSDraggingInfo`, so no source operation mask.
     ///
-    /// That is a real difference from the cutout, which moves, and it is the
-    /// honest one. "The source will let this go" is not knowable here, and the
-    /// old reading — Option is not held, therefore move — turned that gap into
-    /// an assumption: a source offering copy only got a `.move` badge on the
-    /// panel and had its file taken. `place(_:)` recovering from a refused
-    /// `moveItem` does not undo that, because a move the source ALLOWS but the
-    /// user never asked for succeeds, and the file is gone from where they left
-    /// it. The shelf does not lose files, so unknown is copy.
-    ///
-    /// The modifier is read anyway, and passed on: it costs nothing, it keeps
-    /// this the same question `DropCatcherView.gesture(of:)` asks, and it is
-    /// the half that stays true if a future seam can see a mask.
+    /// **This path used to copy for that reason while the notch above it
+    /// moved**, so the same drag did two different things depending on whether
+    /// the panel happened to be open (review WID-02). It now follows the same
+    /// rule as the catcher: move unless Option is held or Settings › Shelf
+    /// says copy (the owner, 2026-12-21). The one thing it still cannot see is
+    /// a source that offers copy only, which the catcher copies and this
+    /// moves; the badge under the cursor is computed from this same call, so
+    /// it says "move" there too rather than promising a copy.
     static func gestureFromPanelDrop() -> TrayIngestGesture {
         .fromPointerDrag(sourceAllowsMove: nil,
-                         optionHeld: NSEvent.modifierFlags.contains(.option))
+                         optionHeld: NSEvent.modifierFlags.contains(.option),
+                         dropsCopy: dropsCopy)
     }
 
     private func finish(_ plan: TrayIngestPlan, _ result: TrayIngestResult) {
-        let landed = Set(plan.names)
-        ingesting.removeAll { landed.contains($0) }
+        arrived(plan.names)
         // Set, not appended to: a drop that worked clears what the last one
         // complained about, so nobody is left staring at an error about a file
         // that has since arrived.
         lastError = result.message
+        // "Moved to the shelf", "Copied to the shelf", or why not, to
+        // VoiceOver (review A11Y-03): in the open tab a tile appearing is the
+        // only sign. The drop box says the same line, and is said once.
+        let note = DropPocketNote.shelfEnded(result)
+        Spoken.say(SpokenLine(note.line, note.ok ? .medium : .high))
         if result.added > 0 {
             UsageCounts.shared.record(.used(.shelfDropped))
             FirstStepsModel.shared.note(.dropFile)
         }
         reload()
+    }
+
+    // MARK: - Arrivals (review WID-04)
+
+    /// Tiles for `names`, each following its own work.
+    private func arrive(_ names: [String], _ progress: [ShelfProgress]) {
+        ingesting.append(contentsOf: names)
+        for (name, work) in zip(names, progress) {
+            arrivalWork[name] = work
+            arrivals[name] = work.arrival
+        }
+        follow()
+    }
+
+    /// Their work ended or was stopped: the tiles go, and the file, if it
+    /// made it, is the folder's to show.
+    private func arrived(_ names: some Sequence<String>) {
+        let landed = Set(names)
+        ingesting.removeAll { landed.contains($0) }
+        for name in landed {
+            arrivalWork[name] = nil
+            arrivals[name] = nil
+            makingJobs[name] = nil
+        }
+    }
+
+    /// Reads every tile's work at most ten times a second while any is
+    /// arriving, and stops when none is.
+    private func follow() {
+        guard following == nil else { return }
+        following = Task { [weak self] in
+            while let self, self.followOnce() {
+                try? await Task.sleep(for: ShelfArrival.refresh)
+            }
+        }
+    }
+
+    /// One look at the work. False once nothing is arriving.
+    private func followOnce() -> Bool {
+        guard !arrivalWork.isEmpty else {
+            following = nil
+            return false
+        }
+        for (name, work) in arrivalWork {
+            let now = work.arrival
+            if arrivals[name] != now { arrivals[name] = now }
+        }
+        return true
+    }
+
+    /// The x on a tile still arriving. A copy stops at its next chunk and
+    /// leaves nothing behind, the original where it was; drop box work stops
+    /// whole, keeping only what it had already made. The tile goes at once.
+    func stopArriving(_ name: String) {
+        guard let work = arrivalWork[name] else { return }
+        work.stop()
+        guard let job = makingJobs[name] else { return arrived([name]) }
+        job.cancel()
+        let together = makingJobs.filter { $0.value == job }.map(\.key)
+        for other in together { arrivalWork[other]?.stop() }
+        arrived(together)
     }
 
     // MARK: - Picture copies
@@ -723,27 +853,31 @@ final class TrayModel {
         do {
             try layout.ensureExists()
         } catch {
-            lastError = Self.problem(String(localized: "The copy couldn't go on the Shelf."), error)
+            lastError = Self.problem(String(localized: "The copy couldn't go on the shelf."), error)
             return false
         }
 
         let names = PictureCopyNames.names(for: inputs.map(\.name), target: target,
                                            existing: Set(items.map(\.name)).union(ingesting))
-        ingesting.append(contentsOf: names)
+        let progress = names.map { _ in ShelfProgress(.making) }
+        arrive(names, progress)
         let tray = layout.tray
-        Task { [weak self] in
+        let job = Task { [weak self] in
             let result = await BlockingWork.run {
-                PictureConverter.run(inputs, target: target, names: names, tray: tray)
+                PictureConverter.run(inputs, target: target, names: names, tray: tray,
+                                     isStopped: { progress.contains { $0.isStopped } })
             }
-            self?.finishCopies(names, result)
+            self?.finishCopies(names, result, stopped: progress.contains { $0.isStopped })
         }
+        // One stop for all of them, as for drop box work.
+        for name in names { makingJobs[name] = job }
         return true
     }
 
-    private func finishCopies(_ names: [String], _ result: PictureConversionResult) {
-        let landed = Set(names)
-        ingesting.removeAll { landed.contains($0) }
-        lastError = result.message
+    private func finishCopies(_ names: [String], _ result: PictureConversionResult, stopped: Bool) {
+        arrived(names)
+        // Stopped: the person knows, and a copy not made is not a problem.
+        lastError = stopped ? nil : result.message
         reload()
     }
 
@@ -771,7 +905,11 @@ final class TrayModel {
             sendToCalls(url)
             return true
         }
-        return perform(urls.map(PictureInput.file), choice: choice)
+        let accepted = perform(urls.map(PictureInput.file), choice: choice) { [weak self] result in
+            self?.shelfWorkEnded?(result)
+        }
+        if accepted { shelfWorkStarted?() }
+        return accepted
     }
 
     /// The same for files already on the shelf, or anything else in hand.
@@ -785,7 +923,7 @@ final class TrayModel {
         do {
             try layout.ensureExists()
         } catch {
-            lastError = Self.problem(String(localized: "That couldn't go on the Shelf."), error)
+            lastError = Self.problem(String(localized: "That couldn't go on the shelf."), error)
             return false
         }
 
@@ -800,30 +938,47 @@ final class TrayModel {
         let names = DropNames.names(for: inputs.map(\.name), choice: choice,
                                     existing: Set(items.map(\.name)).union(ingesting),
                                     keeps: keeps, fallback: fallback)
-        ingesting.append(contentsOf: names)
+        let progress = names.map { _ in ShelfProgress(.making) }
+        arrive(names, progress)
+        let byName = Dictionary(zip(names, progress), uniquingKeysWith: { first, _ in first })
         let tray = layout.tray
-        Task { [weak self] in
-            let result = await DropWork.run(inputs, choice: choice, names: names, tray: tray)
-            self?.finishDrop(names, result, inputs: inputs)
+        // Where the clipboard is now, so words finished minutes from now
+        // don't replace something copied meanwhile (review WID-16).
+        let clipboardMark = AirlockCopy.mark
+        let job = Task { [weak self] in
+            var result = await DropWork.run(inputs, choice: choice, names: names, tray: tray, progress: byName)
+            // Stopped from a tile: what was made stays, the rest is not a
+            // failure, and nothing goes on the clipboard.
+            if progress.contains(where: \.isStopped) {
+                result = DropWorkResult(choice: choice, made: result.made, failures: [], stopped: true)
+            }
+            if let self { result = self.finishDrop(names, result, inputs: inputs, clipboardMark: clipboardMark) }
             onDone?(result)
         }
+        for name in names { makingJobs[name] = job }
         return true
     }
 
-    private func finishDrop(_ names: [String], _ result: DropWorkResult, inputs: [PictureInput]) {
-        let landed = Set(names)
-        ingesting.removeAll { landed.contains($0) }
+    /// The result as it finally landed: words that went into the clipboard
+    /// history only say so (`DropWorkResult.keptInHistoryOnly`).
+    private func finishDrop(_ names: [String], _ result: DropWorkResult, inputs: [PictureInput],
+                            clipboardMark: Int) -> DropWorkResult {
+        var result = result
+        arrived(names)
         lastError = result.message
         // A recording that couldn't be written out can still go to Calls.
         if result.choice == .writeItOut, let failed = result.failures.first,
            case .file(let url)? = inputs.first(where: { $0.name == failed.name }) {
             lastErrorFix = .sendToCalls(url)
         }
+        // Through `AirlockCopy`, the one way Airlock puts words on the
+        // clipboard, so the history credits Airlock and not whichever app is
+        // in front.
         if let text = result.text {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
+            result.keptInHistoryOnly = AirlockCopy.putWhenDone(text, since: clipboardMark)
         }
         reload()
+        return result
     }
 
     /// The tray is visible for far longer than any one message is true for, so
@@ -851,7 +1006,7 @@ final class TrayModel {
         let urls = pasteboard.readObjects(forClasses: [NSURL.self],
                                           options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         let owned = TrayShelfOwnership.filter(urls, tray: layout.tray)
-        if owned.isEmpty && !urls.isEmpty { lastError = String(localized: "Only things on the Shelf can go there.") }
+        if owned.isEmpty && !urls.isEmpty { lastError = String(localized: "Only things on the shelf can go there.") }
         return owned
     }
 
@@ -884,6 +1039,30 @@ final class TrayModel {
         lastError = nil
         moveOut([item.url])
     }
+
+    /// A click on a card in the rail (review WID-15). The cards were drawn
+    /// as buttons and only ever took a drag, so a click did nothing at all.
+    /// Now a click does what a drag there does, to the selected files: send,
+    /// move to Downloads, or put in the Trash (recoverable, as the x is).
+    /// With nothing selected it says so rather than doing nothing.
+    func railPressed(_ destination: TrayRailDestination) {
+        let files = chosen
+        guard !files.isEmpty else {
+            lastError = items.isEmpty ? Self.railNeedsAFile : Self.railNeedsASelection
+            return
+        }
+        lastError = nil
+        switch destination {
+        case .airDrop: airDrop(files)
+        case .downloads: moveOut(files.map(\.url))
+        case .trash: remove(files)
+        }
+    }
+
+    static let railNeedsASelection = String(localized: "Select a file on the shelf first.")
+    /// An empty shelf has only the AirDrop card, and nothing to send yet.
+    static let railNeedsAFile =
+        String(localized: "Drop a file here to AirDrop it — it isn't shelved, and the original stays where it is.")
 
     private func moveOut(_ urls: [URL]) {
         guard let downloads = try? FileManager.default.url(
@@ -1056,6 +1235,34 @@ final class TrayModel {
     func clearSelection() {
         guard !selection.selected.isEmpty else { return }
         selection.clear()
+    }
+
+    // MARK: - Keys (review WID-08)
+
+    /// The arrow keys on the Shelf: one file chosen, moved like the Finder's
+    /// icons, from the last one clicked or chosen.
+    func moveSelection(_ direction: PanelKeys.Direction, columns: Int) {
+        let ids = order
+        let from = selection.anchor.flatMap { ids.firstIndex(of: $0) }
+        guard let next = GridCursor.move(from: from, count: ids.count, columns: columns, direction) else { return }
+        // A press and a release with no modifier: the selection becomes
+        // that one file, whatever was chosen with the pointer before.
+        selection.press(ids[next], in: ids, modifier: .none)
+        selection.released(ids[next], modifier: .none)
+    }
+
+    /// What Return, ⌘⌫ and ⌘C act on: every chosen file, in shelf order.
+    var chosen: [TrayItem] {
+        items(for: order.filter { selection.contains($0) })
+    }
+
+    /// ⌘C: the files themselves on the clipboard, as the Finder copies them,
+    /// so ⌘V in a Finder window or a mail pastes the file.
+    func copyToClipboard(_ items: [TrayItem]) {
+        guard !items.isEmpty else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.writeObjects(items.map { $0.url as NSURL })
     }
 
     /// A box dragged over the shelf touches `ids`; see `ShelfSelection.boxed`.
@@ -1273,30 +1480,55 @@ final class TrayModel {
     /// `.handoff` rather than `.move`: a selection you did not drag is one you
     /// probably did not mean to remove from where it was.
     func addFinderSelection() async {
-        let script = "tell application \"Finder\" to get POSIX path of (selection as alias list)"
-        let outcome = await AppleScriptClient.perform(script)
-        // Refused is not empty. Any OTHER failure still reads as nothing
-        // selected, because that is what an empty selection looks like here:
-        // Finder cannot take the POSIX path of an empty list, and says so.
-        if outcome.isNotPermitted {
-            lastError = Self.finderNotAllowed
-            lastErrorFix = .finderAutomation
-            return
+        switch Self.finderPick(await AppleScriptClient.performList(Self.finderSelectionScript)) {
+        case .files(let urls):
+            _ = accept(urls: urls, gesture: .handoff)
+        case let .problem(sentence, fix):
+            lastError = sentence
+            lastErrorFix = fix
         }
-        guard case .ok(let output?) = outcome, !output.isEmpty else {
-            lastError = Self.nothingSelectedInFinder
-            return
+    }
+
+    /// Every file selected in Finder, as a list of paths, one item each.
+    ///
+    /// **It used to ask for `POSIX path of (selection as alias list)`**, which
+    /// Finder can answer for one file only: with two or more it is an error,
+    /// and the shelf said "Nothing is selected in Finder" over files plainly
+    /// selected (review WID-01). And it read the answer as one string split
+    /// on ", ", which would have cut "Report, final.pdf" in two. Now each
+    /// path is its own item in a list, read item by item.
+    static let finderSelectionScript =
+        "tell application \"Finder\" to set picked to selection as alias list\n" + pathsOfPicked
+
+    /// The half of `finderSelectionScript` that needs no Finder, so a test
+    /// can run it on files of its own.
+    static let pathsOfPicked = """
+        set paths to {}
+        repeat with pickedItem in picked
+            set end of paths to POSIX path of (contents of pickedItem)
+        end repeat
+        return paths
+        """
+
+    /// What "Add selection" does with Finder's answer.
+    enum FinderPick: Equatable {
+        case files([URL])
+        case problem(String, TrayFix?)
+    }
+
+    static func finderPick(_ outcome: AppleScriptClient.ListOutcome) -> FinderPick {
+        switch outcome {
+        case .ok(let paths):
+            let urls = paths.filter { !$0.isEmpty }.map { URL(fileURLWithPath: $0) }
+            return urls.isEmpty ? .problem(nothingSelectedInFinder, nil) : .files(urls)
+        case .failed(let code) where code == AppleScriptClient.notPermitted:
+            // Refused is not empty.
+            return .problem(finderNotAllowed, .finderAutomation)
+        case .failed:
+            // An empty selection is an empty list now, so any other failure
+            // is Finder's, never the person's.
+            return .problem(finderDidNotAnswer, nil)
         }
-        let urls = output
-            .components(separatedBy: ", ")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .map { URL(fileURLWithPath: $0) }
-        guard !urls.isEmpty else {
-            lastError = Self.nothingSelectedInFinder
-            return
-        }
-        _ = accept(urls: urls, gesture: .handoff)
     }
 
     func openFolder() {

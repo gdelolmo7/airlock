@@ -30,18 +30,25 @@ enum FilterRowMetrics {
     /// can land.
     static let contentWidthInColumnAtFloor: CGFloat = (440 - PanelStackMetrics.columnGap) / 2
 
-    /// The footer's incompressible half: the count and the Clear button. The
-    /// privacy sentence beside them yields instead, so these two are what the
-    /// budget is measured against.
-    static func footerFixedWidth(count: String, clear: String) -> CGFloat {
+    /// The "?" beside Clear. Its glyph is `.system(size: 11)` and does not
+    /// follow `textScale`, like the filter row's icons.
+    static let keysButtonWidth: CGFloat = 16
+
+    /// The footer's incompressible half: the count, Pause, the Clear button
+    /// and the "?". The privacy sentence beside them yields instead, so these
+    /// are what the budget is measured against.
+    static func footerFixedWidth(count: String, clear: String,
+                                 pause: String = String(localized: "Pause")) -> CGFloat {
         func width(_ text: String, _ weight: NSFont.Weight) -> CGFloat {
             (text as NSString).size(withAttributes: [
                 .font: NSFont.systemFont(ofSize: 10 * Theme.textScale, weight: weight)
             ]).width.rounded(.up)
         }
-        // One 8pt gap: the count and the privacy sentence are one phrase
-        // (the sentence starts with its own " · "), then Clear.
-        return width(count, .regular) + width(clear, .medium) + 8
+        // An 8pt gap after the count and the privacy sentence, which are one
+        // phrase (the sentence starts with its own " · "), then Pause, then
+        // Clear, then another before the "?".
+        return width(count, .regular) + width(pause, .medium) + 8 + width(clear, .medium) + 8
+            + keysButtonWidth + 8
     }
 
     /// The privacy sentence — the footer's compressible third.
@@ -84,14 +91,33 @@ enum FilterRowMetrics {
 
 struct ClipboardSectionView: View {
     @Environment(ClipboardWidgetModel.self) private var clipboard
-    /// Only for Free's "See Pro" under a full list.
-    @Environment(LicenseModel.self) private var license: LicenseModel?
     @FocusState private var searchFocused: Bool
     @State private var confirmingClear = false
+    /// The "?" in the footer: every key the tab answers to (review WID-19).
+    @State private var showingKeys: Bool
+
+    /// `showingKeys`: opened on the keys, for the state gallery.
+    init(showingKeys: Bool = false) {
+        _showingKeys = State(initialValue: showingKeys)
+    }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Optional: Settings' picture of the panel has none.
+    @Environment(NotchUIState.self) private var uiState: NotchUIState?
 
     private var items: [ClipboardItem] { clipboard.items }
-    private var shortcuts: [UUID: ClipboardShortcut] { ClipboardShortcuts.assign(items) }
+
+    /// Whether the panel holds the keyboard, so ⌘1–9 and the other keys
+    /// actually reach the list (review A11Y-12). Opened by a peek, the panel
+    /// is not the key window and ⌘2 goes to the app in front, so a row
+    /// printing ⌘2 then names a key that does something else entirely: the
+    /// request card's rule, "printing ⌘Y while ⌘Y does nothing is worse than
+    /// printing nothing". Without a panel (Settings' picture) the caps show,
+    /// as they would once the key is pressed.
+    private var keysWork: Bool { uiState?.keyboardHeld ?? true }
+
+    private var shortcuts: [UUID: ClipboardShortcut] {
+        keysWork ? ClipboardShortcuts.assign(items) : [:]
+    }
 
     /// The row the pinned block ends at, or nil when there is no boundary to
     /// draw — nothing pinned, or nothing but pins. A rule with only one side is
@@ -129,12 +155,13 @@ struct ClipboardSectionView: View {
                 }
             }
 
-            // A picked picture whose file had gone. Above the list, because the
-            // click that caused it was in the list and the notch stayed open.
-            if clipboard.pictureGone != nil {
-                ProblemCard(icon: "photo", sentence: ClipboardWidgetModel.pictureGoneSentence,
+            // A picked picture or file that had gone. Above the list, because
+            // the click that caused it was in the list and the notch stayed open.
+            if let sentence = clipboard.itemGoneSentence {
+                ProblemCard(icon: sentence == ClipboardWidgetModel.fileGoneSentence ? "doc" : "photo",
+                            sentence: sentence,
                             tone: .stopped, button: ClipboardWidgetModel.pictureGoneButton,
-                            action: { clipboard.removeGonePicture() })
+                            action: { clipboard.removeGoneItem() })
             }
             // A copy too large to keep never appears in the list, a big copy
             // of files keeps only its first few, and old pictures go to make
@@ -146,6 +173,9 @@ struct ClipboardSectionView: View {
 
             if items.isEmpty {
                 emptyState
+                // The footer isn't drawn over an empty list, and a pause
+                // still has to say so and offer Resume.
+                if let sentence = clipboard.pauseSentence { pausedLine(sentence) }
             } else {
                 list
                 footer
@@ -155,7 +185,19 @@ struct ClipboardSectionView: View {
             searchFocused = true
             clipboard.beginKeyboardSession()
         }
-        .onDisappear { clipboard.endKeyboardSession() }
+        .onDisappear {
+            clipboard.endKeyboardSession()
+            // Anything the card said has now been seen. Not from Settings'
+            // picture of the panel, which nobody was reading it in.
+            if uiState != nil { clipboard.tabClosed() }
+        }
+    }
+
+    /// The row menu's way to leave the formatting behind, in the words of
+    /// what Return does (`activationHint`).
+    private var plainTextTitle: String {
+        clipboard.pastesAutomatically && clipboard.pasteIsTrusted
+            ? String(localized: "Paste as plain text") : String(localized: "Copy as plain text")
     }
 
     /// What activating a row actually does — three states, not two.
@@ -193,9 +235,14 @@ struct ClipboardSectionView: View {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.textTertiary)
+                        .hitArea(drawn: CGSize(width: 12, height: 12))
                 }
                 .buttonStyle(.plain)
                 .clickable()
+                // The Settings search's twin had a name; this one didn't
+                // (review A11Y-13).
+                .notchHint("Clear search")
+                .accessibilityLabel("Clear search")
             }
         }
         .padding(.horizontal, 9)
@@ -220,8 +267,11 @@ struct ClipboardSectionView: View {
                                          shortcut: shortcuts[item.id])
                             .id(item.id)
                             // Something copied slides in at the top; a deleted
-                            // row fades and the rest close up behind it.
-                            .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
+                            // row fades and the rest close up behind it. Under
+                            // Reduce Motion it only fades in (MOT-04).
+                            .transition(.asymmetric(insertion: reduceMotion
+                                                        ? .opacity
+                                                        : .move(edge: .top).combined(with: .opacity),
                                                     removal: .opacity))
                             .onTapGesture { clipboard.activate(item) }
                             .clickable()
@@ -241,6 +291,9 @@ struct ClipboardSectionView: View {
                             // in the rotor. A pinned row always shows its pin
                             // button, so it was offering "Unpin" twice.
                             .accessibilityActions {
+                                if item.hasFormatting {
+                                    Button(plainTextTitle) { clipboard.activate(item, plainText: true) }
+                                }
                                 if !(item.pinned || item.id == clipboard.selection) {
                                     Button("Pin") { clipboard.togglePin(item) }
                                 }
@@ -260,6 +313,17 @@ struct ClipboardSectionView: View {
                                 } else if clipboard.selection == item.id {
                                     clipboard.selection = nil
                                 }
+                            }
+                            // Formatting comes back by default now (review
+                            // WID-11); the words alone are one step away,
+                            // here or with ⇧↩.
+                            .contextMenu {
+                                if item.hasFormatting {
+                                    Button(plainTextTitle) { clipboard.activate(item, plainText: true) }
+                                    Divider()
+                                }
+                                Button(item.pinned ? "Unpin" : "Pin") { clipboard.togglePin(item) }
+                                Button("Delete") { clipboard.delete(item) }
                             }
                     }
                 }
@@ -340,15 +404,32 @@ struct ClipboardSectionView: View {
                             action: { PasteService.openAccessibilitySettings() })
             }
 
+            // A pause has a line of its own, so the row below keeps its
+            // measured budget (`FilterRowMetrics`).
+            if let sentence = clipboard.pauseSentence { pausedLine(sentence) }
+
             HStack(spacing: 8) {
                 // The count and the sentence as one phrase, with the count's own
                 // " · " between them. They were two views 8pt apart, and the
                 // sentence's dot then sat a gap away: "1 pinned  · nothing…".
                 HStack(spacing: 0) {
-                    Text(countLabel)
-                        .font(Theme.chrome(10))
-                        .foregroundStyle(Theme.textTertiary)
-                        .fixedSize()
+                    if atCap {
+                        // At the ceiling the oldest unpinned copy goes with
+                        // each new one, and "200 items" didn't say so (review
+                        // WID-14). The way to a bigger number is one click.
+                        Button(countLabel) { clipboard.openCapacitySetting() }
+                            .buttonStyle(.plain)
+                            .clickable()
+                            .font(Theme.chrome(10))
+                            .foregroundStyle(Theme.textSecondary)
+                            .fixedSize()
+                            .notchHint(ClipboardSectionView.capHelp)
+                    } else {
+                        Text(countLabel)
+                            .font(Theme.chrome(10))
+                            .foregroundStyle(Theme.textTertiary)
+                            .fixedSize()
+                    }
 
                     // The privacy promise, where it can actually be read.
                     //
@@ -368,10 +449,12 @@ struct ClipboardSectionView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .layoutPriority(-1)
-                        .help("Entries marked confidential by password managers are never recorded.")
+                        .notchHint("Entries marked confidential by password managers are never recorded.")
                 }
 
                 Spacer(minLength: 0)
+
+                if !clipboard.isPaused { pauseMenu }
 
                 Button(confirmingClear ? "Sure?" : "Clear") {
                     if confirmingClear {
@@ -386,6 +469,23 @@ struct ClipboardSectionView: View {
                 .font(Theme.chrome(10, .medium))
                 .foregroundStyle(confirmingClear ? Theme.danger : Theme.textTertiary)
                 .fixedSize()
+
+                keysButton
+            }
+
+            if showingKeys { keysList }
+
+            // Pin and delete have keys that were written nowhere in the tab
+            // (review A11Y-11). Only while they work, for the reason
+            // `keysWork` gives, and on a line of their own so the row above
+            // keeps its measured budget (`FilterRowMetrics`).
+            if keysWork, uiState != nil, !showingKeys {
+                Text(ClipboardSectionView.keysLine(
+                    pastes: clipboard.pastesAutomatically && clipboard.pasteIsTrusted))
+                    .font(Theme.chrome(10))
+                    .foregroundStyle(Theme.textTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
         }
         // Two clicks, not a dialog — but the armed state must not linger and
@@ -397,10 +497,137 @@ struct ClipboardSectionView: View {
         }
     }
 
+    /// "Pause", beside Clear: nothing new is kept for a while. Copying
+    /// itself goes on working in every app.
+    private var pauseMenu: some View {
+        Menu {
+            ForEach(ClipboardPause.Length.allCases) { length in
+                Button(length.title) { clipboard.pauseHistory(length) }
+            }
+        } label: {
+            Text("Pause")
+                .font(Theme.chrome(10, .medium))
+                .foregroundStyle(Theme.textTertiary)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        // A menu's press is the menu opening; the hover is the style's.
+        .hoverFeedback(.pill(inset: 4))
+        .clickable()
+        .notchHint("Stop keeping what you copy for a while. Copying still works.")
+        .accessibilityLabel("Pause clipboard history")
+    }
+
+    /// "Paused until 14:30" and Resume. When the time comes it goes by
+    /// itself, and history starts again from the next copy.
+    private func pausedLine(_ sentence: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "pause.circle.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.textSecondary)
+                .accessibilityHidden(true)
+            HStack(spacing: 0) {
+                Text(verbatim: sentence)
+                    .font(Theme.chrome(10, .medium))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                    .fixedSize()
+                Text(" · nothing new is kept")
+                    .font(Theme.chrome(10))
+                    .foregroundStyle(Theme.textTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(-1)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
+            Button("Resume") { clipboard.resumeHistory() }
+                .buttonStyle(.airlock(.pill(inset: 6)))
+                .clickable()
+                .font(Theme.chrome(10, .semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize()
+                .accessibilityLabel("Resume clipboard history")
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(Theme.rowFill.opacity(0.5), in: .rect(cornerRadius: 8))
+    }
+
+    /// The "?" that shows every key, beside Clear.
+    private var keysButton: some View {
+        Button { showingKeys.toggle() } label: {
+            Image(systemName: showingKeys ? "questionmark.circle.fill" : "questionmark.circle")
+                .font(.system(size: 11))
+                .foregroundStyle(showingKeys ? Theme.textSecondary : Theme.textTertiary)
+                .hitArea(drawn: CGSize(width: FilterRowMetrics.keysButtonWidth,
+                                       height: FilterRowMetrics.keysButtonWidth))
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .notchHint(ClipboardSectionView.keysHelp)
+        .accessibilityLabel(ClipboardSectionView.keysHelp)
+        .accessibilityAddTraits(showingKeys ? [.isSelected] : [])
+    }
+
+    /// Every key, from the one list Settings draws too (`ClipboardKeys`).
+    private var keysList: some View {
+        let keys = ClipboardKeys.all(pastes: clipboard.pastesAutomatically && clipboard.pasteIsTrusted,
+                                     opener: clipboard.openerKeyName)
+        return Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 3) {
+            ForEach(keys) { key in
+                GridRow {
+                    Text(key.keys)
+                        .font(Theme.chrome(10, .medium))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize()
+                    Text(key.does)
+                        .font(Theme.chrome(10))
+                        .foregroundStyle(Theme.textTertiary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.rowFill.opacity(0.5), in: .rect(cornerRadius: 8))
+    }
+
+    static let keysHelp = String(localized: "Clipboard keys")
+    static let capHelp = String(localized: "Each new copy now lets the oldest unpinned one go. Opens Settings, where you choose how many to keep.")
+
+    /// The keys of a chosen row, for the footer. Return pastes only where
+    /// auto-paste is on and allowed; otherwise it copies (`activationHint`).
+    static func keysLine(pastes: Bool) -> String {
+        pastes ? String(localized: "↑↓ choose · ↩ paste · ⌥P pin · ⌥⌫ delete")
+               : String(localized: "↑↓ choose · ↩ copy · ⌥P pin · ⌥⌫ delete")
+    }
+
+    /// The history has reached the number Settings keeps.
+    private var atCap: Bool {
+        !clipboard.isSearching && clipboard.history.isFull(capacity: clipboard.capacity)
+    }
+
     private var countLabel: String {
         let pinned = clipboard.history.items.filter(\.pinned).count
         let total = clipboard.history.items.count
         if clipboard.isSearching { return String(localized: "\(items.count) of \(total)") }
+        return Self.countLabel(total: total, pinned: pinned, capacity: atCap ? clipboard.capacity : nil)
+    }
+
+    /// "200 items", or at the cap "200 of 200 · oldest go first" (pins
+    /// never count against the cap, so they are said after it).
+    static func countLabel(total: Int, pinned: Int, capacity: Int?) -> String {
+        if let capacity {
+            return pinned > 0
+                ? String(localized: "\(total - pinned) of \(capacity) · \(pinned) pinned · oldest go first")
+                : String(localized: "\(total) of \(capacity) · oldest go first")
+        }
         return pinned > 0
             ? String(localized: "\(total) items · \(pinned) pinned")
             : String(localized: "\(total) items")
@@ -448,7 +675,7 @@ struct ClipboardSectionView: View {
                 }
                 .buttonStyle(.plain)
                 .clickable()
-                .help(option.label)
+                .notchHint(option.label)
                 .accessibilityLabel("\(option.label) filter")
                 .accessibilityAddTraits(isOn ? [.isSelected] : [])
             }
@@ -532,8 +759,13 @@ private struct ClipboardRowView: View {
     let shortcut: ClipboardShortcut?
 
     @State private var decoded: NSImage?
+    /// A copied file that is no longer where it was (review WID-20). Asked
+    /// off the main thread when the row appears, since the path may be on a
+    /// slow disk; picking the row asks again.
+    @State private var fileGone = false
 
     private var isMissingPicture: Bool { clipboard.pictureIsMissing(item) }
+    private var isMissingFile: Bool { fileGone || clipboard.previewFileIsMissing(item) }
 
     var body: some View {
         HStack(spacing: 9) {
@@ -554,6 +786,15 @@ private struct ClipboardRowView: View {
                     .font(Theme.chrome(11.5))
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(1)
+            } else if isMissingFile {
+                // The same for a file deleted, moved or on a disk that isn't
+                // plugged in: it looked pickable for months.
+                Text(ClipboardWidgetModel.missingFileRowText(item.preview))
+                    .font(Theme.chrome(11.5))
+                    .foregroundStyle(Theme.textTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .notchHint(item.filePath ?? item.preview)
             } else {
                 Text(item.preview)
                     .font(previewFont)
@@ -562,7 +803,7 @@ private struct ClipboardRowView: View {
                     .truncationMode(.tail)
                     // The full text is a tooltip after a hover pause — nothing
                     // expands in place, so the list never reflows under the pointer.
-                    .help(item.preview)
+                    .notchHint(item.preview)
             }
 
             Spacer(minLength: 4)
@@ -607,13 +848,16 @@ private struct ClipboardRowView: View {
             RoundedRectangle(cornerRadius: 7).strokeBorder(rowStroke, lineWidth: 1)
         }
         .contentShape(.rect)
-        .help(item.preview)
+        .notchHint(item.preview)
         // Snaps on, eases off — the confirmation should register before the
         // panel goes, not fade in as it leaves.
         .animation(isFlashing ? nil : MotionEffect.pointer, value: isFlashing)
         // Keyed on the item, so a recycled row in the LazyVStack reloads rather
         // than showing the previous item's picture.
-        .task(id: item.id) { await loadThumbnail() }
+        .task(id: item.id) {
+            fileGone = await clipboard.fileIsMissing(item)
+            await loadThumbnail()
+        }
     }
 
     /// Reads and decodes off the main actor, then hands back an image.
@@ -660,6 +904,11 @@ private struct ClipboardRowView: View {
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.needs)
                 .frame(width: 26, height: 20)
+        } else if isMissingFile {
+            Image(systemName: "questionmark.folder")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.needs)
+                .frame(width: 26, height: 20)
         } else if let image = decoded {
             Image(nsImage: image)
                 .resizable()
@@ -682,10 +931,9 @@ private struct ClipboardRowView: View {
             Image(systemName: symbol)
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(tint)
-                // 20×20 is the macOS minimum control size; this was 18. The
-                // glyph is unchanged — only the target grew.
-                .frame(width: 20, height: 20)
-                .contentShape(.rect)
+                // Drawn 20×20 as before; clicked over 24×24 (review A11Y-13).
+                // The glyph is unchanged — only the target grew.
+                .hitArea(drawn: CGSize(width: 20, height: 20))
         }
         .buttonStyle(.plain)
         .clickable()

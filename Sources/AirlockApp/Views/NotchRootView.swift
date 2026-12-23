@@ -180,14 +180,19 @@ struct NotchExpandedView: View {
                     // the transition is a fade rather than a resize.
                     if dictation.showsIndicator { EmptyView() } else {
                     // Above the widgets, never instead of them — and `.none`
-                    // for every state except the last days of an old trial and
-                    // a subscription that is genuinely overdue.
-                    LicenseNoticeBanner(notice: notice, tally: model.tally?.tally ?? UsageTally())
+                    // for every state except a subscription that is genuinely
+                    // overdue.
+                    LicenseNoticeBanner(notice: notice)
                     // Call notes: the ask, the running notes, "Notes ready".
                     // Nothing at all unless the hidden switch is on and a call
                     // is or was just on.
                     MeetingNotesBanner(meetings: model.meetings)
 
+                    // The three cards arrive with Swap rather than in one
+                    // frame, so what is below moves down instead of jumping
+                    // under the pointer (motion item 12). Not indented, to
+                    // keep the cards' own lines as they were.
+                    Group {
                     // Once, after a trial or a plan ends: what changed, above
                     // the widgets, which keep working. It took the place of the
                     // screen that used to lock the panel here.
@@ -216,6 +221,10 @@ struct NotchExpandedView: View {
                             // opened for dictation or an answer never draws it.
                             .onAppear { license.reminders.cardAppeared() }
                     }
+                    }
+                    .animation(Motion.swap.animation(reduceMotion: reduceMotion),
+                               value: [license.freeCard != nil, license.welcomeCard != nil,
+                                       license.reminders.card != nil])
 
                     if uiState.isArranging {
                         // REPLACES the stack rather than overlaying it. The
@@ -378,13 +387,19 @@ struct NotchExpandedView: View {
             // Only at rest: a held height belongs to the tab being left.
             if tabHold == nil { panelHeightOnTab[uiState.selectedTab] = height }
         }
+        // What a control says when the pointer rests on it, drawn in the
+        // panel: macOS shows no tooltips here while another app is in front
+        // (review WID-03, `notchHint`). Over the whole panel, so a hint is
+        // never cut by the scroll view it comes from; never up into the band
+        // beside the camera, which starts `foreignTopInset` above this frame.
+        .notchHintHost(topInset: max(0, bandHeight - metrics.foreignTopInset))
         // Over-drawn past our own bounds to cover the kit's opaque black, which
         // is not configurable and would otherwise be the only thing the glass
         // had to blur. Clipped by the kit's NotchShape mask, so it can't escape.
-        .background { appearance.surface.background.padding(-70) }
+        .background { appearance.shownSurface.background.padding(-70) }
         // Flips the whole palette for light glass — Theme resolves against the
         // effective appearance.
-        .environment(\.colorScheme, appearance.surface.colorScheme)
+        .environment(\.colorScheme, appearance.shownSurface.colorScheme)
         // Backstop. The section cap below is what normally binds; this catches
         // chrome that outgrew its budget.
         .frame(maxHeight: maxPanelHeight, alignment: .top)
@@ -394,8 +409,9 @@ struct NotchExpandedView: View {
         // would rebuild section headers with the new scale while SwiftUI skipped
         // unchanged rows, giving a panel that is half-scaled and reads as
         // "mostly working". Re-identifying the whole subtree is what makes the
-        // setting take effect atomically. See `Theme.textScale`.
-        .id(appearance.textScale)
+        // setting take effect atomically. See `Theme.textScale`. The EFFECTIVE
+        // scale, which moves with the Mac's own Text size as well as the slider.
+        .id(appearance.effectiveTextScale)
         // The whole panel takes a drop, not just the tray tab's tiles: by the
         // time you're mid-drag the panel has only just appeared under your
         // cursor, and aiming at a grid that wasn't there a moment ago is a poor
@@ -834,7 +850,7 @@ struct AgentsEmptyCard: View {
             .buttonStyle(.plain)
             .clickable()
             .fixedSize()
-            .help("Opens a new terminal with Claude Code running in it.")
+            .notchHint("Opens a new terminal with Claude Code running in it.")
         }
         .modifier(HomeCardBackground())
     }
@@ -1084,20 +1100,18 @@ struct NotchCompactTrailingView: View {
         // opens the panel, where the offer is.
         .onTapGesture {
             if slot.isCall {
-                switch notesMark {
-                case .startingSoon:
+                if case .startingSoon = notesMark {
                     model.meetings.skipCountdown()
                     return
-                case .ask, .offer, .off, .problem:
-                    // The panel is where the offer, the reason or the way
-                    // to put it right is.
-                    break
-                case .none, .recording, .muted, .paused, .sealed:
-                    if model.calls.bringForward() { return }
                 }
+                // The panel is where the offer, the reason or the way to put
+                // it right is (`PillMark.opensPanel`), and Free's limit with
+                // "See Pro", while the pill says it or shows the lock.
+                if !notesMark.opensPanel, !limitSaid, model.calls.bringForward() { return }
             }
             onTap()
         }
+        .notchHint(slot.isCall ? notesMark.hoverText ?? "" : "")
         // `.combine` rather than the leading slot's `.ignore`, and the label is
         // conditional, because of one case: the meeting countdown's minutes come
         // from a `TimelineView` clock, so the live "5m" text is a better thing to
@@ -1138,11 +1152,15 @@ struct NotchCompactTrailingView: View {
 
     private func hint(_ mark: MeetingNotesFlow.PillMark) -> String {
         guard slot.isCall else { return String(localized: "Opens the panel") }
-        switch mark {
-        case .startingSoon: return String(localized: "Skips the notes for now")
-        case .ask, .offer, .off, .problem: return String(localized: "Opens the panel")
-        case .none, .recording, .muted, .paused, .sealed: return String(localized: "Shows the call")
-        }
+        if case .startingSoon = mark { return String(localized: "Skips the notes for now") }
+        return mark.opensPanel || limitSaid ? String(localized: "Opens the panel") : String(localized: "Shows the call")
+    }
+
+    /// Free's limit is in the pill's words right now (`CallPillNotice.opensPanel`).
+    private var limitSaid: Bool {
+        guard let notice = model.meetings.pillNotice, notice.opensPanel,
+              let since = model.meetings.pillNoticeAt else { return false }
+        return CallNotesLimit(notice: notice, since: since).shows(at: Date())
     }
 }
 
@@ -1310,6 +1328,7 @@ private struct IslandBloub: View {
     /// The face still on screen while a change waits to morph. Nil is `face`.
     @State private var held: BloubFace?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColour
 
     init(face: BloubFace, size: CGSize, lastFace: Binding<BloubFace?>, settling: Bool) {
         self.face = face
@@ -1326,6 +1345,20 @@ private struct IslandBloub: View {
                   tint: drawn.tint.color)
             .frame(width: size.width, height: size.height)
             .opacity(drawn.isDimmed ? 0.6 : 1)
+            // Differentiate Without Colour: finished and failed differ from
+            // working by more than green, red and blue (review A11Y-09). A
+            // waiting agent already has its dot beyond the camera.
+            .overlay(alignment: .bottomTrailing) {
+                if withoutColour, let mark = Self.mark(for: drawn.tint) {
+                    Image(systemName: mark)
+                        .font(Theme.fixed(6.5, .heavy))
+                        .foregroundStyle(Theme.pill)
+                        .frame(width: 9, height: 9)
+                        .background(Circle().fill(drawn.tint.color))
+                        .offset(x: 3, y: 2)
+                        .accessibilityHidden(true)
+                }
+            }
             // A finished guide or an agent's ✓. Mostly squash: the cloud sits
             // against the top of the screen, so there is little room to rise.
             .bloubHop(when: drawn.celebrates, lift: 2, onAppear: true)
@@ -1338,6 +1371,16 @@ private struct IslandBloub: View {
                 guard held != nil, !settling else { return }
                 withAnimation(Motion.swap.animation(reduceMotion: reduceMotion)) { held = nil }
             }
+    }
+
+    /// The shape that says what the colour says, for the tints that carry a
+    /// state on their own.
+    static func mark(for tint: BloubTint) -> String? {
+        switch tint {
+        case .done: "checkmark"
+        case .error: "exclamationmark"
+        default: nil
+        }
     }
 }
 
@@ -1497,6 +1540,10 @@ struct CompactTrailingGlyph: View {
                     Text("\(count)")
                         .font(Theme.fixed(11, .semibold))  // see the countdown above
                         .monospacedDigit()
+                        // A file added rolls the count rather than jumping
+                        // it, as the other counters do (motion item 9).
+                        .rollingDigits(Double(count))
+                        .animation(MotionEffect.reading(reduceMotion: reduceMotion), value: count)
                 }
                 .foregroundStyle(Theme.textTertiary)
             case .dropHere:
@@ -1537,6 +1584,7 @@ struct DropWorkWords: View {
         case .working: String(localized: "Making…")
         case .done: String(localized: "On the shelf")
         case .copied: String(localized: "Copied · ⌘V")
+        case .inHistory: String(localized: "In clipboard history")
         case .failed: String(localized: "Didn't work")
         }
     }
@@ -1663,8 +1711,9 @@ struct EmptyTabView: View {
         .padding(.vertical, 22)
         .contentShape(Rectangle())
         .onTapGesture { WidgetsSettingsLink.open(then: onOpenSettings) }
+        .keyPressable { WidgetsSettingsLink.open(then: onOpenSettings) }
         .clickable()
-        .help(WidgetsSettingsLink.help)
+        .notchHint(WidgetsSettingsLink.help)
         // The only route out of a blank panel. The whole block is the target
         // for the pointer, so it has to be the whole element here too.
         .accessibilityElement(children: .combine)
@@ -1738,6 +1787,9 @@ struct CallPill: View {
         switch notesMark {
         case .ask:
             notesWord(String(localized: "Notes?"))
+                // One Nudge as the offer appears, so its ten seconds are
+                // noticed; then it rests (motion item 13).
+                .nudge(while: true)
         case .startingSoon(let startsAt):
             // Its own clock, aligned on the countdown's start so the
             // numbers turn on the second the notes are counting.

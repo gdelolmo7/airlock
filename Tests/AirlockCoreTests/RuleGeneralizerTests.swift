@@ -108,6 +108,16 @@ final class RuleGeneralizerTests: XCTestCase {
         XCTAssertEqual(texts(bash("npm test")), ["Bash(npm test)", "Bash(npm *)"])
     }
 
+    /// A program that runs, deletes or fetches whatever it is handed is never
+    /// widened: "any `rm` command" is a rule for `rm -f -r ~`.
+    func testProgramsThatRunAnythingAreNeverWidened() {
+        for command in ["rm build/tmp.txt", "sh -c echo", "xargs rm", "python3 scripts/build.py",
+                        "node index.js", "docker run --rm alpine", "curl https://example.com",
+                        "/bin/rm a", "env FOO=1 make", "sudo ls"] {
+            XCTAssertEqual(texts(bash(command)).count, 1, command)
+        }
+    }
+
     /// `ls` is already as general as `Bash(ls)` gets.
     func testSingleTokenHasNothingToWiden() {
         XCTAssertEqual(texts(bash("ls")), ["Bash(ls)"])
@@ -150,6 +160,24 @@ final class RuleGeneralizerTests: XCTestCase {
                         "Edit(*.ts)"])
     }
 
+    /// `*` crosses folders, so the summary says so.
+    func testAFolderRuleSaysItCoversSubfolders() {
+        XCTAssertEqual(RuleGeneralizer.candidates(for: edit("/Users/g/proj/src/app.ts"))[1].summary,
+                       "Any file in src/ and its subfolders")
+    }
+
+    /// `Write(/Users/me/*)` is every file in the home folder.
+    func testTheHomeFolderIsNeverOffered() {
+        XCTAssertEqual(texts(edit("/Users/me/notes.md")), ["Edit(/Users/me/notes.md)", "Edit(*.md)"])
+        XCTAssertEqual(texts(edit("/tmp/notes")), ["Edit(/tmp/notes)"])
+    }
+
+    /// `Write(/Users/me/.claude/*)` lets the agent rewrite its own settings.
+    func testAHiddenFolderIsNeverOffered() {
+        XCTAssertFalse(texts(edit("/Users/me/.claude/settings.json")).contains { $0.hasSuffix("/*)") })
+        XCTAssertFalse(texts(edit("/Users/me/proj/.git/hooks/pre-commit")).contains { $0.hasSuffix("/*)") })
+    }
+
     func testExtensionlessFileOffersOnlyItsDirectory() {
         XCTAssertEqual(texts(edit("/Users/g/proj/Makefile")),
                        ["Edit(/Users/g/proj/Makefile)", "Edit(/Users/g/proj/*)"])
@@ -180,10 +208,80 @@ final class RuleGeneralizerTests: XCTestCase {
 
     // MARK: - Recommendation
 
-    /// One click writes the first genuine generalisation — the whole point.
-    func testRecommendationIsTheFirstWidening() {
+    /// A command family of two words is offered first.
+    func testRecommendationIsATwoWordFamily() {
         XCTAssertEqual(RuleGeneralizer.recommended(for: bash("git log --oneline -5")).text,
                        "Bash(git log *)")
+        XCTAssertEqual(RuleGeneralizer.recommended(for: bash("git push origin feature/checkout")).text,
+                       "Bash(git push origin *)")
+    }
+
+    /// A bare program is a choice, never the default: `npm *` covers
+    /// `npm publish`.
+    func testABareProgramIsNeverTheDefault() {
+        XCTAssertTrue(RuleGeneralizer.recommended(for: bash("npm install")).isExact)
+        XCTAssertEqual(texts(bash("npm install")), ["Bash(npm install)", "Bash(npm *)"], "still offered")
+    }
+
+    /// A folder is offered first only inside the project, below its top
+    /// folder, and with nothing hidden on the way.
+    func testAFolderIsTheDefaultOnlyWellInsideTheProject() {
+        let file = edit("/Users/g/proj/src/checkout/Cart.swift")
+        XCTAssertEqual(RuleGeneralizer.recommended(for: file, projectRoot: "/Users/g/proj").text,
+                       "Edit(/Users/g/proj/src/checkout/*)")
+        XCTAssertTrue(RuleGeneralizer.recommended(for: file).isExact, "no project, no folder")
+        XCTAssertTrue(RuleGeneralizer.recommended(for: file, projectRoot: "/Users/g/other").isExact)
+        XCTAssertTrue(RuleGeneralizer.recommended(for: edit("/Users/g/proj/README.md"),
+                                                  projectRoot: "/Users/g/proj").isExact,
+                      "the project's top folder is the whole project")
+        XCTAssertTrue(RuleGeneralizer.recommended(for: edit("/Users/g/proj/.github/workflows/ci.yml"),
+                                                  projectRoot: "/Users/g/proj").isExact)
+        XCTAssertTrue(RuleGeneralizer.recommended(for: edit("/Users/g/proj-old/src/a.swift"),
+                                                  projectRoot: "/Users/g/proj").isExact)
+    }
+
+    // MARK: - What "Always" says
+
+    private func sentence(_ request: PermissionRequest, at index: Int, inProject: Bool = true) -> String {
+        RuleGeneralizer.sentence(for: RuleGeneralizer.candidates(for: request)[index],
+                                 toolName: request.toolName, inProject: inProject)
+    }
+
+    func testTheSentenceSaysWhatIsAllowedAndWhere() {
+        XCTAssertEqual(sentence(bash("git log --oneline -5"), at: 1),
+                       "Always allow any `git log` command, in this project")
+        XCTAssertEqual(sentence(bash("git log --oneline -5"), at: 0, inProject: false),
+                       "Always allow this exact command, in every project")
+        XCTAssertEqual(sentence(edit("/Users/g/proj/src/app.ts"), at: 0),
+                       "Always allow editing this file, in this project")
+        XCTAssertEqual(sentence(edit("/Users/g/proj/src/app.ts"), at: 1),
+                       "Always allow editing any file in src/ and its subfolders, in this project")
+        XCTAssertEqual(sentence(edit("/Users/g/proj/src/app.ts"), at: 2),
+                       "Always allow editing any .ts file, in any folder, in this project")
+        let write = PermissionRequest(id: "1", toolName: "Write", summary: "Edit", target: "/Users/g/proj/a/b.md",
+                                      createdAt: epoch)
+        XCTAssertEqual(sentence(write, at: 1), "Always allow writing any file in a/ and its subfolders, in this project")
+    }
+
+    /// The rule's text never reaches the sentence.
+    func testTheSentenceHasNoRuleSyntax() {
+        for request in [bash("git log --oneline -5"), bash("npm test"), edit("/Users/g/proj/src/app.ts")] {
+            for (index, candidate) in RuleGeneralizer.candidates(for: request).enumerated() {
+                let words = sentence(request, at: index)
+                XCTAssertFalse(words.contains(candidate.text), words)
+                XCTAssertFalse(words.contains("Bash(") || words.contains("Edit("), words)
+            }
+        }
+    }
+
+    /// A tool-wide rule says how wide: one file read allowed every read.
+    func testAToolWideRuleSaysSo() {
+        let read = PermissionRequest(id: "1", toolName: "Read", summary: "Read", createdAt: epoch)
+        XCTAssertEqual(sentence(read, at: 0), "Always allow reading any file on this Mac, in this project")
+        let tool = "mcp__7adb9f71-433e-414a-a8a1-f17b52e5037f__trelloWriteCard"
+        let mcp = PermissionRequest(id: "1", toolName: tool, summary: "x", createdAt: epoch)
+        XCTAssertEqual(sentence(mcp, at: 0, inProject: false),
+                       "Always allow any use of Trello: write card, in every project")
     }
 
     /// But never invents breadth to feel useful.
@@ -231,7 +329,7 @@ final class SuggestionGeneralizationTests: XCTestCase {
                        ["Bash(git log --oneline -5)", "Bash(git log *)", "Bash(git *)"])
     }
 
-    /// The default is the widening, matching what one Always click writes.
+    /// The default is the same one the Always button starts on.
     func testRecommendedMatchesTheAlwaysButton() throws {
         let suggestion = try XCTUnwrap(PolicySuggestions.from(log("git log --oneline -5", times: 2),
                                                               policy: Policy()).first)

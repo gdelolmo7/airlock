@@ -98,6 +98,66 @@ final class PurchaseFlowTests: XCTestCase {
         flow.begin(.pro, .yearly, now: t0)
         XCTAssertEqual(flow.stage, .waiting(since: t0), "Try again starts over cleanly")
     }
+
+    // MARK: - An abandoned checkout
+
+    /// A closed tab is not a purchase. Half an hour after "Get Pro" the box
+    /// stops saying "still waiting", with dots that claim activity when
+    /// there is none, and settles to the plain offer with a quiet line.
+    func testAnAbandonedCheckoutSettlesByItself() {
+        let flow = PurchaseFlow()
+        flow.begin(.pro, .yearly, now: t0)
+        flow.stallForTesting()
+        flow.setLapsed()
+        XCTAssertEqual(flow.stage, .lapsed)
+        XCTAssertFalse(flow.isWaiting, "nothing is waited for any more")
+    }
+
+    /// The link back from the checkout still works after the box settled:
+    /// somebody who paid on their phone an hour later still lands on Pro.
+    func testAKeyArrivingAfterItSettledStillSucceeds() {
+        let flow = PurchaseFlow()
+        flow.begin(.pro, .yearly, now: t0)
+        flow.setLapsed()
+        flow.succeed()
+        XCTAssertEqual(flow.stage, .activated)
+    }
+
+    /// Only a checkout in progress can lapse: a page that never opened, a
+    /// finished one and one put away with "Not now" stay as they are.
+    func testOnlyAWaitCanLapse() {
+        let idle = PurchaseFlow()
+        idle.setLapsed()
+        XCTAssertEqual(idle.stage, .idle)
+
+        let unopened = PurchaseFlow()
+        unopened.failToOpen(.pro, .monthly)
+        unopened.setLapsed()
+        XCTAssertEqual(unopened.stage, .couldNotOpen)
+
+        let done = PurchaseFlow()
+        done.begin(.pro, .yearly, now: t0)
+        done.succeed()
+        done.setLapsed()
+        XCTAssertEqual(done.stage, .activated)
+    }
+
+    /// Long after any real checkout, well before the end of the day: a card
+    /// form and a bank app is minutes, and the box once said "still waiting"
+    /// for days.
+    func testTheWaitEndsWithinTheHour() {
+        XCTAssertGreaterThan(PurchaseFlow.giveUpAfter, PurchaseFlow.stallAfter * 5)
+        XCTAssertLessThanOrEqual(PurchaseFlow.giveUpAfter, 3_600)
+    }
+
+    /// "Not now" after it settled puts the quiet line away too.
+    func testNotNowClearsTheSettledLine() {
+        let flow = PurchaseFlow()
+        flow.begin(.pro, .yearly, now: t0)
+        flow.setLapsed()
+        flow.cancel()
+        XCTAssertEqual(flow.stage, .idle)
+    }
 }
 
 private extension PurchaseFlow {

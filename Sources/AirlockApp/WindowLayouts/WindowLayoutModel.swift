@@ -25,14 +25,21 @@ final class WindowLayoutModel {
         }
     }
 
-    /// On to begin with (the owner's call): the layouts are reached by
-    /// their keys more than by the menu. A chord another app already holds
-    /// fails to register and says so under its row (`shortcutErrors`), and
-    /// one switch here turns them all off for anybody with a window tool.
-    var shortcutsEnabled: Bool = Defaults.bool("windowLayouts.shortcuts", default: true) {
+    /// Named so the add-ons seed (`AddOnSwitches.seedAtLaunch`) writes the
+    /// key this reads.
+    static let shortcutsKey = "windowLayouts.shortcuts"
+
+    /// Off on a new Mac until the person turns the keys on, in setup's keys
+    /// step or here (the owner's call, 2026-12-21, review WID-06): they are
+    /// about seventeen ⌃⌥ chords taken from every app, the same ones other
+    /// window tools use. The seed writes that off once, for a fresh install
+    /// only, so an install from before keeps its keys: nothing stored still
+    /// reads as on. A chord another app already holds fails to register and
+    /// says so under its row (`shortcutErrors`).
+    var shortcutsEnabled: Bool = Defaults.bool(WindowLayoutModel.shortcutsKey, default: true) {
         didSet {
             guard shortcutsEnabled != oldValue else { return }
-            Defaults.set(shortcutsEnabled, "windowLayouts.shortcuts")
+            Defaults.set(shortcutsEnabled, WindowLayoutModel.shortcutsKey)
             applyShortcuts()
         }
     }

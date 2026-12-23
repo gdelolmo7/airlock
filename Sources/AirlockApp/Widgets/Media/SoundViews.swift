@@ -41,11 +41,19 @@ struct SoundSectionView: View {
                     OutputDeviceList(choices: devices.map {
                         OutputChoice(id: $0.uid, name: $0.name, isCurrent: $0.uid == output.currentUID)
                     }) { uid in
-                        if let device = devices.first(where: { $0.uid == uid }) {
-                            output.select(device)
+                        // Closed only when it took: a refusal keeps the list
+                        // open over the line that says so (review WID-17).
+                        if let device = devices.first(where: { $0.uid == uid }), !output.select(device) {
+                            return
                         }
                         isOpen = false
                     }
+                }
+                // Under the list, or under the line once it has closed: a
+                // switch macOS took and then didn't make is only known a
+                // moment after the click.
+                if let refused = output.refusedSwitch {
+                    OutputRefusedLine(name: refused)
                 }
                 if isOpen { FaderConsoleView() }
                 // Never behind the click: a level that has stopped working is
@@ -99,14 +107,14 @@ struct SoundLine: View {
     @ViewBuilder private func control(_ device: String) -> some View {
         if opens {
             Button(action: toggle) { label(device) }
-                .buttonStyle(.plain)
+                .buttonStyle(.airlock)
                 .clickable()
-                .help(isOpen ? "Fewer sound controls" : "More sound controls")
+                .notchHint(isOpen ? "Fewer sound controls" : "More sound controls")
                 .accessibilityLabel("Output: \(device)")
                 .accessibilityHint(isOpen ? "Fewer sound controls" : "More sound controls")
         } else {
             label(device)
-                .help("Playing through \(device)")
+                .notchHint("Playing through \(device)")
         }
     }
 
@@ -131,6 +139,27 @@ struct SoundLine: View {
             }
         }
         .contentShape(Capsule())
+    }
+}
+
+/// An output macOS didn't switch to. One quiet line, amber, under the
+/// list; values in, so the gallery draws it.
+struct OutputRefusedLine: View {
+    let name: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "exclamationmark.circle")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Theme.needs)
+                .accessibilityHidden(true)
+            Text(AudioOutputModel.refusedSentence(name))
+                .font(Theme.chrome(11))
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.leading, 2)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -171,9 +200,9 @@ struct OutputDeviceList: View {
                         .fill(choice.isCurrent ? Color.white.opacity(0.06) : .clear))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.airlock(.rounded(radius: 7)))
                 .clickable()
-                .help(choice.isCurrent ? "Playing through \(choice.name)" : "Switch to \(choice.name)")
+                .notchHint(choice.isCurrent ? "Playing through \(choice.name)" : "Switch to \(choice.name)")
                 .accessibilityAddTraits(choice.isCurrent ? .isSelected : [])
             }
         }

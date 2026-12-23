@@ -44,6 +44,9 @@ public struct ClaudeSignIn: Sendable {
 public struct ClaudeProfile: Sendable, Equatable {
     public var accountID: String
     public var name: String
+    /// The address the account signs in with. Two people on one team share
+    /// its name, so this is what tells their rows apart.
+    public var email: String? = nil
 
     /// A team or company account goes by the organisation's name. A personal
     /// plan's organisation is only ever "<somebody>'s Organization", which
@@ -52,12 +55,13 @@ public struct ClaudeProfile: Sendable, Equatable {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let account = root["oauthAccount"] as? [String: Any],
               let id = account["accountUuid"] as? String else { return nil }
+        let email = (account["emailAddress"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let kind = account["organizationType"] as? String ?? ""
         let shared = kind.contains("team") || kind.contains("enterprise")
         if shared, let organisation = account["organizationName"] as? String, !organisation.isEmpty {
-            return ClaudeProfile(accountID: id, name: organisation)
+            return ClaudeProfile(accountID: id, name: organisation, email: email)
         }
-        return ClaudeProfile(accountID: id, name: String(localized: "Personal"))
+        return ClaudeProfile(accountID: id, name: String(localized: "Personal"), email: email)
     }
 }
 
@@ -69,21 +73,25 @@ public struct AccountUsage: Codable, Sendable, Equatable, Identifiable {
     public var name: String
     /// "Max", "Team" — nil when the sign-in does not say.
     public var plan: String?
+    /// The account's sign-in address, when Claude's profile names it. Optional
+    /// in the cache, so figures saved by an older build still load.
+    public var email: String?
     public var snapshot: UsageSnapshot
 
-    public init(id: String, name: String, plan: String?, snapshot: UsageSnapshot) {
+    public init(id: String, name: String, plan: String?, email: String? = nil, snapshot: UsageSnapshot) {
         self.id = id
         self.name = name
         self.plan = plan
+        self.email = email
         self.snapshot = snapshot
     }
 
     /// The row's name and plan for a sign-in. With no profile to name it, the
     /// plan is the only thing known, so it is the name.
-    public static func label(signIn: ClaudeSignIn, profile: ClaudeProfile?) -> (name: String, plan: String?) {
+    public static func label(signIn: ClaudeSignIn, profile: ClaudeProfile?) -> (name: String, plan: String?, email: String?) {
         let plan = signIn.plan.flatMap { $0.isEmpty ? nil : $0.prefix(1).uppercased() + $0.dropFirst() }
-        if let profile { return (profile.name, plan) }
-        return (plan ?? "Claude", nil)
+        if let profile { return (profile.name, plan, profile.email) }
+        return (plan ?? "Claude", nil, nil)
     }
 
     /// The highest reading of each limit across the accounts, for the
@@ -114,6 +122,12 @@ public struct AccountUsage: Codable, Sendable, Equatable, Identifiable {
 
     public static func save(_ accounts: [AccountUsage], to url: URL = defaultCacheURL()) throws {
         try OwnerOnlyJSON.save(accounts, to: url)
+    }
+
+    /// Removes the kept copy, names and figures alike: what "Use Claude
+    /// Code's sign-in" switched off leaves behind is nothing it read.
+    public static func forget(at url: URL = defaultCacheURL()) {
+        try? FileManager.default.removeItem(at: url)
     }
 }
 

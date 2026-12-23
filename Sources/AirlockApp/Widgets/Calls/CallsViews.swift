@@ -136,7 +136,7 @@ struct CallsCardContent: View {
             Spacer(minLength: 6)
             if let take = takesNotes {
                 CallsTakeNotesButton(title: take.label, action: onHand)
-                    .help(CallsCard.handHelp(take.hand))
+                    .notchHint(CallsCard.handHelp(take.hand))
             }
             if let onAddRecording {
                 CallsAddRecordingButton(busy: reading != nil, action: onAddRecording)
@@ -279,7 +279,7 @@ private struct CallsAddRecordingButton: View {
             withAnimation(MotionEffect.pointer) { hovered = inside }
         }
         .clickable()
-        .help(busy ? "Airlock reads one recording at a time"
+        .notchHint(busy ? "Airlock reads one recording at a time"
                    : "Get notes from a recording you already have, like a voice memo")
     }
 }
@@ -311,7 +311,7 @@ private struct CallsAllCallsButton: View {
             withAnimation(MotionEffect.pointer) { hovered = inside }
         }
         .clickable()
-        .help("Open the notes of every call")
+        .notchHint("Open the notes of every call")
     }
 }
 
@@ -404,7 +404,7 @@ private struct CallsTabRow: View {
         }
         .onHover(perform: onHover)
         .clickable()
-        .help("Open the notes of this call")
+        .notchHint("Open the notes of this call")
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens the notes of this call")
     }

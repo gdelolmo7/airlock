@@ -139,15 +139,22 @@ public enum CallUnlock {
         case later
     }
 
+    /// Every one of the part's keys came back (`CallUnlockWire.requestBodies`,
+    /// in that order): the lines are opened and the call is whole.
+    public static func apply(keys: [Data], to record: inout MeetingRecord) -> Outcome {
+        guard let part = record.locked, !keys.isEmpty,
+              let lines = try? CallLock.open(part, with: keys.map { SymmetricKey(data: $0) }) else { return .givenUp }
+        let minutes = record.lockedMinutes ?? 1
+        record.unlock(lines)
+        return .opened(minutes: minutes)
+    }
+
     /// `reply` carried out on `record`.
     public static func apply(_ reply: CallUnlockWire.Reply, to record: inout MeetingRecord) -> Outcome {
         guard let part = record.locked else { return .givenUp }
         switch reply {
         case .key(let key):
-            guard let lines = try? CallLock.open(part, with: SymmetricKey(data: key)) else { return .givenUp }
-            let minutes = record.lockedMinutes ?? 1
-            record.unlock(lines)
-            return .opened(minutes: minutes)
+            return apply(keys: [key], to: &record)
         case .gone:
             // The server's clock says the week is over; the Mac's may lag.
             record.locked?.removeIfDue(at: max(Date(), part.keptUntil))

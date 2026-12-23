@@ -102,4 +102,15 @@ public struct OnboardingPlan: Equatable, Sendable {
         if leftHalfway { return true }
         return !hookStatuses.contains(.installed)
     }
+
+    /// Whether the panel stays open after setup ends `how` (nil: closed from
+    /// outside it, by a collapse).
+    ///
+    /// Done leaves it open on Home, where "Try these" is: setup used to end
+    /// with the thing being taught closing on the person, and nothing had
+    /// said how to open it again (review SET-07). Skip setup and a collapse
+    /// say "not now", so those still close it.
+    public static func leavesPanelOpen(after how: UsageEvent.SetupEnd?) -> Bool {
+        how == .done
+    }
 }

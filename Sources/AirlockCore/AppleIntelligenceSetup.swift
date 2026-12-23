@@ -3,9 +3,12 @@ import Foundation
 /// The Apple Intelligence row in first-run setup: what it says and whether it
 /// offers a way to fix it.
 ///
-/// It writes call notes on the Mac, and on Free that is the only way they get
-/// written, so the time to find out it is off is during setup, not after the
-/// first call comes back with a transcript and no notes.
+/// On Free it names each call from what was said, on the Mac. That is all it
+/// does there (notes and to-dos are Pro's, written online), so the row says
+/// exactly that, and being off is told plainly rather than in the warning
+/// colour: nothing important waits on it, and the call is named by the app
+/// and the time instead (review SET-03). It used to promise call notes and
+/// to-dos on the Mac, which Free stopped writing on 2026-12-18.
 ///
 /// **Apple has no separate reason for a Mac whose language or region is not
 /// supported yet.** Such a Mac reports Apple Intelligence as switched off, and
@@ -13,8 +16,7 @@ import Foundation
 /// what to do when the switch is not there, rather than sending somebody to
 /// look for something that does not exist.
 public struct AppleIntelligenceSetup: Equatable, Sendable {
-    /// A short word after the name, in the warning colour. Nil when on.
-    public let tag: String?
+    /// Leads with the state ("On.", "Off.", …) and then what it is for.
     public let detail: String
     /// The row's button, when there is something the person can do.
     public let button: Button?
@@ -39,33 +41,29 @@ public struct AppleIntelligenceSetup: Equatable, Sendable {
         }
     }
 
-    /// What the notes are, said once so each line can lead with it.
-    public static let purpose = String(localized: "Writes your call notes and to-dos on this Mac.")
+    /// What it does here, said once so each line can carry it.
+    public static let purpose = String(localized: "Names each call from what was said, on this Mac.")
 
     public static func row(_ availability: ModelAvailability) -> AppleIntelligenceSetup {
         switch availability {
         case .ready:
-            return AppleIntelligenceSetup(tag: nil, detail: String(localized: "On. \(purpose)"), button: nil, isOn: true)
+            return AppleIntelligenceSetup(detail: String(localized: "On. \(purpose)"), button: nil, isOn: true)
         case .needsAppleIntelligence:
             return AppleIntelligenceSetup(
-                tag: String(localized: "switched off"),
-                detail: String(localized: "\(purpose) Turn it on in System Settings. If it isn't there, your Mac's language or region doesn't have it yet."),
+                detail: String(localized: "Off. \(purpose) Turn it on in System Settings. If it isn't there, your Mac's language or region doesn't have it yet."),
                 button: .openSystemSettings, isOn: false)
         case .deviceNotEligible:
             return AppleIntelligenceSetup(
-                tag: String(localized: "not on this Mac"),
-                detail: String(localized: "This Mac can't run it. On Free, calls get a transcript but no notes. Pro writes notes online on any Mac."),
+                detail: String(localized: "This Mac can't run it, so each call is named by the app and the time. Pro writes notes and to-dos online without it."),
                 button: nil, isOn: false)
         case .modelNotReady:
             return AppleIntelligenceSetup(
-                tag: String(localized: "downloading"),
-                detail: String(localized: "\(purpose) macOS is still downloading it, and call notes work once it finishes."),
+                detail: String(localized: "\(purpose) macOS is still downloading it, and calls are named once it finishes."),
                 button: nil, isOn: false)
         case .unknown:
             // A reason this build doesn't know: say what it is for and where
             // it lives, without guessing what is wrong.
             return AppleIntelligenceSetup(
-                tag: nil,
                 detail: String(localized: "\(purpose) It's in System Settings, under Apple Intelligence & Siri."),
                 button: .openSystemSettings, isOn: false)
         }

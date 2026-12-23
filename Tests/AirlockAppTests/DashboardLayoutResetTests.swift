@@ -1,3 +1,4 @@
+import AirlockTestSupport
 import XCTest
 @testable import AirlockApp
 
@@ -32,9 +33,8 @@ final class DashboardLayoutResetTests: XCTestCase {
     }
 
     func testRunsOnceAndLeavesLaterMovesAlone() throws {
-        let suite = "DashboardLayoutResetTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = TestDefaults("DashboardLayoutResetTests")
+        let defaults = store.defaults
 
         defaults.set(["system": "leading"], forKey: "widget.column")
         WidgetArrangement.applyDashboardLayoutOnce(defaults: defaults)
@@ -49,9 +49,8 @@ final class DashboardLayoutResetTests: XCTestCase {
     /// A fresh install has nothing stored, and the reset must not invent an
     /// empty layout where there was none.
     func testWritesNothingWhereNothingWasStored() throws {
-        let suite = "DashboardLayoutResetTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = TestDefaults("DashboardLayoutResetTests")
+        let defaults = store.defaults
 
         WidgetArrangement.applyDashboardLayoutOnce(defaults: defaults)
         XCTAssertNil(defaults.object(forKey: "widget.order"))
@@ -61,9 +60,8 @@ final class DashboardLayoutResetTests: XCTestCase {
     /// Home became three rows across the panel (2026-12-17): a half kept from
     /// when its cards sat side by side goes, once, and nothing else does.
     func testHomeRowsForgetTheOldHalves() throws {
-        let suite = "DashboardLayoutResetTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = TestDefaults("DashboardLayoutResetTests")
+        let defaults = store.defaults
 
         let halves = ["sound": "trailing", "systemControls": "leading", "keymap": "leading"]
         defaults.set(halves.merging(["system": "leading"]) { $1 }, forKey: "widget.column")

@@ -116,15 +116,20 @@ enum PictureConverter {
     /// Off the main actor, inside `BlockingWork`: a big HEIC takes a moment to
     /// decode, and the panel does not wait for it. `names` is one per input, or
     /// one for the PDF, already chosen by `PictureCopyNames`.
+    ///
+    /// `isStopped` is the x on the tiles (review WID-04): asked before each
+    /// copy starts and before each finished one is put on the shelf, so a
+    /// stop leaves what was already there and nothing more.
     nonisolated static func run(_ inputs: [PictureInput], target: PictureTarget, names: [String],
-                                tray: URL) -> PictureConversionResult {
+                                tray: URL, isStopped: @Sendable () -> Bool = { false }) -> PictureConversionResult {
         switch target {
         case .format(let format):
             var made = 0
             var failures: [TrayIngestResult.Failure] = []
             for (input, name) in zip(inputs, names) {
+                if isStopped() { break }
                 do {
-                    try write(to: tray.appendingPathComponent(name)) { temporary in
+                    try write(to: tray.appendingPathComponent(name), unless: isStopped) { temporary in
                         try convert(input, to: format, at: temporary)
                     }
                     made += 1
@@ -138,7 +143,7 @@ enum PictureConverter {
                 return PictureConversionResult(target: target, made: 0, failures: [])
             }
             do {
-                try write(to: tray.appendingPathComponent(name)) { temporary in
+                try write(to: tray.appendingPathComponent(name), unless: isStopped) { temporary in
                     try makePDF(of: inputs, at: temporary)
                 }
                 return PictureConversionResult(target: target, made: 1, failures: [])
@@ -164,7 +169,7 @@ enum PictureConverter {
     /// Written whole somewhere private on the same disk, then moved into place.
     /// `moveItem` refuses a destination that exists, which is the guarantee
     /// that a copy never lands on top of something.
-    nonisolated static func write(to destination: URL,
+    nonisolated static func write(to destination: URL, unless isStopped: () -> Bool = { false },
                                           _ body: (URL) throws -> Void) throws {
         let manager = FileManager.default
         let scratch = try manager.url(for: .itemReplacementDirectory, in: .userDomainMask,
@@ -172,6 +177,7 @@ enum PictureConverter {
         defer { try? manager.removeItem(at: scratch) }
         let temporary = scratch.appendingPathComponent(destination.lastPathComponent)
         try body(temporary)
+        if isStopped() { throw CancellationError() }
         try manager.moveItem(at: temporary, to: destination)
     }
 

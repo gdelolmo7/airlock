@@ -24,6 +24,12 @@ final class OnboardingModel {
     /// setup — nobody gets the wizard twice for declining calendar access.
     private(set) var didFinish = false
 
+    /// How setup ended this time: Done, Skip setup, or nil while it runs or
+    /// when it was closed from outside (a collapse, the window's close
+    /// button). The panel reads it to stay open after Done
+    /// (`OnboardingPlan.leavesPanelOpen`).
+    private(set) var ended: UsageEvent.SetupEnd?
+
     let settings: SettingsModel
     let calendar: CalendarWidgetModel
     let dictation: DictationModel
@@ -126,6 +132,7 @@ final class OnboardingModel {
         plan = OnboardingPlan()
         plan.jump(to: step)
         didFinish = false
+        ended = nil
         isResuming = resumed
         firstRun = nil
         settings.refresh()
@@ -149,6 +156,7 @@ final class OnboardingModel {
         counted(end: how)
         Self.hasCompletedSetup = true
         didFinish = true
+        ended = how
         onClose?()
     }
 
@@ -212,17 +220,20 @@ final class OnboardingModel {
 
     /// True once anything is wired up — the difference between a working install
     /// and a decorative one, so the primary button reflects it.
-    var anyHookInstalled: Bool { settings.agents.contains { $0.status == .installed } }
+    var anyHookInstalled: Bool { settings.agents.contains { $0.status.hasOurEntries } }
 
     func install(_ row: SettingsModel.AgentRow) {
-        guard row.status == .notInstalled else { return }
+        switch row.status {
+        case .notInstalled, .partlyInstalled: break
+        case .installed, .conflict: return
+        }
         settings.toggle(row, inSetup: true)
     }
 
     /// The whole point of the step, in one button. Skips agents that are already
     /// installed or in conflict, so it stays safe to press twice.
     func installAll() {
-        for row in settings.agents where row.status == .notInstalled {
+        for row in settings.agents where row.status == .notInstalled || row.status.isPartly {
             settings.toggle(row, inSetup: true)
         }
     }
@@ -262,6 +273,52 @@ final class OnboardingModel {
     var holdKeyName: String { dictation.holdKey.displayName }
     var clipboardHotkeyName: String { clipboard.hotkey.displayName }
     var clipboardHotkeyEnabled: Bool { clipboard.hotkeyEnabled }
+
+    /// On to begin with, and said so in the keys step with its switch (the
+    /// owner's call, 2026-12-21, review WID-07): the key is taken from every
+    /// app, so the person hears it here rather than from a Figma or a Chrome
+    /// whose own ⇧⌘C stopped working.
+    func setClipboardHotkeyEnabled(_ enabled: Bool) { clipboard.hotkeyEnabled = enabled }
+
+    // MARK: - Window keys
+
+    /// Stand-ins for the gallery, so a picture shows the same rows on every
+    /// Mac it is taken on, whatever that Mac's own switches are.
+    var previewWindowKeys: Bool?
+    var previewCanMoveWindows: Bool?
+
+    private var windowLayouts: WindowLayoutModel { .shared }
+
+    /// The window layout keys, off on a new Mac until they are turned on
+    /// here or in Settings (the owner's call, 2026-12-21, review WID-06).
+    /// Read through like the other keys, so a setup run again from the menu
+    /// bar shows the switch as it is.
+    var windowKeysEnabled: Bool {
+        previewWindowKeys ?? (windowLayouts.isEnabled && windowLayouts.shortcutsEnabled)
+    }
+
+    /// A yes switches window layouts on as well: the keys are part of it,
+    /// and a key switched on inside an add-on that is off would do nothing.
+    func setWindowKeysEnabled(_ enabled: Bool) {
+        if enabled { windowLayouts.isEnabled = true }
+        windowLayouts.shortcutsEnabled = enabled
+    }
+
+    /// One of the keys, as a sample for the keycap: the left half's.
+    var windowKeyName: String {
+        let action = WindowLayoutAction.layout(.leftHalf)
+        let binding = previewWindowKeys == nil ? windowLayouts.shortcuts[action] : nil
+        return (binding ?? action.defaultShortcut).displayName
+    }
+
+    /// The keys move windows only with Accessibility, which setup otherwise
+    /// never asks for (its macOS warning reads like a security alarm). Asked
+    /// in the permissions step only for somebody who turned the keys on.
+    var asksForWindowAccess: Bool { windowKeysEnabled }
+
+    func readCanMoveWindows() -> Bool { previewCanMoveWindows ?? WindowMover.canMove }
+
+    func allowWindowAccess() { PermissionSwitch.allowAccessibility() }
 
     var dictationEnabled: Bool { dictation.isEnabled }
     /// Turning it on here also starts the speech model downloading, which is the
@@ -415,4 +472,48 @@ final class OnboardingModel {
     }
 
     func revealNotch() { onReveal?() }
+
+    /// How to open the notch again, for the last step: resting the pointer
+    /// only while "Open on hover" is on, a click always (review SET-07).
+    var reopenSentence: String {
+        OnboardingAgentText.reopen(opensOnHover: Defaults.bool(PeekDwell.settingKey, default: PeekDwell.onByDefault))
+    }
+
+    /// The voice model's one download, said while it is still to come
+    /// (review LEAD-01). It starts by itself 30 seconds after the first
+    /// launch, usually while setup is still up. Settable so the state
+    /// gallery draws it whatever this Mac has.
+    var previewVoiceDownload: Bool?
+
+    var voiceDownloadNote: String? {
+        if let previewVoiceDownload {
+            return OnboardingAgentText.voiceDownload(installed: false, wanted: previewVoiceDownload)
+        }
+        return OnboardingAgentText.voiceDownload(installed: CallVoiceModel.isInstalled,
+                                                 wanted: CallVoiceDownload.wantedNow())
+    }
+
+    // MARK: - Nowhere to show the notch
+
+    /// Whether the notch has a screen to be drawn on. The window version of
+    /// setup is only shown when it has none (the lid shut, "Show on the main
+    /// display" off and the external display switch off), so the window says
+    /// so and offers the switch rather than pointing at a notch that is not
+    /// there (review SET-15). Read through `settings` so the window redraws
+    /// when the switch is turned on. Settable for the state gallery.
+    var previewHasNotchScreen: Bool?
+
+    var hasNotchScreen: Bool {
+        if let previewHasNotchScreen { return previewHasNotchScreen }
+        _ = settings.followsMainDisplay
+        _ = settings.showsOnExternalWhenClosed
+        return NotchScreen.target != nil
+    }
+
+    /// "Show it on the main display": the switch on General that puts the
+    /// notch on the main display whatever the lid, then the notch itself.
+    func showOnMainDisplay() {
+        settings.followsMainDisplay = true
+        revealNotch()
+    }
 }

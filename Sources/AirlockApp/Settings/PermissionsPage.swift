@@ -30,13 +30,14 @@ struct PermissionFacts: Equatable {
     /// saying (macOS didn't show its question, say).
     var calendarNote: String?
 
-    /// What is still to allow, by name, for the line under "Ask for
-    /// everything". Restricted rows are left out: nothing anyone here does
+    /// What is still to allow, by name, for the line under "Ask for what
+    /// Airlock uses": what the sweep asks for (`PermissionSweep`), so never
+    /// Accessibility. Restricted rows are left out: nothing anyone here does
     /// can allow them, and they say so on their own row.
     var missing: [String] {
         let names: [(String, DiagnosticsReport.PermissionState)] = [
             (String(localized: "Microphone"), microphone), (String(localized: "Calendar"), calendar),
-            (String(localized: "Input Monitoring"), inputMonitoring), (String(localized: "Accessibility"), accessibility),
+            (String(localized: "Input Monitoring"), inputMonitoring),
         ]
         return names.filter { $0.1 != .allowed && $0.1 != .restricted }.map(\.0)
     }
@@ -125,6 +126,7 @@ struct PermissionsPage: View {
     var askedForInputMonitoring = false
     var actions = PermissionActions()
     @State var moreOptions = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         LookPage(String(localized: "Permissions"), subtitle: String(localized: "What macOS lets Airlock do. Nothing here is required."),
@@ -144,16 +146,18 @@ struct PermissionsPage: View {
             // had not met yet.
             LookNote("Airlock never asks for a permission on launch. Each one is asked for when you add the feature that needs it, or the first time it is used, so saying no only ever costs you that one feature.")
             LookNote("macOS gives these to an app, not to a person, so each one has to be allowed once. Every feature that needs one simply stays off until you turn it on.")
-            LookNote("Ask for everything asks for each in turn, one at a time. Accessibility and Input Monitoring can only be switched on by you, in System Settings — it takes you there.")
+            LookNote("Ask for what Airlock uses asks for the microphone, the calendar and Input Monitoring, one at a time. Input Monitoring can only be switched on by you, in System Settings — it takes you there.")
+            LookNote("Accessibility is left out of it. macOS warns about it in strong words, and Airlock works without it, so it is only asked for from its own row.")
 
             LookGroupLabel("What each one is for")
             LookNote("Calendar shows your next meetings in the notch, with one-click join links. Read-only, and only the calendars you pick.")
-            LookNote("Microphone: hold your dictation key and speak. Audio is turned into text on this Mac and never leaves it.")
+            LookNote("Microphone: hold your dictation key and speak, and on a call it hears your side. The sound is turned into text on this Mac and never leaves it.")
             // Its own row, because it is its own permission. The Accessibility
             // row used to claim both jobs, and a user whose hold key did
             // nothing was sent to a pane where Airlock was already allowed.
             LookNote("Input Monitoring lets Airlock notice the dictation key you hold. It reads that a key went down and nothing else — nothing you type.")
-            LookNote("Accessibility types your dictation into whatever app you are in, and reads where the cursor is so it knows there is somewhere to type. It also lets the notch tell when an app is full screen, so it can step aside.")
+            LookNote("Accessibility types your dictation into whatever app you are in, and reads where the cursor is so it knows there is somewhere to type. Window layouts need it to move windows.")
+            LookNote("Screen & System Audio Recording hears the other side of a call, so call notes have both voices, and lets Screenshot and Record capture your screen. macOS only shows whether the audio half works when a call starts, so the row says how your last call went instead of showing a tick.")
             LookNote("Automation: jumping back to your terminal, and playing or pausing Spotify or Music, need macOS's permission to control that app. macOS asks the first time each one happens — say OK and it works from then on. Airlock can't see the answer until then, so there is no tick.")
         }
     }
@@ -171,9 +175,13 @@ struct PermissionsPage: View {
     // With nothing left to ask for, the bright button would be asking you to
     // press something that does nothing, so the row says it is all set.
     private var sweepRow: some View {
-        LookRow("Ask for everything Airlock uses", subtitle: sweepSubtitle) {
+        LookRow("Ask for what Airlock uses", subtitle: sweepSubtitle) {
             if allSet {
-                LookStatus(ok: true, text: String(localized: "All allowed"))
+                // "All allowed" only when it is: Accessibility is not the
+                // sweep's to ask, and its row below may still say no.
+                LookStatus(ok: true, text: facts.accessibility == .allowed
+                           ? String(localized: "All allowed") : String(localized: "Done"))
+                    .transition(Motion.confirm.transition(reduceMotion: reduceMotion))
             } else {
                 LookButton(sweep == .asking ? "Asking…" : "Ask", prominent: true) {
                     actions.askForEverything()
@@ -181,13 +189,14 @@ struct PermissionsPage: View {
                 .disabled(sweep == .asking)
             }
         }
+        .animation(Motion.confirm.animation(reduceMotion: reduceMotion), value: allSet)
     }
 
     private var allSet: Bool { sweep != .asking && facts.missing.isEmpty }
 
     private var sweepSubtitle: String {
         if allSet { return String(localized: "Nothing left to ask for") }
-        guard sweep == .ran else { return String(localized: "One at a time, each in turn") }
+        guard sweep == .ran else { return String(localized: "One at a time. Accessibility has its own row") }
         // Named, because "some permissions are still missing" is the kind of
         // message that sends somebody back through every row to find out which.
         return String(localized: "Still to allow by hand: \(facts.missing.formatted(.list(type: .and))).")
@@ -291,7 +300,7 @@ struct PermissionsPage: View {
     // MARK: Accessibility
 
     @ViewBuilder private var accessibilityRows: some View {
-        PermissionStatusRow(name: String(localized: "Accessibility"), purpose: String(localized: "Types your dictation, and steps aside for full screen"),
+        PermissionStatusRow(name: String(localized: "Accessibility"), purpose: String(localized: "Types your dictation, and moves windows"),
                             state: facts.accessibility, canTellTurnedOff: false) {
             if facts.accessibility != .allowed {
                 // Allow as on the row above: it asks, which puts Airlock in
@@ -307,7 +316,7 @@ struct PermissionsPage: View {
             } else {
                 // What refusing COSTS, which is the half a permission row
                 // usually leaves out. This one degrades rather than breaks.
-                LookNote("Without it, dictation still listens — it just puts your words on the clipboard instead of typing them. And the notch stays on top of full-screen apps. Allow opens the list in System Settings.")
+                LookNote("Without it, dictation still listens — it just puts your words on the clipboard instead of typing them. And window layouts can't move windows. Allow opens the list in System Settings.")
             }
             PermissionFixRow(kind: .accessibility, brief: firstFix != .accessibility)
         }
@@ -403,6 +412,10 @@ private struct PermissionStatusRow<Action: View>: View {
                     .font(Theme.chrome(11.5))
                     .foregroundStyle(colour)
                     .fixedSize()
+                    // A permission turning on, usually while somebody is in
+                    // System Settings: it settles when they look back
+                    // (motion item 6).
+                    .confirmSettle(when: state == .allowed)
                 action()
             }
         }

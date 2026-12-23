@@ -70,15 +70,54 @@ final class TitleOnlyTests: XCTestCase {
 
     func testFreeIsToldNotesAreOnPro() {
         XCTAssertEqual(MeetingFiles.titleOnlyLines(writer(.free, why: .plan))?.headline, MeetingFiles.notesOnPro)
-        let overdue = PlanSnapshot(plan: .pro, isPaid: false)
-        XCTAssertEqual(MeetingFiles.titleOnlyLines(writer(overdue, why: .plan))?.headline, MeetingFiles.notesOnPro)
+    }
+
+    /// PLAN-05: a Pro subscriber whose payment is late is on Pro, so the
+    /// page must not tell them notes are on Pro. It says what stopped and
+    /// until when, and sells nothing.
+    func testALatePaymentIsToldNotesArePausedNotSoldPro() throws {
+        let overdue = PlanSnapshot(plan: .pro, isPaid: false, paymentLate: true)
+        let said = try XCTUnwrap(MeetingFiles.titleOnlyLines(writer(overdue, why: .plan)))
+        XCTAssertEqual(said.headline, MeetingFiles.notesPausedForPayment)
+        XCTAssertEqual(said.detail, MeetingFiles.notesPausedForPaymentDetail)
+        XCTAssertFalse(said.headline.contains("on Pro"))
+        XCTAssertFalse(said.detail.contains("Pro"))
+        XCTAssertFalse(MeetingFiles.saysNotesOnPro(said.headline), "no Pro card or upsell for it in the window")
+    }
+
+    /// Only an overdue licence is a late payment: a trial from before plans
+    /// is just as unpaid and still reads notes are on Pro.
+    func testOnlyAnOverdueLicenceIsALatePayment() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let license = License(id: "lic_1", email: "a@b.com", product: "airlock", period: .yearly,
+                              issued: now, renewsAt: now, checkBy: now)
+        XCTAssertTrue(Entitlement.overdue(license).snapshot.paymentLate)
+        XCTAssertFalse(Entitlement.overdue(license).snapshot.isPaid)
+        XCTAssertFalse(PlanSnapshot.trial.paymentLate)
+        XCTAssertFalse(Entitlement.grace(license).snapshot.paymentLate)
+        XCTAssertFalse(Entitlement.licensed(license).snapshot.paymentLate)
+        XCTAssertFalse(Entitlement.free.snapshot.paymentLate)
+        XCTAssertEqual(MeetingFiles.titleOnlyLines(writer(.trial, why: .plan))?.headline, MeetingFiles.notesOnPro)
+    }
+
+    /// Kept with the call: written only when true, so a snapshot saved
+    /// before it existed reads as on time, and one saved now reads back.
+    func testALatePaymentIsKeptWithTheCall() throws {
+        let late = PlanSnapshot(plan: .pro, isPaid: false, paymentLate: true)
+        let back = try JSONDecoder().decode(PlanSnapshot.self, from: JSONEncoder().encode(late))
+        XCTAssertEqual(back, late)
+        let old = try JSONDecoder().decode(PlanSnapshot.self, from: Data(#"{"plan":"pro","isPaid":false}"#.utf8))
+        XCTAssertEqual(old, .trial)
+        let written = String(decoding: try JSONEncoder().encode(PlanSnapshot.trial), as: UTF8.self)
+        XCTAssertFalse(written.contains("paymentLate"), written)
     }
 
     func testNotesOnlineSwitchedOffSaysHowToSwitchThemOn() {
         let pro = PlanSnapshot(plan: .pro, isPaid: true)
         let said = MeetingFiles.titleOnlyLines(writer(pro, why: .setting))
         XCTAssertEqual(said?.headline, MeetingFiles.notesOnlineOff)
-        XCTAssertTrue(said?.detail.contains("Settings › Voice") == true)
+        XCTAssertTrue(said?.detail.contains("Settings › Meeting notes") == true)
+        XCTAssertFalse(said?.detail.contains("Settings › Voice") == true, "there is no Voice page any more")
     }
 
     /// Lifetime's Mac writes them, notes still coming say so their own way,

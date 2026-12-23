@@ -102,6 +102,7 @@ struct ShelfView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(look.accent)
                 .widgetAccentable()
+                .accessibilityHidden(true)
             Text(DeskShelfWords.title).font(DeskType.title(14)).lineLimit(1)
             Spacer(minLength: 4)
             if shelf.isOn, shelf.count > 0 {

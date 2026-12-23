@@ -13,6 +13,17 @@ public enum PolicyVerdict: Sendable, Equatable {
 public struct GateDecision: Sendable, Equatable {
     public let verdict: PolicyVerdict
     public let askTimeout: TimeInterval
+    /// For a deny: the file the rule is in, so the agent and the row can say
+    /// where it came from. A project's own folder can deny things too, and a
+    /// rule nobody can find in their own files reads as Airlock misbehaving.
+    public let denyingFile: PolicyStore.RuleFile?
+
+    public init(verdict: PolicyVerdict, askTimeout: TimeInterval,
+                denyingFile: PolicyStore.RuleFile? = nil) {
+        self.verdict = verdict
+        self.askTimeout = askTimeout
+        self.denyingFile = denyingFile
+    }
 }
 
 /// Evaluates permission requests against the merged policy.
@@ -38,9 +49,15 @@ public struct PolicyEngine: Sendable {
             // command pattern off the user's machine.
             Log.policy.error("\(problem, privacy: .private)")
         }
+        let verdict = Self.evaluate(request, policy: result.policy)
+        var denyingFile: PolicyStore.RuleFile?
+        if case .deny = verdict {
+            denyingFile = store.denyingFile(for: request, projectRoot: projectRoot)
+        }
         return GateDecision(
-            verdict: Self.evaluate(request, policy: result.policy),
-            askTimeout: result.policy.askTimeout ?? Policy.defaultAskTimeout
+            verdict: verdict,
+            askTimeout: result.policy.askTimeout ?? Policy.defaultAskTimeout,
+            denyingFile: denyingFile
         )
     }
 

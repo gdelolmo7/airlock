@@ -1,3 +1,4 @@
+import AirlockTestSupport
 import XCTest
 @testable import AirlockCore
 
@@ -89,23 +90,19 @@ final class AddOnTests: XCTestCase {
     private let startedKey = "onboarding.resumeStep"
     private let markerKey = "whatsNew.lastSeenVersion"
     private let baseKey = "widget.system.enabled"
-
-    private func scratchDefaults() -> (UserDefaults, String) {
-        let suite = "airlock.addon-seed-tests.\(UUID().uuidString)"
-        return (UserDefaults(suiteName: suite)!, suite)
-    }
+    private let offKey = "windowLayouts.shortcuts"
 
     private func run(_ defaults: UserDefaults) -> AddOnSeed.Decision {
         AddOnSeed.run(in: defaults, switchKeys: switches, setupFinishedKey: finishedKey,
                       setupStartedKey: startedKey, launchMarkerKeys: [markerKey],
-                      baseOnKeys: [baseKey])
+                      baseOnKeys: [baseKey], baseOffKeys: [offKey])
     }
 
     /// Every add-on starts on by its own model's default, so a fresh install
     /// writes none of their keys; only the base app's This Mac is switched on.
     func testAFreshInstallLeavesEveryAddOnOnAndSwitchesThisMacOn() {
-        let (defaults, suite) = scratchDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = TestDefaults("AddOnTests")
+        let defaults = store.defaults
 
         XCTAssertEqual(run(defaults), .freshInstall)
         for key in switches {
@@ -115,14 +112,41 @@ final class AddOnTests: XCTestCase {
         XCTAssertEqual(defaults.object(forKey: AddOnSeed.sentinelKey) as? Bool, true)
     }
 
+    /// A part whose model defaults to on but that a new Mac starts without
+    /// (the window layout keys, review WID-06) is written off, once.
+    func testAFreshInstallSwitchesTheBaseOffKeysOff() {
+        let defaultsStore = TestDefaults("AddOnTests")
+        let defaults = defaultsStore.defaults
+
+        XCTAssertEqual(run(defaults), .freshInstall)
+        XCTAssertEqual(defaults.object(forKey: offKey) as? Bool, false)
+    }
+
+    /// Somebody who already has Airlock keeps the keys they have: nothing is
+    /// taken away by an update, and a later launch never writes it again.
+    func testTheBaseOffKeysAreNeverWrittenForAnExistingInstallOrTwice() {
+        let existingStore = TestDefaults("AddOnTests")
+        let existing = existingStore.defaults
+        existing.set(true, forKey: finishedKey)
+        XCTAssertEqual(run(existing), .existingInstall)
+        XCTAssertNil(existing.object(forKey: offKey), "an update keeps its keys on")
+
+        let freshStore = TestDefaults("AddOnTests")
+        let fresh = freshStore.defaults
+        XCTAssertEqual(run(fresh), .freshInstall)
+        fresh.set(true, forKey: offKey) // turned on in setup
+        XCTAssertEqual(run(fresh), .alreadyRan)
+        XCTAssertEqual(fresh.object(forKey: offKey) as? Bool, true, "a yes in setup stays a yes")
+    }
+
     func testAnExistingInstallIsMarkedAndOtherwiseUntouched() {
         for setUp in [{ (d: UserDefaults) in d.set(true, forKey: self.finishedKey) },
                       { (d: UserDefaults) in d.set("agents", forKey: self.startedKey) },
                       { (d: UserDefaults) in d.set(true, forKey: "widget.clipboard.enabled") },
                       { (d: UserDefaults) in d.set(false, forKey: "dictation.enabled") },
                       { (d: UserDefaults) in d.set("1.2.0", forKey: self.markerKey) }] {
-            let (defaults, suite) = scratchDefaults()
-            defer { defaults.removePersistentDomain(forName: suite) }
+            let store = TestDefaults("AddOnTests")
+            let (defaults, suite) = (store.defaults, store.name)
             setUp(defaults)
             let before = defaults.persistentDomain(forName: suite) ?? [:]
 
@@ -137,8 +161,8 @@ final class AddOnTests: XCTestCase {
     /// The second launch of a fresh install, after its owner switched This
     /// Mac off and the key went away, must not switch it on again.
     func testRunsOnce() {
-        let (defaults, suite) = scratchDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = TestDefaults("AddOnTests")
+        let defaults = store.defaults
 
         XCTAssertEqual(run(defaults), .freshInstall)
         defaults.removeObject(forKey: baseKey)

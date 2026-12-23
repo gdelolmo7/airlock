@@ -155,7 +155,7 @@ case "reissue":
     }
     let license = License(id: old.id, email: old.email, product: old.product, period: old.period,
                           issued: Date(), renewsAt: old.renewsAt, checkBy: old.checkBy,
-                          ref: old.ref, machine: old.machine, plan: plan ?? old.plan)
+                          ref: old.ref, machine: old.machine, plan: plan ?? old.plan, status: old.status)
     FileHandle.standardError.write(Data("\(old.id): \(old.plan.rawValue) → \(license.plan.rawValue)\n".utf8))
     print(try sign(license, with: signer))
 
@@ -166,11 +166,11 @@ case "check":
         // Authenticity and entitlement are separate answers, and support needs
         // both: "is this key real" and "does it currently work".
         let state: String
-        switch Entitlement.resolve(verdict: .valid(license), trialStarted: license.issued) {
+        switch Entitlement.resolve(verdict: .valid(license)) {
         case .licensed: state = "active"
         case .grace: state = "in grace — silent, still working"
         case .overdue: state = "overdue — working, asking"
-        case .free, .trialing: state = "Free"
+        case .free: state = "Free"
         }
         print("""
         ✓ genuine · \(license.plan.rawValue) · \(license.period.rawValue) · \(license.email) · \(license.id)

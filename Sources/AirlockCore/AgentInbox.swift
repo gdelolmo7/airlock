@@ -35,7 +35,6 @@ public enum AgentInbox {
         if let request = session.pendingPermission {
             return request.question?.question ?? request.command ?? request.summary
         }
-        if let ask = SessionCardText.terminalAsk(of: session) { return ask.subject }
         return SessionCardText.activity(of: session) ?? session.lastResponse ?? session.lastPrompt
     }
 

@@ -18,23 +18,55 @@ public enum TrayIngestGesture: Equatable, Sendable {
     case handoff
 
     /// The one place a pointer drag becomes a gesture, for BOTH of the app's
-    /// drop seams — the AppKit catcher over the cutout and the SwiftUI target
-    /// on the open panel. They had a rule each, and the rules disagreed.
+    /// drop seams — the AppKit catcher over the cutout (and the drop box) and
+    /// the SwiftUI target on the open panel. They had a rule each, and the
+    /// rules disagreed: the same drag moved the file onto the closed notch and
+    /// copied it onto the open Shelf tab (review WID-02).
+    ///
+    /// **One behaviour, the person's choice** (the owner, 2026-12-21: moving
+    /// is the default, copying a setting, `ShelfDropMode`). `dropsCopy` is that
+    /// setting, and with it on every drag copies.
     ///
     /// `sourceAllowsMove` is the drag source's operation mask, and `nil` means
-    /// the seam cannot see one: SwiftUI's `DropInfo` exposes no mask, so the
-    /// panel is asking about a drag whose source may never have offered a move
-    /// at all. **Unknown is copy.** Two reasons, and the second is the one that
-    /// settles it: the badge under the cursor has to be what actually happens
-    /// to the file, and a move made on an assumption is the single mistake the
-    /// shelf can make that leaves the original nowhere the user put it.
+    /// the seam cannot see one: SwiftUI's `DropInfo` exposes no mask. Unknown
+    /// now follows the setting like everything else, because the open Shelf
+    /// tab copying while the notch above it moved was the bigger surprise. A
+    /// source that SAYS it won't give the file up (a mask without `.move`) is
+    /// still copied: that is known, not assumed.
     ///
     /// `optionHeld` is the live keyboard state, which is the right question for
-    /// a drag in flight. It cannot rescue a `nil` mask and is not meant to —
-    /// Option only ever narrows a move to a copy, never the other way.
-    public static func fromPointerDrag(sourceAllowsMove: Bool?,
-                                       optionHeld: Bool) -> TrayIngestGesture {
-        .drag(allowsMove: (sourceAllowsMove ?? false) && !optionHeld)
+    /// a drag in flight. Option only ever narrows a move to a copy, never the
+    /// other way, the same escape hatch Finder gives.
+    public static func fromPointerDrag(sourceAllowsMove: Bool?, optionHeld: Bool,
+                                       dropsCopy: Bool) -> TrayIngestGesture {
+        .drag(allowsMove: !dropsCopy && !optionHeld && (sourceAllowsMove ?? true))
+    }
+}
+
+/// What a file dropped on the shelf does to the original: the setting in
+/// Settings › Shelf, "When you drop a file". Both ways of dropping follow it
+/// (`TrayIngestGesture.fromPointerDrag`). Formats and actions in the drop box
+/// make a NEW file whatever it says and never touch the original.
+public enum ShelfDropMode: String, CaseIterable, Sendable {
+    /// The file leaves the folder it was dragged out of, as dragging it into
+    /// a folder would. The default (the owner, 2026-12-21).
+    case move
+    /// The original stays where it was, and the shelf gets a copy.
+    case copy
+
+    /// The UserDefaults key. Absent is `.move`.
+    public static let key = "tray.dropCopies"
+
+    public init(dropsCopy: Bool) { self = dropsCopy ? .copy : .move }
+
+    public var dropsCopy: Bool { self == .copy }
+
+    /// The setting's choices, as the menu shows them.
+    public var title: String {
+        switch self {
+        case .move: String(localized: "Move it to the shelf")
+        case .copy: String(localized: "Copy it")
+        }
     }
 }
 
@@ -182,11 +214,21 @@ public struct TrayIngestResult: Equatable, Sendable {
     /// had to be copied because its source would not give it up still arrived,
     /// and a drop that ends with the file in both places is a success.
     public let added: Int
+    /// How many of `added` were moved, leaving their folder: the rest were
+    /// copied, by the gesture or because the source would not give them up.
+    /// Said by the drop box ("Moved to the shelf" / "Copied to the shelf").
+    public let moved: Int
     public let failures: [Failure]
+    /// Files the person stopped with the x on their tile before they
+    /// arrived (review WID-04). Neither added nor failed: nothing of them is
+    /// on the shelf and the originals are where they were.
+    public let stopped: Int
 
-    public init(added: Int, failures: [Failure]) {
+    public init(added: Int, moved: Int = 0, failures: [Failure], stopped: Int = 0) {
         self.added = added
+        self.moved = moved
         self.failures = failures
+        self.stopped = stopped
     }
 
     /// What the tray says out loud, and `nil` when there is nothing to say —
@@ -199,9 +241,9 @@ public struct TrayIngestResult: Equatable, Sendable {
     public var message: String? {
         guard let first = failures.first else { return nil }
         if failures.count == 1 {
-            return String(localized: "\(first.name) couldn't go on the Shelf. \(first.reason)")
+            return String(localized: "\(first.name) couldn't go on the shelf. \(first.reason)")
         }
-        return String(localized: "\(failures.count) items couldn't go on the Shelf. \(first.reason)")
+        return String(localized: "\(failures.count) items couldn't go on the shelf. \(first.reason)")
     }
 }
 

@@ -254,4 +254,44 @@ public enum KeepAwakeTimer {
     /// news as the battery cutoff's line, kept until seen by the same rule
     /// (`KeepAwakePolicy.keepsStoppedNotice`).
     public static let endedMessage = String(localized: "Keep awake ended. Your Mac can sleep again.")
+
+    // MARK: - Across a restart
+
+    /// The switch's hold as written down, so a relaunch picks it up again.
+    ///
+    /// The hold itself is an assertion owned by the process, so an update's
+    /// relaunch, a crash or a quit let it go, and the Mac fell asleep in the
+    /// middle of "Until 08:00" with nothing said.
+    public struct SavedHold: Codable, Equatable, Sendable {
+        /// Nil for "Until I turn it off".
+        public var until: Date?
+        /// When the hold was given its end, for `hasEnded`'s backwards-clock
+        /// check.
+        public var since: Date
+
+        public init(until: Date?, since: Date) {
+            self.until = until
+            self.since = since
+        }
+    }
+
+    /// What a launch does with a saved hold.
+    public enum Resume: Equatable, Sendable {
+        /// Nothing was held when the last run ended.
+        case nothing
+        /// Take the hold again, with the end it had (nil: no end).
+        case hold(until: Date?, since: Date)
+        /// The end passed while Airlock was not running: say so with the
+        /// same quiet line a hold that ends while running gets.
+        case ended
+    }
+
+    /// Whether a hold saved by the last run is still owed.
+    public static func resume(_ saved: SavedHold?, now: Date) -> Resume {
+        guard let saved else { return .nothing }
+        if let until = saved.until, hasEnded(deadline: until, startedAt: saved.since, now: now) {
+            return .ended
+        }
+        return .hold(until: saved.until, since: saved.since)
+    }
 }

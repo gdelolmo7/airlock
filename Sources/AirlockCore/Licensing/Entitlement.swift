@@ -2,7 +2,7 @@ import Foundation
 
 /// What this copy of Airlock is entitled to right now.
 ///
-/// One place where the licence, the trial and the clock become a single answer,
+/// One place where the licence and the clock become a single answer,
 /// because the alternative is that question being asked slightly differently in
 /// the panel, in Settings and at launch — and disagreeing.
 ///
@@ -13,14 +13,15 @@ import Foundation
 /// does less than that: a paid plan keeps working through its grace window,
 /// and past it keeps its plan and asks.
 public enum Entitlement: Equatable, Sendable {
-    /// On Free: no licence, and no trial from before plans with days left. A
-    /// new install starts here, with no card and no countdown, and a trial
-    /// that runs out, a subscription that ends and a key that no longer checks
-    /// out all come back here. Nothing locks.
+    /// On Free: no licence. A new install starts here, with no card and no
+    /// countdown, and a subscription that ends and a key that no longer
+    /// checks out both come back here. Nothing locks.
+    ///
+    /// There is no trial state any more (review PLAN-19): no trial has
+    /// started since 2026-10-15, so the last one ended by 2026-10-29. A Mac
+    /// with an old trial marker is on Free, and is told once that its trial
+    /// ended (`PlanBefore`, `FreeCard`).
     case free
-    /// A trial that started before plans existed, honoured to its end:
-    /// everything Pro has, notes written on the Mac. No new trial ever starts.
-    case trialing(daysRemaining: Int)
     /// Paid and in date.
     case licensed(License)
     /// `renewsAt` has passed without a successful refresh, `checkBy` has not.
@@ -30,21 +31,22 @@ public enum Entitlement: Equatable, Sendable {
     /// Past `checkBy`. Keeps its plan; asks every time the island opens.
     case overdue(License)
 
-    /// The plan this entitlement is on. A trial from before plans has everything Pro has; a
-    /// licence has the plan it paid for, overdue included, because a payment
+    /// The plan this entitlement is on. A licence has the plan it paid for, overdue included, because a payment
     /// problem is never a downgrade until the server says the subscription
     /// has ended.
     public var plan: AirlockPlan {
         switch self {
         case .free: .free
-        case .trialing: .pro
         case .licensed(let license), .grace(let license), .overdue(let license):
             AirlockPlan(license.plan)
         }
     }
 
     /// The plan as it stands now, to keep with whatever starts now.
-    public var snapshot: PlanSnapshot { PlanSnapshot(plan: plan, isPaid: isPaid) }
+    public var snapshot: PlanSnapshot {
+        if case .overdue = self { return PlanSnapshot(plan: plan, isPaid: false, paymentLate: true) }
+        return PlanSnapshot(plan: plan, isPaid: isPaid)
+    }
 
     /// What this entitlement may do. Asked at the moment of use.
     public var limits: PlanLimits { snapshot.limits }
@@ -55,27 +57,33 @@ public enum Entitlement: Equatable, Sendable {
     public var isPaid: Bool {
         switch self {
         case .licensed, .grace: return true
-        case .free, .trialing, .overdue: return false
+        case .free, .overdue: return false
         }
+    }
+
+    /// Past `checkBy` with no newer key: the Mac couldn't confirm the
+    /// payment. Calls on Pro wait for their notes until it can
+    /// (`CloudNotesRoute.Reason.paymentLate`).
+    public var isOverdue: Bool {
+        if case .overdue = self { return true }
+        return false
     }
 
     public var license: License? {
         switch self {
         case .licensed(let license), .grace(let license), .overdue(let license):
             return license
-        case .free, .trialing:
+        case .free:
             return nil
         }
     }
 
     /// `verdict` is whatever a stored licence key proved, or nil when there is
-    /// none. `trialStarted` is when a trial began on this Mac, or nil when none
-    /// ever did — and none starts any more, so every new install is nil here.
+    /// none.
     ///
     /// A key that does not check out (forged, corrupted, another Mac's) counts
     /// as no key: it never earns the benefit of the doubt a genuine licence
-    /// gets, so it lands on a trial with days left if there is one, and on Free
-    /// otherwise. It is never deleted.
+    /// gets, so it lands on Free. It is never deleted.
     /// - Parameter subscriptionEnded: the licence server was ASKED and said no.
     ///
     ///   Not "we could not reach it", not "the dates ran out" — those are
@@ -95,11 +103,15 @@ public enum Entitlement: Equatable, Sendable {
     ///   also what `terms.html` promises in writing: "Cancelling does not cut
     ///   you off immediately."
     public static func resolve(verdict: LicenseVerdict?,
-                               trialStarted: Date?,
                                now: Date = Date(),
-                               calendar: Calendar = .current,
                                subscriptionEnded: Bool = false) -> Entitlement {
         if case .valid(let license) = verdict {
+            // A key the server signed to say the subscription ENDED (refunded,
+            // or unpaid once the shop gave up on the card) is Free at once:
+            // the period it was paid up to is the period it no longer pays
+            // for. Signed, so one bad deploy can't send it; an unsigned 402
+            // still can't cut a paid period short, below.
+            if license.status?.hasEnded == true { return .free }
             // The licence outranks the flag while it is still inside its paid
             // period. A refusal cannot arrive for a subscription that has not
             // ended yet — but if one ever did, through a bug upstream, this is
@@ -109,10 +121,6 @@ public enum Entitlement: Equatable, Sendable {
             if now < license.checkBy { return .grace(license) }
             return .overdue(license)
         }
-
-        guard let trialStarted else { return .free }
-        let remaining = TrialClock.daysRemaining(started: trialStarted, now: now,
-                                                 calendar: calendar)
-        return remaining > 0 ? .trialing(daysRemaining: remaining) : .free
+        return .free
     }
 }

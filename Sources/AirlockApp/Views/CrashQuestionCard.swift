@@ -13,6 +13,11 @@ import AirlockCore
 /// covers the next one. Saying so up front keeps "Send reports" from reading
 /// as "send what just happened".
 ///
+/// **It doesn't call it a crash.** The marker it rests on
+/// (`CleanExitMarker`) can't tell a crash from a power cut or a force quit,
+/// so the card says only what is known — the last run didn't end normally —
+/// and doesn't apologise for something that may have been nobody's fault.
+///
 /// **Neither button is the default.** Return does not answer it: sending
 /// anything from the Mac is a click, never a key pressed for something else.
 ///
@@ -53,10 +58,10 @@ struct CrashQuestionCard: View {
                 .padding(.vertical, 4)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text("sorry about that")
+                Text("a quick question")
                     .font(Theme.label)
                     .foregroundStyle(Self.accent)
-                Text("Airlock quit unexpectedly")
+                Text("Airlock didn't close normally last time")
                     .font(Theme.chrome(14, .semibold))
                     .foregroundStyle(Theme.textPrimary)
             }

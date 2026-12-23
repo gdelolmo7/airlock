@@ -147,7 +147,7 @@ struct KeyMapWidget: NotchWidget {
     /// of the tab and the owner asked what it was. On Home the music and
     /// control cards are always there to yield to.
     var tab: NotchTab { .home }
-    var displayName: String { String(localized: "Shortcut map") }
+    var displayName: String { String(localized: "Shortcut tips") }
     var tier: WidgetTier { .ambient }
     var isToggleable: Bool { true }
     /// The column Home's cards are in, or it would find a side of its own
@@ -179,7 +179,7 @@ struct MediaWidget: NotchWidget {
     /// sharing a column with the console, which squeezed it into a card too
     /// narrow to be any of those things.
     var column: WidgetColumn { .full }
-    var displayName: String { String(localized: "Media (Spotify & Apple Music)") }
+    var displayName: String { String(localized: "Media (Spotify and Music)") }
     var tier: WidgetTier { .ambient }
     var isToggleable: Bool { true }
     var isEnabled: Bool {

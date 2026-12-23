@@ -6,12 +6,19 @@ public struct TerminalInfo: Codable, Sendable, Hashable {
     public var tty: String?
     public var sessionID: String?   // terminal-native id (iTerm session, tmux pane)
     public var windowTitle: String?
+    /// The tmux server's socket, from `$TMUX`, for a session inside tmux: a
+    /// server started with `-L` or `-S` is not the default one, and a `tmux`
+    /// command without it would find no such pane. Optional so older hooks
+    /// and caches still decode.
+    public var tmuxSocket: String?
 
-    public init(app: String, tty: String? = nil, sessionID: String? = nil, windowTitle: String? = nil) {
+    public init(app: String, tty: String? = nil, sessionID: String? = nil, windowTitle: String? = nil,
+                tmuxSocket: String? = nil) {
         self.app = app
         self.tty = tty
         self.sessionID = sessionID
         self.windowTitle = windowTitle
+        self.tmuxSocket = tmuxSocket
     }
 }
 
@@ -92,6 +99,12 @@ public struct AgentSession: Codable, Sendable, Identifiable, Hashable {
     /// oldest first. While any is out, a turn ending is a pause rather than a
     /// finish — see `BackgroundTask`. Optional so older caches still decode.
     public var backgroundTasks: [BackgroundTask]?
+    /// What a request handed back to the terminal was asking — its command,
+    /// or its one line — while the session still says so
+    /// (`SessionCardText.asksInItsTerminal`). The "needs you" row shows it
+    /// with where to answer; it was blank (AGT-09). Optional so older caches
+    /// still decode.
+    public var handedBackAsk: String?
 
     public init(
         id: String,

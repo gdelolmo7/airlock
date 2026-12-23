@@ -97,6 +97,6 @@ final class LicenseSeatTests: XCTestCase {
     func testSeatsDoNotChangeWhatAValidLicenceIsEntitledTo() {
         XCTAssertTrue(Entitlement.licensed(license(machine: "UUID-A")).isPaid)
         XCTAssertTrue(Entitlement.grace(license(machine: "UUID-A")).isPaid)
-        XCTAssertEqual(Entitlement.resolve(verdict: .invalid(.otherMachine), trialStarted: nil), .free)
+        XCTAssertEqual(Entitlement.resolve(verdict: .invalid(.otherMachine)), .free)
     }
 }

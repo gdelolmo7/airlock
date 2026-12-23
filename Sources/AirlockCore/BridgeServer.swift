@@ -5,8 +5,12 @@ import Foundation
 /// hand-rolled re-entrancy guards. The blocking socket I/O lives in
 /// `UnixSocketServer`; this actor only sees decoded envelopes and clean events.
 ///
-/// Permission gates flow through the policy engine first:
-///   deny rule → auto-deny · risk floor → ask · allow rule → auto-approve.
+/// Permission gates flow through the policy engine first, with the agent's
+/// own settings beside it (`AgentIntegration.ownPermissions`):
+///   Airlock deny rule → auto-deny · the agent's deny rule → left to the
+///   agent, which refuses it · risk floor → ask · Airlock allow rule →
+///   auto-approve · something the agent would run unasked → let through, no
+///   card · otherwise → ask.
 /// Gates that ask are held until the user decides or `ask_timeout` expires,
 /// at which point the hook is told to defer to the agent's own prompt. Several
 /// can wait in one session; they queue, oldest first, one card at a time.
@@ -67,6 +71,15 @@ public actor BridgeServer {
     /// two, with room to spare.
     static let allowAnswersAgainFor: TimeInterval = 120
 
+    /// Where the agents keep their own settings, read to let through what
+    /// they would run without asking. Nil reads nothing, and every call that
+    /// no Airlock rule settles gets a card, as before.
+    private let agentSettings: AgentSettingsLocations?
+    /// Calls let through on the agent's say-so lately, by session (`callKey`
+    /// and when). If the agent asks about one after all, the notch asks
+    /// instead of leaving it to the terminal — see `ingest`.
+    private var passedQuietly: [String: [(key: String, at: Date)]] = [:]
+
     /// Whether a gate that asks is held for a card at all. Holding until the
     /// app says otherwise is what every copy did before it knew its licence,
     /// and it is the right side to be wrong on: a held gate can still be
@@ -93,17 +106,30 @@ public actor BridgeServer {
     /// — and so there is exactly one, which is what makes ingest ordered.
     private var ingestTask: Task<Void, Never>?
 
+    /// What a connection must be before it is believed (AGT-18): see
+    /// `BridgeAdmission`, `AgentBinding`, `BridgeLimits`.
+    private let admission: BridgeAdmission
+    private var binding = AgentBinding()
+    private var newSessions: RateWindow
+    private var newCards: RateWindow
+
     public init(
         registry: AgentRegistry = .shared,
         path: String = SocketPath.default(),
         policy: PolicyEngine = PolicyEngine(),
-        holdLimit: TimeInterval = BridgeServer.longestHold
+        agentSettings: AgentSettingsLocations? = nil,
+        holdLimit: TimeInterval = BridgeServer.longestHold,
+        admission: BridgeAdmission = .standard()
     ) {
         (events, continuation) = AsyncStream.makeStream(of: AgentEvent.self)
         self.registry = registry
         self.policy = policy
+        self.agentSettings = agentSettings
         self.holdLimit = holdLimit
-        self.server = UnixSocketServer(path: path)
+        self.admission = admission
+        newSessions = RateWindow(limit: admission.limits.newSessionsPerMinute)
+        newCards = RateWindow(limit: admission.limits.cardsPerMinute)
+        self.server = UnixSocketServer(path: path, admission: admission)
     }
 
     public func start() throws {
@@ -230,6 +256,22 @@ public actor BridgeServer {
         connection.close()
     }
 
+    /// The session's quiet passes still young enough to be asked about.
+    private func recentQuietPasses(_ sessionID: String) -> [(key: String, at: Date)] {
+        let now = Date()
+        return (passedQuietly[sessionID] ?? []).filter { now.timeIntervalSince($0.at) < Self.allowAnswersAgainFor }
+    }
+
+    /// Whether `key` was let through lately; it is then forgotten, so one
+    /// pass turns into one card at most.
+    private func takeQuietPass(_ key: String, sessionID: String) -> Bool {
+        var recent = recentQuietPasses(sessionID)
+        defer { passedQuietly[sessionID] = recent.isEmpty ? nil : recent }
+        guard let index = recent.firstIndex(where: { $0.key == key }) else { return false }
+        recent.remove(at: index)
+        return true
+    }
+
     /// The session's Allows still young enough to answer Claude asking again.
     private func recentAllows(_ sessionID: String) -> [(key: String, at: Date)] {
         let now = Date()
@@ -263,6 +305,8 @@ public actor BridgeServer {
     public func sessionEnded(_ sessionID: String) {
         releaseSession(sessionID)
         allowed[sessionID] = nil
+        passedQuietly[sessionID] = nil
+        binding.forget(sessionID)
     }
 
     /// A session was replaced by another in the same terminal (`/clear`, a
@@ -270,6 +314,8 @@ public actor BridgeServer {
     public func sessionSuperseded(_ sessionID: String) {
         releaseSession(sessionID)
         allowed[sessionID] = nil
+        passedQuietly[sessionID] = nil
+        binding.forget(sessionID)
     }
 
     // MARK: - Ingest
@@ -296,19 +342,28 @@ public actor BridgeServer {
             return
         }
 
+        // Decoders read the payload alone; the agent number in the context is
+        // replaced below by the one that may be believed.
         let context = HookContext(
             source: payload.source,
             cwd: payload.cwd,
             terminal: payload.terminal,
-            agentPID: payload.agentPID,
+            agentPID: nil,
             receivedAt: payload.receivedAt
         )
         var decoded = (try? integration.decodeEvents(from: payload.payload, context: context)) ?? []
 
+        guard let agentPID = admit(decoded, payload: payload, from: connection) else {
+            // Nothing is said back: the hook reads that as no answer, and the
+            // agent goes on as if Airlock were not running.
+            connection.close()
+            return
+        }
+
         // Transport-level enrichment: every hook invocation refreshes the
         // session's jump/liveness handle (TTY + agent PID), whatever the agent.
         // Idempotent under the reducer's merge; agent decoders stay vendor-only.
-        if let first = decoded.first, payload.agentPID != nil || payload.terminal?.tty != nil {
+        if let first = decoded.first, agentPID != nil || payload.terminal?.tty != nil {
             decoded.insert(AgentEvent(
                 sessionID: first.sessionID,
                 agent: first.agent,
@@ -317,13 +372,21 @@ public actor BridgeServer {
                 kind: .jumpTargetUpdated(JumpTarget(
                     terminalApp: payload.terminal?.app,
                     tty: payload.terminal?.tty,
-                    agentPID: payload.agentPID
+                    agentPID: agentPID
                 ))
             ), at: 0)
         }
 
         if let again = decoded.last, case let .permissionAskedAgain(request) = again.kind {
             for event in decoded.dropLast() { emit(event) }
+            // A call let through because the agent would not ask — and it is
+            // asking. Whatever Airlock misread, the person sees a card rather
+            // than a prompt in a terminal they may not be looking at.
+            if payload.wantsDirective, takeQuietPass(request.callKey, sessionID: again.sessionID) {
+                decide(request, gateEvent: again.replacing(kind: .permissionRequested(request)),
+                       connection: connection, payload: payload, integration: nil)
+                return
+            }
             answerAgain(request, sessionID: again.sessionID, wantsDirective: payload.wantsDirective,
                         connection: connection)
             return
@@ -347,8 +410,30 @@ public actor BridgeServer {
         }
 
         for event in decoded.dropLast() { emit(event) }
+        decide(request, gateEvent: gateEvent, connection: connection, payload: payload, integration: integration)
+    }
 
+    /// Settle a gate by rule, let it through, or hold it for a card.
+    /// `integration` is whose own settings to consult; nil consults none,
+    /// for a call the agent has just asked about after all.
+    private func decide(_ request: PermissionRequest, gateEvent: AgentEvent, connection: ClientConnection,
+                        payload: HookPayload, integration: (any AgentIntegration)?) {
         let decision = policy.plan(for: request, projectRoot: payload.cwd)
+        let own: OwnPermissionVerdict = agentSettings.flatMap { settings in
+            integration?.ownPermissions(for: request, settings: settings)
+        } ?? .wouldAsk
+        // The agent's own deny rules hold whatever a hook answers, so a card
+        // would ask a question whose Allow changes nothing. Left to the agent,
+        // which refuses it in its own words. Checked before Airlock's allow
+        // rules and the floor: both of those can only say yes or ask.
+        if case let .refused(rule) = own, !decision.verdict.isDeny {
+            connection.send(.directive(HookDirective(action: .deferToAgent)))
+            connection.close()
+            let refused = request.refusal ?? request.command ?? request.summary
+            emit(gateEvent.replacing(kind: .activity(summary: String(localized: "Refused by \(gateEvent.agent.displayName)'s own settings · \(refused)"))))
+            Log.policy.info("Left to the agent's own deny rule \(rule, privacy: .private)")
+            return
+        }
         // The call in words, not the card's headline: nobody was asked, so
         // "Auto-approved · Allow Trello: write card?" would be a question
         // answered in the same breath. Not the raw command either — that is
@@ -364,19 +449,39 @@ public actor BridgeServer {
                                        decidedAt: Date()))
 
         case .deny(let rule):
-            connection.send(.directive(.denied(byRule: rule)))
+            connection.send(.directive(.denied(byRule: rule, in: decision.denyingFile)))
             connection.close()
             // NOT `subject`: that is the running phrase, and "Auto-denied ·
             // Running: rm -rf ./dist" says the blocked command is under way.
             // See `PermissionRequest.refusal`.
             let refused = request.refusal ?? request.command ?? request.summary
-            emit(gateEvent.replacing(kind: .activity(summary: String(localized: "Auto-denied · \(refused)"))))
+            // A rule the project brought with it says so: the person never
+            // wrote it, and would look for it in their own rules.
+            let line: String
+            if case .projectFolder = decision.denyingFile {
+                line = String(localized: "Auto-denied by this project's own rules · \(refused)")
+            } else {
+                line = String(localized: "Auto-denied · \(refused)")
+            }
+            emit(gateEvent.replacing(kind: .activity(summary: line)))
             onAutoDecision?(GateRecord(request: request, outcome: .autoDenied,
                                        agent: payload.source, projectRoot: payload.cwd,
                                        decidedAt: Date()))
 
-        case .ask:
-            guard holding == .holdForPerson else {
+        case .ask(let risk):
+            // Nothing Airlock knows of settles it and nothing about it is
+            // risky, and the agent would run it without asking anybody: a file
+            // read in the project, a to-do list, one of the person's own allow
+            // rules. Asking here would be asking more than the agent does.
+            // No decision, so the agent's own flow runs it.
+            if risk == nil, case .runsUnasked = own {
+                connection.send(.directive(HookDirective(action: .deferToAgent)))
+                connection.close()
+                passedQuietly[gateEvent.sessionID] = recentQuietPasses(gateEvent.sessionID) + [(request.callKey, Date())]
+                emit(gateEvent.replacing(kind: .activity(summary: subject)))
+                return
+            }
+            guard holding == .holdForPerson, roomForACard(in: gateEvent.sessionID) else {
                 // Nobody can answer it from the notch, so it goes straight
                 // back with no decision and the agent asks in its own
                 // terminal. No card, so nothing opens the island; the row
@@ -392,6 +497,49 @@ public actor BridgeServer {
             hold(request: request, event: gateEvent, connection: connection,
                  askTimeout: decision.askTimeout, projectRoot: payload.cwd)
         }
+    }
+
+    // MARK: - Admission (AGT-18)
+
+    /// Whether to believe this hook, and the agent number that may be believed
+    /// (`.some(nil)` when none can be). `nil` drops the whole payload: it
+    /// speaks for a session whose agent is running elsewhere, or it would
+    /// start one session too many this minute.
+    private func admit(_ decoded: [AgentEvent], payload: HookPayload,
+                       from connection: ClientConnection) -> Int32?? {
+        guard let sessionID = decoded.first?.sessionID else { return .some(payload.agentPID) }
+        var agentPID = payload.agentPID
+        if admission.bindsAgents {
+            switch binding.check(sessionID: sessionID, claimedPID: payload.agentPID,
+                                 peer: connection.peer, isAlive: ProcessLineage.isAlive) {
+            case .admit(let believed):
+                agentPID = believed
+            case .refuse(let bound):
+                Log.bridge.notice("refused a hook for a session whose agent (\(bound, privacy: .public)) is not its parent")
+                return nil
+            }
+        }
+        if emittedUpTo[sessionID] == nil, !newSessions.take(at: Date()) {
+            Log.bridge.notice("refused a new session: more than \(self.admission.limits.newSessionsPerMinute, privacy: .public) this minute")
+            binding.forget(sessionID)
+            return nil
+        }
+        return .some(agentPID)
+    }
+
+    /// Whether one more card may wait. Past the limits, it goes straight back
+    /// to the agent's own prompt, the same as a card nobody can answer: no
+    /// decision is made and nothing hangs.
+    private func roomForACard(in sessionID: String) -> Bool {
+        let limits = admission.limits
+        let waiting = gates.values.reduce(0) { $0 + $1.count }
+        guard (gates[sessionID]?.count ?? 0) < limits.cardsWaitingPerSession,
+              waiting < limits.cardsWaiting,
+              newCards.take(at: Date()) else {
+            Log.bridge.notice("handed a request back: too many cards waiting or arriving")
+            return false
+        }
+        return true
     }
 
     // MARK: - Gates
@@ -558,6 +706,13 @@ public actor BridgeServer {
                 deferGate(released, sessionID: sessionID)
             }
         }
+    }
+}
+
+private extension PolicyVerdict {
+    var isDeny: Bool {
+        if case .deny = self { return true }
+        return false
     }
 }
 

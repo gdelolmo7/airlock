@@ -152,4 +152,33 @@ final class WhatsNewTests: XCTestCase {
         XCTAssertTrue(html.contains("<h3>Calls &amp; &lt;logos&gt;</h3>"))
         XCTAssertTrue(html.contains("<li>A &amp; B</li>"))
     }
+
+    // MARK: - Help › What's New in Airlock (SET-08)
+
+    /// Closing the panel on the card used to lose it for good. The Help menu
+    /// opens this version's card again, whatever was seen.
+    func testHelpReopensThisVersionsCard() {
+        let catalog = [notes("1.0.20", 2), notes("1.0.19", 3)]
+        let card = WhatsNew.cardToReopen(version: "1.0.20", catalog: catalog)
+        XCTAssertEqual(card?.title, "Title 1.0.20")
+        XCTAssertEqual(card?.label, "new in 1.0.20")
+        XCTAssertEqual(card?.items.count, 2)
+    }
+
+    /// A version that shipped without notes reopens the newest before it,
+    /// and never one this build doesn't have yet.
+    func testAVersionWithoutNotesReopensTheNewestBeforeIt() {
+        let catalog = [notes("1.0.22", 1), notes("1.0.19", 3), notes("1.0.20", 2)]
+        XCTAssertEqual(WhatsNew.cardToReopen(version: "1.0.21", catalog: catalog)?.title, "Title 1.0.20")
+    }
+
+    func testNothingToReopenWithoutNotes() {
+        XCTAssertNil(WhatsNew.cardToReopen(version: "1.0.17", catalog: [notes("1.0.18", 1)]))
+        XCTAssertEqual(WhatsNew.cardToReopen(version: "", catalog: [notes("1.0.18", 1)])?.title, "Title 1.0.18")
+    }
+
+    /// The real catalog has a card for the version that ships.
+    func testTheShippedCatalogHasACardToReopen() {
+        XCTAssertNotNil(WhatsNew.cardToReopen(version: ""))
+    }
 }

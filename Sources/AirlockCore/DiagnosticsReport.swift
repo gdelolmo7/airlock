@@ -75,12 +75,14 @@ public struct DiagnosticsReport: Equatable, Sendable {
     /// path; it does not belong in a string headed for a public issue tracker.
     public enum HookState: Equatable, Sendable {
         case installed
+        case partlyInstalled
         case notInstalled
         case conflict
 
         public init(_ status: HookInstallStatus) {
             switch status {
             case .installed: self = .installed
+            case .partlyInstalled: self = .partlyInstalled
             case .notInstalled: self = .notInstalled
             case .conflict: self = .conflict
             }
@@ -89,6 +91,7 @@ public struct DiagnosticsReport: Equatable, Sendable {
         public var label: String {
             switch self {
             case .installed: return "installed"
+            case .partlyInstalled: return "partly installed"
             case .notInstalled: return "not installed"
             case .conflict: return "conflict"
             }
@@ -137,7 +140,6 @@ public struct DiagnosticsReport: Equatable, Sendable {
     /// answered better by knowing which customer this is.
     public enum LicenseState: Equatable, Sendable {
         case free
-        case trial(daysRemaining: Int)
         /// The plan, which is not the customer: every Pro subscriber says the
         /// same word.
         case subscribed(AirlockPlan)
@@ -147,7 +149,6 @@ public struct DiagnosticsReport: Equatable, Sendable {
         public init(_ entitlement: Entitlement) {
             switch entitlement {
             case .free: self = .free
-            case .trialing(let days): self = .trial(daysRemaining: days)
             case .licensed: self = .subscribed(entitlement.plan)
             case .grace: self = .grace(entitlement.plan)
             case .overdue: self = .overdue(entitlement.plan)
@@ -157,8 +158,6 @@ public struct DiagnosticsReport: Equatable, Sendable {
         public var label: String {
             switch self {
             case .free: return "Free"
-            case .trial(let days):
-                return "trial, \(days) day\(days == 1 ? "" : "s") left"
             case .subscribed(let plan): return "subscribed, \(plan.label)"
             case .grace(let plan): return "subscribed, \(plan.label) (renewal not confirmed yet)"
             case .overdue(let plan): return "\(plan.label), subscription needs attention"

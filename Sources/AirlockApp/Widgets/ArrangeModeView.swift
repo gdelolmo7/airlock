@@ -93,7 +93,7 @@ struct ArrangeModeView: View {
 
     private var blocks: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Drag a block. Left and right are the two columns; the wide ones span both.")
+            Text("Drag a widget. Left and right are the two columns; the wide ones span both.")
                 .font(Theme.chrome(10))
                 .foregroundStyle(Theme.textTertiary)
 

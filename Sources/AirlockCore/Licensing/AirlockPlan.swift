@@ -116,7 +116,7 @@ public struct PlanLimits: Equatable, Sendable {
         public var sentence: String {
             switch self {
             case .shorterCallNotes:
-                String(localized: "Call notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes of each call.")
+                String(localized: "The transcript covers the first \(PlanLimits.freeNotesListenMinutes) minutes of each call.")
             case .transcriptOnly:
                 String(localized: "Calls keep their transcript and a title. Notes and to-dos come with Pro.")
             }
@@ -156,10 +156,36 @@ public struct PlanSnapshot: Codable, Equatable, Sendable {
     public let plan: AirlockPlan
     /// Money known to be flowing: a licence in date or in its silent grace.
     public let isPaid: Bool
+    /// A subscription past its grace whose payment is late
+    /// (`Entitlement.overdue`), told apart from a trial from before plans,
+    /// which is just as unpaid. Its pages and panel say notes are paused
+    /// until the payment goes through, never that they are on Pro, which is
+    /// the plan it is on. Written only when true, so every snapshot kept
+    /// before it reads as false.
+    public let paymentLate: Bool
 
-    public init(plan: AirlockPlan, isPaid: Bool) {
+    public init(plan: AirlockPlan, isPaid: Bool, paymentLate: Bool = false) {
         self.plan = plan
         self.isPaid = isPaid
+        self.paymentLate = paymentLate
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case plan, isPaid, paymentLate
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        plan = try container.decode(AirlockPlan.self, forKey: .plan)
+        isPaid = try container.decode(Bool.self, forKey: .isPaid)
+        paymentLate = try container.decodeIfPresent(Bool.self, forKey: .paymentLate) ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(plan, forKey: .plan)
+        try container.encode(isPaid, forKey: .isPaid)
+        if paymentLate { try container.encode(paymentLate, forKey: .paymentLate) }
     }
 
     public static let free = PlanSnapshot(plan: .free, isPaid: false)

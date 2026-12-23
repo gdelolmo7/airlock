@@ -7,29 +7,20 @@ import AirlockCore
 /// Every model here is a preview: `LicenseModel(previewing:)` reads and writes
 /// nothing, ignores the page's `refresh()` and never asks the server, and
 /// `SettingsModel(previewing:)` stands in for the window. `LicenseModel(defaults:)`
-/// is never used — its first `refresh()` would read and heal the real trial
-/// markers.
+/// is never used — its first `refresh()` would read the real trial markers.
 @MainActor
 enum GalleryLicence {
     static let area = "Plans"
 
     static var states: [GalleryState] {
         [
-            // A trial from before plans, running out on its own dates.
-            GalleryState("L1", area, "Plans page: a trial from before plans", ground: .window, width: paneWidth) {
-                plans(.trialing(daysRemaining: 10))
-            },
-            GalleryState("L2", area, "Trial ending (3 days or fewer)") {
-                LicenseNoticeBanner(notice: .endingSoon(daysRemaining: 3))
-                    .environment(LicenseModel(previewing: .trialing(daysRemaining: 3)))
-            },
-            // One day left is the last day: `resolve` never reports zero, it
-            // reports `.free`.
-            GalleryState("L3", area, "Last-day card") {
-                LicenseNoticeBanner(notice: .endingSoon(daysRemaining: 1),
-                                    tally: UsageTally(approvals: 41, answers: 9, dictations: 23))
-                    .environment(LicenseModel(previewing: .trialing(daysRemaining: 1)))
-            },
+            // No trial since 2026-10-15: an old one is Free, told once (L4).
+            .notYet("L1", area, "Plans page: a trial from before plans",
+                    why: "Retired: there is no trial any more. An old one is on Free and sees L4 once."),
+            .notYet("L2", area, "Trial ending (3 days or fewer)",
+                    why: "Retired with the trial."),
+            .notYet("L3", area, "Last-day card",
+                    why: "Retired with the trial."),
             // "You're on Free now", once, above the widgets. It took the place
             // of the screen that locked the panel when a trial ran out.
             GalleryState("L4", area, "You're on Free now: after the trial") {
@@ -45,12 +36,23 @@ enum GalleryLicence {
                 freeCard(PlanBefore(plan: PlanSnapshot(plan: .pro, isPaid: true), ending: .subscription,
                                     endedOn: endedDay.addingTimeInterval(200 * 86_400)))
             },
+            GalleryState("L4d", area, "You're on Free now: the payment didn't go through") {
+                freeCard(PlanBefore(endedLicense: endedLicence(.pro, status: .unpaid)))
+            },
+            GalleryState("L4e", area, "You're on Free now: the payment was refunded") {
+                freeCard(PlanBefore(endedLicense: endedLicence(.pro, status: .refunded)))
+            },
+            GalleryState("L4f", area, "You're on Free now: the licence moved to another Mac") {
+                freeCard(PlanBefore(endedLicense: endedLicence(.pro, status: .moved)))
+            },
             GalleryState("L5", area, "Payment overdue") {
                 LicenseNoticeBanner(notice: .overdue)
                     .environment(LicenseModel(previewing: .overdue(licence)))
             },
+            // Grace is the renewal day gone by and not yet confirmed, so its
+            // date is in the past whenever the picture is taken.
             GalleryState("L6", area, "Plans page: grace period", ground: .window, width: paneWidth) {
-                plans(.grace(licence))
+                plans(.grace(graceLicence))
             },
             GalleryState("L7", area, "Plans page: a key that isn't one", ground: .window, width: paneWidth) {
                 plans(.free, rejection: .signature, enteringKey: true)
@@ -60,15 +62,22 @@ enum GalleryLicence {
             .notYet("L9", area, "\"licence\" vs \"license\"",
                     why: "A spelling rule across the whole UI, not one screen."),
             GalleryOnboarding.permissionsAgain(area),
-            GalleryState("L11", area, "Every \"See plans\" button in the island") {
-                LicenseNoticeBanner(notice: .endingSoon(daysRemaining: 2))
-                    .environment(LicenseModel(previewing: .trialing(daysRemaining: 2)))
-            },
+            .notYet("L11", area, "Every \"See plans\" button in the island",
+                    why: "The trial's line is gone; the island's one licence line left is L5's."),
             GalleryState("L12", area, "Plans page: payment overdue", ground: .window, width: paneWidth) {
                 plans(.overdue(licence))
             },
-            // A subscription that ended keeps its key, so the page can offer
-            // to check it again.
+            GalleryState("L12a", area, "Plans page: cancelled, ends on a date", ground: .window, width: paneWidth) {
+                plans(.licensed(licence(.cancelled)))
+            },
+            GalleryState("L12b", area, "Plans page: the shop is retrying the card", ground: .window, width: paneWidth) {
+                plans(.licensed(licence(.pastDue)), moreOptions: true)
+            },
+            GalleryState("L12c", area, "Plans page: couldn't check, more options", ground: .window, width: paneWidth) {
+                plans(.overdue(licence), moreOptions: true)
+            },
+            // A subscription that ended keeps its key, and the key came from
+            // the shop, so the page can offer to check it again.
             GalleryState("L13", area, "Plans page: on Free after Pro ended", ground: .window, width: paneWidth) {
                 plans(.free, subscribedBefore: true, stored: endedLicence(.pro))
             },
@@ -79,6 +88,11 @@ enum GalleryLicence {
             GalleryState("L15", area, "Plans page: key for another Mac", ground: .window, width: paneWidth) {
                 plans(.free, rejection: .otherMachine, enteringKey: true)
             },
+            GalleryState("L15a", area, "Plans page: key on another Mac, Move it to this Mac pressed",
+                         ground: .window, width: paneWidth) {
+                plans(.free, activationError: LicenseModel.anotherMacMessage, enteringKey: true,
+                      canMoveHere: true, confirmingMove: true)
+            },
             GalleryState("L16", area, "Plans page: build without keys", ground: .window, width: paneWidth) {
                 plans(.free, activationError: LicenseModel.cannotCheckMessage, enteringKey: true)
             },
@@ -88,15 +102,27 @@ enum GalleryLicence {
             GalleryState("L18", area, "Plans page: Remove", ground: .window, width: paneWidth) {
                 plans(.licensed(licence), confirmingRemove: true)
             },
+            GalleryState("L18a", area, "Plans page: after Remove, subscribed already",
+                         ground: .window, width: paneWidth) {
+                plans(.free, subscribedBefore: true, releaseNote: .freed)
+            },
             GalleryState("L19", area, "Plans page: on Free", ground: .window, width: paneWidth) {
                 plans(.free)
             },
-            // What the last-day card's monthly button opens.
             GalleryState("L19a", area, "Plans page: on Free, monthly prices", ground: .window, width: paneWidth) {
                 plans(.free, period: .monthly)
             },
             GalleryState("L19b", area, "Plans page: on Pro", ground: .window, width: paneWidth) {
                 plans(.licensed(licence))
+            },
+            GalleryState("L19g", area, "Plans page: on Pro, 62% of the month's online notes used",
+                         ground: .window, width: paneWidth) {
+                plans(.licensed(licence), notesUse: (NotesMeter(fraction: 0.62, at: Date()), nil))
+            },
+            GalleryState("L19h", area, "Plans page: on Pro, the month's online notes used up",
+                         ground: .window, width: paneWidth) {
+                plans(.licensed(licence), notesUse: (NotesMeter(fraction: 1, at: Date()),
+                                                     NotesMeter.backOn(now: Date())))
             },
             GalleryState("L19c", area, "Plans page: a hand-issued key", ground: .window, width: paneWidth) {
                 plans(.licensed(handIssued))
@@ -116,6 +142,18 @@ enum GalleryLicence {
             },
             GalleryState("L22", area, "Plans page: still waiting (3 min)", ground: .window, width: paneWidth) {
                 plans(.free) { $0.begin(.pro, .yearly); $0.setStalled() }
+            },
+            // Half an hour on: the checkout was left, and the box has settled.
+            GalleryState("L22a", area, "Plans page: the checkout was left (30 min)", ground: .window, width: paneWidth) {
+                plans(.free) { $0.begin(.pro, .yearly); $0.setLapsed() }
+            },
+            GalleryState("L22b", area, "Plans page: on Pro monthly, with yearly and the address",
+                         ground: .window, width: paneWidth) {
+                plans(.licensed(monthlyLicence))
+            },
+            GalleryState("L22c", area, "Plans page: an AppSumo code over Pro, asked first",
+                         ground: .window, width: paneWidth) {
+                askingAboutLifetimeCode()
             },
             // The key came back from the browser: the page is already on Pro.
             GalleryState("L23", area, "Plans page: you're on Pro", ground: .window, width: paneWidth) {
@@ -156,14 +194,21 @@ enum GalleryLicence {
             GalleryState("L27a", area, "Welcome to Lifetime") {
                 welcome(.lifetime)
             },
-            GalleryState("L27b", area, "Welcome to Pro: redo the last call's notes") {
+            // A Free call since 2026-12-18 has a transcript and no notes.
+            GalleryState("L27b", area, "Welcome to Pro: write notes for the last call") {
                 welcome(.pro, redo: .offered)
             },
-            GalleryState("L27c", area, "Welcome to Pro: writing the notes again") {
-                welcome(.pro, redo: .writing)
+            GalleryState("L27f", area, "Welcome to Pro: 2 calls opened, notes for 3") {
+                welcome(.pro, redo: .offered, calls: 3, opened: true)
             },
-            GalleryState("L27d", area, "Welcome to Pro: new notes written") {
-                welcome(.pro, redo: .written)
+            GalleryState("L27g", area, "Welcome to Pro: redo notes the Mac wrote") {
+                welcome(.pro, redo: .offered, macNotes: true)
+            },
+            GalleryState("L27c", area, "Welcome to Pro: writing the notes of 3 calls") {
+                welcome(.pro, redo: .writing(2), calls: 3)
+            },
+            GalleryState("L27d", area, "Welcome to Pro: new notes written for 3 calls") {
+                welcome(.pro, redo: .written, calls: 3)
             },
             GalleryState("L27e", area, "Welcome to Pro: offline, notes not redone") {
                 welcome(.pro, redo: .said(CallNotesLibrary.said(.offline) ?? ""))
@@ -195,6 +240,13 @@ enum GalleryLicence {
                        renewsAt: renews, checkBy: renews.addingTimeInterval(14 * 86_400), ref: "gallery")
     }()
 
+    /// The same yearly Pro, in a state the shop reported (`License.status`).
+    private static func licence(_ status: License.Status) -> License {
+        License(id: licence.id, email: licence.email, product: licence.product, period: licence.period,
+                issued: licence.issued, renewsAt: licence.renewsAt, checkBy: licence.checkBy, ref: licence.ref,
+                plan: licence.plan, status: status)
+    }
+
     /// The same, issued by hand: nothing at the shop to check or manage.
     private static let handIssued: License = {
         let renews = Date(timeIntervalSince1970: 1_822_000_000)
@@ -203,13 +255,31 @@ enum GalleryLicence {
                        renewsAt: renews, checkBy: renews.addingTimeInterval(14 * 86_400))
     }()
 
+    /// A monthly Pro bought in the shop: what it is offered yearly on.
+    private static let monthlyLicence: License = {
+        let renews = Date(timeIntervalSince1970: 1_800_000_000) // mid Jan 2027
+        return License(id: "lic_gallery", email: "someone@example.com", product: "airlock",
+                       period: .monthly, issued: renews.addingTimeInterval(-30 * 86_400),
+                       renewsAt: renews, checkBy: renews.addingTimeInterval(14 * 86_400), ref: "gallery")
+    }()
+
+    /// The same Pro two days past its renewal, not confirmed yet: grace.
+    /// Relative to now, because the page reads the clock.
+    private static var graceLicence: License {
+        let renews = Date().addingTimeInterval(-2 * 86_400)
+        return License(id: "lic_gallery", email: "someone@example.com", product: "airlock",
+                       period: .yearly, issued: renews.addingTimeInterval(-365 * 86_400),
+                       renewsAt: renews, checkBy: renews.addingTimeInterval(14 * 86_400), ref: "gallery")
+    }
+
     /// The day a plan in the Free card ended: 15 November 2026, a morning.
     private static let endedDay = Date(timeIntervalSince1970: 1_794_733_200)
 
-    private static func endedLicence(_ plan: License.Plan) -> License {
+    /// Bought in the shop (a `ref`), so the page offers to check it again.
+    private static func endedLicence(_ plan: License.Plan, status: License.Status? = nil) -> License {
         License(id: "lic_gallery", email: "someone@example.com", product: "airlock", period: .monthly,
                 issued: endedDay.addingTimeInterval(-30 * 86_400), renewsAt: endedDay,
-                checkBy: endedDay.addingTimeInterval(14 * 86_400), plan: plan)
+                checkBy: endedDay.addingTimeInterval(14 * 86_400), ref: "gallery", plan: plan, status: status)
     }
 
     // MARK: - Drawing
@@ -230,19 +300,34 @@ enum GalleryLicence {
                               hasServer: Bool = true, lastCheck: PlanCheck? = nil,
                               confirmingRemove: Bool = false, enteringKey: Bool = false,
                               moreOptions: Bool = false, goingFree: Bool = false,
+                              notesUse: (reading: NotesMeter?, allowanceUntil: Date?) = (nil, nil),
+                              canMoveHere: Bool = false, confirmingMove: Bool = false,
+                              releaseNote: LicenseModel.ReleaseNote? = nil,
                               flow: (PurchaseFlow) -> Void = { _ in }) -> some View {
         let license = LicenseModel(previewing: entitlement, rejection: rejection,
                                    activationError: activationError,
                                    hasSubscribedBefore: subscribedBefore, stored: stored,
-                                   hasServer: hasServer, lastCheck: lastCheck)
+                                   hasServer: hasServer, lastCheck: lastCheck,
+                                   canMoveHere: canMoveHere, releaseNote: releaseNote)
         license.plansPeriod = period
         flow(license.purchase)
         return PlansPane(confirmingRemove: confirmingRemove, enteringKey: enteringKey, moreOptions: moreOptions,
-                         goingFree: goingFree)
+                         goingFree: goingFree, confirmingMove: confirmingMove, notesUse: { notesUse })
             .environment(license)
             .environment(SettingsModel(previewing: [], policy: winBackPolicy))
             // The page scrolls, so it has no height of its own to fit.
             .frame(height: moreOptions ? 1180 : 1000)
+    }
+
+    /// The Plans page on Pro after an AppSumo link arrived: the question
+    /// before the code replaces the subscription's key.
+    private static func askingAboutLifetimeCode() -> some View {
+        let license = LicenseModel(previewing: .licensed(monthlyLicence), hasServer: true)
+        license.askAboutLifetimeCode("AIRLOCK-7K3M-Q9TX-2HVB-WP4D")
+        return PlansPane()
+            .environment(license)
+            .environment(SettingsModel(previewing: [], policy: winBackPolicy))
+            .frame(height: 1000)
     }
 
     /// Seven rules, so the win-back's "Your rules" has a number to read.
@@ -279,14 +364,29 @@ enum GalleryLicence {
     }
 
     /// The welcome card at the width of the panel's stack. `redo` draws the
-    /// row at that stage, for a call named the way the notch names one.
-    private static func welcome(_ plan: AirlockPlan,
-                                redo: WelcomeCardView.Redo.Stage? = nil) -> some View {
+    /// row at that stage, for a call named the way the notch names one:
+    /// with a transcript and no notes, as Free keeps them, or with the
+    /// Mac's notes (`macNotes`); several `calls` in one question. `opened`
+    /// adds the row that says what the plan opened.
+    private static func welcome(_ plan: AirlockPlan, redo: WelcomeCardView.Redo.Stage? = nil,
+                                calls: Int = 1, macNotes: Bool = false, opened: Bool = false) -> some View {
         let card = WelcomeCard(plan)!
-        let row = redo.map {
-            WelcomeCardView.Redo(question: card.redoQuestion(title: "Budget review", when: "today", minutes: 42),
-                                 stage: $0)
+        let row = redo.map { stage -> WelcomeCardView.Redo in
+            if calls > 1 {
+                return WelcomeCardView.Redo(question: String(localized: "Write notes for your \(calls) calls from the last week?"),
+                                            reason: String(localized: "Each is written online and counts toward this month's notes."),
+                                            button: String(localized: "Write notes"), count: calls, stage: stage)
+            }
+            if macNotes {
+                return WelcomeCardView.Redo(question: card.redoQuestion(title: "Budget review", when: "today", minutes: 42),
+                                            stage: stage)
+            }
+            return WelcomeCardView.Redo(question: card.writeQuestion(title: "Budget review", when: "today", minutes: 42),
+                                        reason: WelcomeCard.noNotesYet, button: String(localized: "Write notes"),
+                                        stage: stage)
         }
-        return WelcomeCardView(card: card, redo: row, onGotIt: {})
+        let (count, minutes) = (2, 47)
+        let line = opened ? String(localized: "\(count) calls opened: \(minutes) more minutes are in their transcripts.") : nil
+        return WelcomeCardView(card: card, opened: line, redo: row, onGotIt: {})
     }
 }

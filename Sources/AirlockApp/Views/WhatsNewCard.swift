@@ -77,7 +77,7 @@ struct WhatsNewCard: View {
                 }
                 .buttonStyle(.plain)
                 .clickable()
-                .help("Opens every change, on useairlock.app, in your browser.")
+                .notchHint("Opens every change, on useairlock.app, in your browser.")
                 .accessibilityLabel("See \(card.moreCount) more changes on the website")
                 .padding(.leading, 7)
             }

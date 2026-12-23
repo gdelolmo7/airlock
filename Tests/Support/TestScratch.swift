@@ -74,36 +74,54 @@ public final class TestScratch {
     }
 }
 
-/// A `UserDefaults` suite for tests, and one that does not multiply.
+/// A throwaway `UserDefaults` suite for one test, gone when the test is.
 ///
-/// `UserDefaults(suiteName:)` hands the domain to `cfprefsd`, which owns the
-/// plist under `~/Library/Preferences` — and writes it AFTER the test process
-/// has exited. Deleting the file from the test therefore loses the race every
-/// time: measured, it is back about a second later. With a fresh name per test
-/// that is one new file per test per run, and four and a half thousand of them
-/// had collected on one Mac.
+/// A suite opened by NAME (`UserDefaults(suiteName: "SomeTests")`) belongs to
+/// `cfprefsd`, which keeps its plist in `~/Library/Preferences` and writes it
+/// AFTER the test process has exited. Neither `removePersistentDomain` nor
+/// deleting the file gets rid of it: measured, the file is back about a second
+/// later. A fresh name per test was therefore one new file per test per run,
+/// and tens of thousands of them had collected on one Mac. A fixed name per
+/// class kept the count down but made two checkouts running the tests at the
+/// same time share, and wipe, each other's values.
 ///
-/// So the name is FIXED per purpose. The same few domains are reused by every
-/// run and emptied at both ends: the values stay isolated, because the tests in
-/// one class run one at a time, and the file count stops growing. Two classes
-/// must not share a name — under `swift test --parallel` they are separate
-/// processes — which is why the name is passed in rather than generated.
+/// So the suite is opened by PATH instead: a name starting with `/` makes
+/// `cfprefsd` keep the plist at that path rather than in
+/// `~/Library/Preferences`. Each instance gets its own folder in the temporary
+/// directory, so values never leak between tests, classes or checkouts, and
+/// `remove()` deletes the folder — with it gone, `cfprefsd`'s late write has
+/// nowhere to land. Nothing reaches `~/Library/Preferences` at all. (A value
+/// written AFTER `remove()` makes `cfprefsd` put the folder back, but in the
+/// temporary directory, which macOS clears by itself.)
+///
+/// Cleanup is `deinit`, as with `TestScratch`; a test that keeps the store in
+/// a property calls `remove()` in `tearDown`, because XCTest keeps its test
+/// cases alive until the process ends.
 public final class TestDefaults {
+    /// The suite's name — a path. Hand THIS to code that opens the suite by
+    /// name (`UserDefaults(suiteName:)`, `persistentDomain(forName:)`).
     public let name: String
     public let defaults: UserDefaults
+    private let folder: URL
 
-    public init(_ name: String) {
-        self.name = name
-        defaults = UserDefaults(suiteName: name) ?? .standard
-        // Whatever the last run left, before this one reads anything.
-        defaults.removePersistentDomain(forName: name)
+    /// - Parameter purpose: names the plist inside the throwaway folder, which
+    ///   is only ever seen while debugging.
+    public init(_ purpose: String = "defaults") {
+        folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("defaults-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        name = folder.appendingPathComponent(purpose).path
+        guard let defaults = UserDefaults(suiteName: name) else {
+            preconditionFailure("could not open a defaults suite at \(name)")
+        }
+        self.defaults = defaults
     }
 
     deinit { remove() }
 
-    /// Empties the domain. The file is cfprefsd's and outlives the process —
-    /// see above — but it stays one file rather than thousands.
+    /// Empties the suite and deletes its folder. Safe to call twice.
     public func remove() {
         defaults.removePersistentDomain(forName: name)
+        try? FileManager.default.removeItem(at: folder)
     }
 }

@@ -24,12 +24,19 @@ enum DropWork {
     private static let log = Logger(subsystem: "com.airlock.app", category: "shelf")
 
     /// `names` are `DropNames`', one per file or folder the choice writes.
+    /// `progress` is each name's tile on the shelf: work that knows how far
+    /// it has got says so there (review WID-04).
+    ///
+    /// Stopped from the shelf, the task running this is cancelled: the item
+    /// being made is thrown away whole, the ones after it are never started,
+    /// and what was already made stays.
     static func run(_ inputs: [PictureInput], choice: DropChoice, names: [String],
-                    tray: URL) async -> DropWorkResult {
+                    tray: URL, progress: [String: ShelfProgress] = [:]) async -> DropWorkResult {
         switch choice {
         case .picture(let format):
             return await BlockingWork.run {
-                let result = PictureConverter.run(inputs, target: .format(format), names: names, tray: tray)
+                let result = PictureConverter.run(inputs, target: .format(format), names: names, tray: tray,
+                                                  isStopped: { progress.values.contains { $0.isStopped } })
                 return DropWorkResult(choice: choice, made: result.made, failures: result.failures)
             }
         case .onePDF:
@@ -47,7 +54,7 @@ enum DropWork {
         case .writeItOut:
             return await writeOut(inputs, names: names, tray: tray)
         default:
-            return await each(inputs, choice: choice, names: names, tray: tray)
+            return await each(inputs, choice: choice, names: names, tray: tray, progress: progress)
         }
     }
 
@@ -65,13 +72,14 @@ enum DropWork {
     /// One result per item, each written on its own: a film that can't be
     /// read leaves the other two made.
     private static func each(_ inputs: [PictureInput], choice: DropChoice, names: [String],
-                             tray: URL) async -> DropWorkResult {
+                             tray: URL, progress: [String: ShelfProgress]) async -> DropWorkResult {
         var made = 0
         var failures: [TrayIngestResult.Failure] = []
         for (input, name) in zip(inputs, names) {
+            if Task.isCancelled { break }
             do {
                 try await write(to: tray.appendingPathComponent(name)) { destination in
-                    try await make(choice, from: input, at: destination)
+                    try await make(choice, from: input, at: destination, progress: progress[name])
                 }
                 made += 1
             } catch {
@@ -83,7 +91,8 @@ enum DropWork {
     }
 
     /// What one item becomes, by what it is.
-    private static func make(_ choice: DropChoice, from input: PictureInput, at destination: URL) async throws {
+    private static func make(_ choice: DropChoice, from input: PictureInput, at destination: URL,
+                             progress: ShelfProgress?) async throws {
         let kind = kind(of: input)
         switch (choice, kind) {
         case (.smaller, .picture):
@@ -107,15 +116,15 @@ enum DropWork {
         case (.rtf, .document):
             try await blocking { try DropDocumentWork.rtf(of: url(input), at: destination) }
         case (.mp4, .video):
-            try await DropMediaWork.mp4(url(input), at: destination)
+            try await DropMediaWork.mp4(url(input), at: destination, progress: progress)
         case (.smaller, .video):
-            try await DropMediaWork.smaller(url(input), at: destination)
+            try await DropMediaWork.smaller(url(input), at: destination, progress: progress)
         case (.noSound, .video):
-            try await DropMediaWork.withoutSound(url(input), at: destination)
+            try await DropMediaWork.withoutSound(url(input), at: destination, progress: progress)
         case (.gif, .video):
-            try await DropMediaWork.gif(of: url(input), at: destination)
+            try await DropMediaWork.gif(of: url(input), at: destination, progress: progress)
         case (.soundOnly, .video), (.audio(.m4a), .audio):
-            try await DropMediaWork.m4a(url(input), at: destination)
+            try await DropMediaWork.m4a(url(input), at: destination, progress: progress)
         case (.audio(let format), .audio):
             try await DropMediaWork.pcm(url(input), as: format, at: destination)
         case (.nameInOrder, _):
@@ -166,6 +175,7 @@ enum DropWork {
         var made = 0
         var failures: [TrayIngestResult.Failure] = []
         for (input, name) in zip(inputs, names) {
+            if Task.isCancelled { break }
             do {
                 switch kind(of: input) {
                 case .audio, .video: break
@@ -203,25 +213,35 @@ enum DropWork {
         _ body: @escaping @Sendable (_ beat: @escaping @Sendable () -> Void) async throws -> T
     ) async throws -> T {
         let watch = Watch()
-        return try await withCheckedThrowingContinuation { continuation in
-            let work = Task {
-                do { watch.end(continuation, .success(try await body { watch.beat() })) }
-                catch { watch.end(continuation, .failure(error)) }
-            }
-            // Sleeps until the limit after the last sign, and again while
-            // signs keep coming; stopped as soon as the work answers.
-            watch.keep(Task {
-                while !watch.isOver {
-                    let deadline = watch.lastSign.advanced(by: limit)
-                    if Watch.clock.now >= deadline {
-                        log.error("drop box: nothing moved for \(DropWorkWatch.stuckMinutes, privacy: .public) minutes, stopped")
-                        work.cancel()
-                        watch.end(continuation, .failure(Failure.stuck))
-                        return
-                    }
-                    try? await Watch.clock.sleep(until: deadline)
+        // Stopped from the shelf (review WID-04): the work is cancelled and
+        // answered for at once, like a stuck one, and not waited for either.
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let work = Task {
+                    do { watch.end(continuation, .success(try await body { watch.beat() })) }
+                    catch { watch.end(continuation, .failure(error)) }
                 }
-            })
+                watch.onCancel {
+                    work.cancel()
+                    watch.end(continuation, .failure(CancellationError()))
+                }
+                // Sleeps until the limit after the last sign, and again while
+                // signs keep coming; stopped as soon as the work answers.
+                watch.keep(Task {
+                    while !watch.isOver {
+                        let deadline = watch.lastSign.advanced(by: limit)
+                        if Watch.clock.now >= deadline {
+                            log.error("drop box: nothing moved for \(DropWorkWatch.stuckMinutes, privacy: .public) minutes, stopped")
+                            work.cancel()
+                            watch.end(continuation, .failure(Failure.stuck))
+                            return
+                        }
+                        try? await Watch.clock.sleep(until: deadline)
+                    }
+                })
+            }
+        } onCancel: {
+            watch.cancel()
         }
     }
 
@@ -230,7 +250,8 @@ enum DropWork {
     /// first, and the answer stops the watch's own task.
     private final class Watch: Sendable {
         static let clock = SuspendingClock()
-        private let state = Mutex((lastSign: clock.now, over: false, watcher: Task<Void, Never>?.none))
+        private let state = Mutex((lastSign: clock.now, over: false, watcher: Task<Void, Never>?.none,
+                                   cancelled: false, cancelAction: (@Sendable () -> Void)?.none))
 
         var lastSign: SuspendingClock.Instant { state.withLock { $0.lastSign } }
         var isOver: Bool { state.withLock { $0.over } }
@@ -245,9 +266,27 @@ enum DropWork {
             if over { watcher.cancel() }
         }
 
+        /// What a cancel does, once the work exists; at once if the cancel
+        /// came first.
+        func onCancel(_ action: @escaping @Sendable () -> Void) {
+            let already = state.withLock { state -> Bool in
+                if !state.cancelled { state.cancelAction = action }
+                return state.cancelled
+            }
+            if already { action() }
+        }
+
+        func cancel() {
+            let action = state.withLock { state -> (@Sendable () -> Void)? in
+                defer { state.cancelled = true; state.cancelAction = nil }
+                return state.cancelAction
+            }
+            action?()
+        }
+
         func end<T: Sendable>(_ continuation: CheckedContinuation<T, any Error>, _ result: Result<T, any Error>) {
             let (first, watcher) = state.withLock { state in
-                defer { state.over = true; state.watcher = nil }
+                defer { state.over = true; state.watcher = nil; state.cancelAction = nil }
                 return (!state.over, state.watcher)
             }
             guard first else { return }
@@ -290,6 +329,9 @@ enum DropWork {
         defer { try? manager.removeItem(at: scratch) }
         let temporary = scratch.appendingPathComponent(destination.lastPathComponent)
         try await body(temporary)
+        // Stopped while it was being made: thrown away with the scratch
+        // folder, never put on the shelf.
+        try Task.checkCancellation()
         try manager.moveItem(at: temporary, to: destination)
     }
 

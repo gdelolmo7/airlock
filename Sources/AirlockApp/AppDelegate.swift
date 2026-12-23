@@ -24,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// stops being clickable, with nothing to see in either direction.
     private let notificationRouter = NotificationRouter()
     private var onboarding: OnboardingWindowController?
-    /// Shared by both surfaces. First run and the menu bar's "Set up Airlock…"
+    /// Shared by both surfaces. First run and the menu bar's "Setup Guide…"
     /// present it in the panel, the window only when there is no panel; one
     /// object, so hooks installed in one are installed in the other and the
     /// completion flag is settled in one place.
@@ -54,7 +54,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var windowLayoutsMenu = WindowLayoutsMenu(
         model: .shared,
         openSettings: { [weak self] in self?.appWindow?.show(anchor: .windowLayouts) })
-    private var tally: UsageTallyStore?
     /// The desktop widget's to-dos. Nil on a build without the widget.
     private var deskTodos: DeskTodosPublisher?
     private var deskNextCall: DeskNextCallPublisher?
@@ -112,8 +111,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor [weak self] in self?.notch?.showShelf() }
             return
         }
-        // A copy on the Last copied widget: copied again only if it is in
-        // the history and shown on this plan, so a link from anywhere else
+        // A copy on the Last copied widget: copied again only if it is still
+        // in the history, so a link from anywhere else
         // can only put back something you copied yourself. Copying it again
         // makes it the newest, as picking it in the notch does: `copy(_:)`
         // alone claims the change, so the poller never moves it up.
@@ -165,12 +164,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             activationKeyWaiting = key
             return
         }
-        // A key that went in shows Settings › Plans already on the new plan,
-        // where "Finish paying in your browser" has turned into "You're on
-        // Pro". One that failed to verify leaves the page waiting, which is
-        // the truth — the browser said something and it was not a licence.
+        applyLinkedKey(key, to: license)
+    }
+
+    /// A key from a link (the checkout's "Open Airlock", useairlock.app/appsumo)
+    /// always ends on Settings › Plans. One that went in shows the new plan,
+    /// where "Finish paying in your browser" has turned into "You're on Pro".
+    /// One that didn't shows why, in the amber line under the key field:
+    /// offline, refused, another Mac's, a code already used. It used to open
+    /// nothing on a failure, which left an AppSumo buyer who had never seen
+    /// the Plans page with no word at all (review PLAN-03).
+    private func applyLinkedKey(_ key: String, to license: LicenseModel) {
         Task { @MainActor [weak self] in
-            if await license.apply(key) { self?.appWindow?.show(pane: .license) }
+            await license.apply(key)
+            self?.appWindow?.show(pane: .license)
         }
     }
 
@@ -225,9 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.license = license
         if let key = activationKeyWaiting {
             activationKeyWaiting = nil
-            Task { @MainActor [weak self] in
-                if await license.apply(key) { self?.appWindow?.show(pane: .license) }
-            }
+            applyLinkedKey(key, to: license)
         }
         // Usage counts, for people who said yes (`UsageCounts`). After the
         // licence, whose plan every batch carries, and before anything that
@@ -240,7 +245,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // A demo listens on a socket of its own; `SocketPath.listening(demo:)`
         // says why.
-        let model = AppModel(bridge: BridgeServer(path: SocketPath.listening(demo: Self.isDemoMode)))
+        // The agents' own settings are read so the notch asks no more than they
+        // would; a demo reads none, as it touches nothing of the real Mac's.
+        let model = AppModel(bridge: BridgeServer(path: SocketPath.listening(demo: Self.isDemoMode),
+                                                  agentSettings: Self.isDemoMode ? nil : .onThisMac()))
         self.model = model
         model.start()
 
@@ -297,9 +305,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let appearance = NotchAppearanceModel()
         self.appearance = appearance
+        // The Mac's display settings and Text size (review D5).
+        appearance.followTheMac()
         // The desktop widget is drawn on the notch's ground, so it follows it.
         if let deskTodos {
-            deskTodos.surface = { [weak appearance] in appearance?.surface.desk ?? .black }
+            deskTodos.surface = { [weak appearance] in appearance?.shownSurface.desk ?? .black }
             deskTodos.refresh()
         }
         // The Next call widget: the calendar's next events, and today's
@@ -307,7 +317,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !Self.isDemoMode, let next = DeskNextCallPublisher() {
             deskNextCall = next
             next.events = { [weak calendarWidget] in calendarWidget?.upcoming ?? [] }
-            next.surface = { [weak appearance] in appearance?.surface.desk ?? .black }
+            next.surface = { [weak appearance] in appearance?.shownSurface.desk ?? .black }
             calendarWidget.onUpcomingChanged = { [weak next] in next?.refresh() }
             deskTodos?.onChange = { [weak next] in next?.refresh() }
             next.start()
@@ -324,7 +334,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .connected:
             Log.app.notice("put Airlock's usage bridge back into Claude's status line")
         case .disconnected:
-            Log.app.notice("took Airlock's usage bridge out of Claude's status line — the figures are off")
+            Log.app.notice("took Airlock's usage bridge out of Claude's status line — the figures are off, or Claude is disconnected")
         case .failed(let why):
             Log.app.error("could not update Claude's status line — \(why, privacy: .private)")
         case .none:
@@ -337,7 +347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The Shelf widget. Not in the demo, like the others.
         if !Self.isDemoMode, let shelf = DeskShelfPublisher(tray: trayWidget) {
             deskShelf = shelf
-            shelf.surface = { [weak appearance] in appearance?.surface.desk ?? .black }
+            shelf.surface = { [weak appearance] in appearance?.shownSurface.desk ?? .black }
             shelf.start()
         }
 
@@ -348,7 +358,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The Last copied widget. Not in the demo, like the others.
         if !Self.isDemoMode, let clips = DeskClipsPublisher(clipboard: clipboardWidget) {
             deskClips = clips
-            clips.surface = { [weak appearance] in appearance?.surface.desk ?? .black }
+            clips.surface = { [weak appearance] in appearance?.shownSurface.desk ?? .black }
             clips.start()
         }
 
@@ -376,7 +386,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // token, on a plan that writes them (`PlanLimits.writesNotesOnline`).
         let cloudNotes = CloudNotesService.shared
         cloudNotes.plan = { [weak license] in license?.entitlement.snapshot ?? .free }
+        cloudNotes.paymentLate = { [weak license] in license?.entitlement.isOverdue ?? false }
         cloudNotes.access = { [weak license] in license?.notesAccess }
+        cloudNotes.freeTryAccess = { [weak license] in license?.freeTryAccess }
         cloudNotes.hasServer = { [weak license] in license?.hasServer ?? false }
         cloudNotes.start()
         // A Free call locked past its limit opens on Pro, and
@@ -395,14 +407,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Reads every integration's hook status once, here, rather than from a
         // SwiftUI body — see `AgentsWidgetModel.hookStatuses`.
-        // Before the widgets: `AppModel` and `DictationModel` both raise counts
-        // through it, and a store handed over after the first approval would
-        // start life already wrong.
-        let tally = UsageTallyStore()
-        self.tally = tally
-        model.tally = tally
-        dictation.tally = tally
-
         let agentsWidget = AgentsWidgetModel()
         self.agentsWidget = agentsWidget
         // For the Agents tab's "Claude usage stopped" card.
@@ -410,6 +414,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         agentsWidget.wantsUsage = { [weak appearance, weak agentsWidget] in
             (appearance?.showsClaudeUsage ?? false) && (agentsWidget?.isEnabled ?? false)
         }
+        agentsWidget.readsClaudeSignIn = { [weak appearance] in appearance?.readsClaudeSignIn ?? false }
         // Registers the gate hotkey. The controller wires `onGateHotkey` when it
         // is built below; a press before then finds a nil handler and does
         // nothing, which is the right nothing.
@@ -417,7 +422,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The AI agents widget. Not in the demo, like the others.
         if !Self.isDemoMode, let desk = DeskAgentsPublisher(model: model, agents: agentsWidget) {
             deskAgents = desk
-            desk.surface = { [weak appearance] in appearance?.surface.desk ?? .black }
+            desk.surface = { [weak appearance] in appearance?.shownSurface.desk ?? .black }
             desk.start()
         }
 
@@ -522,6 +527,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             usageConnection?.sync(wantsUsage: appearance?.showsClaudeUsage ?? false)
         }
         settingsModel.onOpenPastCalls = { [weak model] in model?.meetings.showPastCalls() }
+        // Reset, loading a settings file and Remove all end in a quit: the
+        // same question a quit during call notes gets, asked before anything
+        // is changed rather than after.
+        settingsModel.mayQuit = { [weak model] in
+            QuitQuestion.reply(takingNotes: model?.meetings.takingNotes) == .terminateNow
+        }
+        settingsModel.pastCallsFolder = {
+            let store = MeetingStore()
+            return await Task.detached(priority: .utility) {
+                PastCallsFolder(holding: store.holding(), place: store.place())
+            }.value
+        }
+        settingsModel.onShowCallsFolder = {
+            let root = MeetingStore().root
+            try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
+                                                     attributes: [.posixPermissions: 0o700])
+            NSWorkspace.shared.open(root)
+        }
         // The link to the agents failing is known to the app model; Settings
         // has its own, and says it over its "Connected" rows.
         settingsModel.agentLinkDown = model.agentLinkDown
@@ -563,6 +586,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // "Call notes ready" lands on that call's notes.
         Notifications.openCall = { [weak model] folder in model?.meetings.showCall(folder: folder) }
+        // A waiting request's notification: Approve and Deny answer it like
+        // the card; a click or Open shows the card.
+        Notifications.registerRequestActions()
+        Notifications.answerRequest = { [weak model] session, request, decision in
+            model?.answerFromNotification(sessionID: session, requestID: request, decision: decision)
+        }
+        Notifications.openRequest = { [weak self] _ in self?.notch?.showAgents() }
 
         // Settings › Plans, never "whatever Settings page was open last": from
         // the notch's cards, the call notes' plan buttons and the overdue line.
@@ -578,8 +608,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // for the panel to open: never during a call, never over a question.
         let reminders = license.reminders
         // Usage counts hear them too, by the name of the row in `PlanLimits`.
-        model.meetings.onNotesStopped = { [weak reminders] in
-            reminders?.notesStopped()
+        model.meetings.onNotesStopped = { [weak reminders] keptUntil in
+            reminders?.notesStopped(keptUntil: keptUntil)
             UsageCounts.shared.record(.freeLimitHit("notes_listen_for"))
         }
         reminders.callOn = { [weak model] in
@@ -706,7 +736,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// It interrupts *in the panel*. Step one's whole job is "the app is up
     /// there", and a window explaining the notch is still explaining it
     /// somewhere else — where the panel wizard is the thing it is describing,
-    /// with the tab strip live above it. The menu bar's "Set up Airlock…" opens
+    /// with the tab strip live above it. The menu bar's "Setup Guide…" opens
     /// it there too; the window is only the fallback below.
     ///
     /// Skipped under demo mode, which exists for screenshots and dev runs where
@@ -854,7 +884,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         for integration in AgentRegistry.shared.all {
             let installer = integration.installer
-            guard installer.status() == .installed,
+            guard installer.status().hasOurEntries,
                   let text = try? String(contentsOfFile: installer.configPath, encoding: .utf8),
                   text.contains(IdentityMigration.Legacy.hookBinary) else { continue }
             do {
@@ -1130,6 +1160,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         planLimits = limits
         if !first {
             Task { await CallUnlockService.shared.look() }
+            // Calls that waited for a late payment are written once it
+            // clears, and stop waiting if the plan went to Free.
+            CloudNotesService.shared.redoWaiting()
         }
         if !Self.isDemoMode {
             CallVoiceDownload.shared.startSoon()
@@ -1154,14 +1187,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
 
-    /// Help: the website, the list of what Airlock does, and the address
-    /// that reaches a person. Built twice, for the status item's menu and
+    /// Help: what's new, the website, the list of what Airlock does, and the
+    /// address that reaches a person. Built twice, for the status item's menu and
     /// the menu bar, because a menu can belong to only one parent.
     ///
     /// Each row opens the browser or the mail app when chosen, and nothing
     /// is fetched before that.
     func makeHelpMenu() -> NSMenu {
         let help = NSMenu(title: String(localized: "Help"))
+        // The new version's card shows once, and closing the panel on it for
+        // any reason (the gear, a shortcut) counts as read. This brings it back.
+        help.addItem(makeItem(String(localized: "What's New in Airlock"), #selector(showWhatsNewAgain), ""))
+        help.addItem(.separator())
         help.addItem(makeItem(String(localized: "Airlock Website"), #selector(openWebsite), ""))
         // The home page's tiles, one per feature with a page of its own.
         help.addItem(makeItem(String(localized: "What Airlock Can Do"), #selector(openAllFeatures), ""))
@@ -1174,6 +1211,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openWebsite() { NSWorkspace.shared.open(HelpLinks.website) }
+
+    /// This version's card in the notch again, never written down as seen.
+    /// With no panel to open it in (a shut lid, the monitor fallback off), or
+    /// setup or another card holding the panel, the website's list of changes
+    /// opens instead, at this version.
+    @objc private func showWhatsNewAgain() {
+        let version = WhatsNewLaunch.runningVersion
+        if let card = WhatsNew.cardToReopen(version: version),
+           NotchScreen.target != nil, let notch, !notch.panelIsTaken {
+            notch.showWhatsNew(card, remember: false)
+            return
+        }
+        NSWorkspace.shared.open(WhatsNew.changelogURL(for: version))
+    }
     @objc private func openAllFeatures() { NSWorkspace.shared.open(HelpLinks.allFeatures) }
     @objc private func emailUs() { NSWorkspace.shared.open(HelpLinks.emailURL) }
 
@@ -1307,7 +1358,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func openCallNotes() { model?.meetings.showPastCalls() }
     @objc private func pressNotesButton() { model?.meetings.pressHandButton() }
     @objc private func addRecording() { model?.meetings.addRecording() }
-    /// "Set up Airlock…" — the same setup a first run gets, in the notch, from
+    /// "Setup Guide…" — the same setup a first run gets, in the notch, from
     /// the first step. The owner preferred it there to a window (2026-10-08).
     ///
     /// Only one surface at a time: both drive the same model, so a window left

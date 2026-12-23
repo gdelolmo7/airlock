@@ -1,10 +1,12 @@
 import SwiftUI
 import AirlockCore
 
-/// An agent waiting on its own terminal's prompt: what it is asking, where,
+/// A request that went back to its agent's terminal: what it is asking, where,
 /// and the one thing to do about it. No Approve or Deny — none would reach it.
 struct TerminalAskCard: View {
     let ask: SessionCardText.TerminalAsk
+    /// What to say under the ask: what happened, and where to answer.
+    let note: String
     var onJump: () -> Void
 
     var body: some View {
@@ -18,14 +20,16 @@ struct TerminalAskCard: View {
             }
             .foregroundStyle(Theme.needs)
 
-            Text(ask.subject)
-                .font(Theme.code)
-                .foregroundStyle(Theme.codeText)
-                .lineLimit(4)
-                .truncationMode(.tail)
-                .fixedSize(horizontal: false, vertical: true)
+            if !ask.subject.isEmpty {
+                Text(ask.subject)
+                    .font(Theme.code)
+                    .foregroundStyle(Theme.codeText)
+                    .lineLimit(4)
+                    .truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
-            Text(SessionCardText.answerThere)
+            Text(note)
                 .font(Theme.chrome(11))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

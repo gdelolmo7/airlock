@@ -100,6 +100,22 @@ final class SoundsTests: XCTestCase {
         }
     }
 
+    /// Call notes' start sound is a file of ours, played by the same player,
+    /// and its switch and the stop key are on until turned off.
+    func testCallNotesStartSoundHasAFileAndItsSwitchesStartOn() {
+        let folder = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources/Sounds")
+        let file = folder.appendingPathComponent(CallNotesCues.soundName + ".wav").path
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file))
+        let defaults = UserDefaults.standard
+        guard defaults.object(forKey: CallNotesCues.soundKey) == nil,
+              defaults.object(forKey: CallNotesCues.stopKeyEnabledKey) == nil else { return }
+        XCTAssertTrue(CallNotesCues.playsSound)
+        XCTAssertTrue(CallNotesCues().stopKeyEnabled)
+        XCTAssertEqual(CallNotesCues().stopKey.displayName, "⌃⌥⌘N")
+    }
+
     func testTheFinishIsTheMacsPurrAndNotAFileOfOurs() {
         XCTAssertEqual(Sounds.url(for: AirlockSound.done.resourceName)?.path, "/System/Library/Sounds/Purr.aiff")
     }

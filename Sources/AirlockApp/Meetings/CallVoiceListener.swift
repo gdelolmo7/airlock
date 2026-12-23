@@ -65,7 +65,7 @@ enum CallVoiceModel {
     static var isOn: Bool { isOn(in: .standard) }
 
     /// On the notes card of a call that starts before the model has arrived.
-    static let notHereYetLine = String(localized: "Voices aren't told apart on this call: the voice model hasn't downloaded yet. Settings › Voice shows how it's going.")
+    static let notHereYetLine = String(localized: "Voices aren't told apart on this call: the voice model hasn't downloaded yet. Settings › Meeting notes shows how it's going.")
 
     /// `isOn`, with the switch read from `settings`.
     static func isOn(in settings: UserDefaults) -> Bool {
@@ -226,19 +226,56 @@ actor CallVoiceListener {
         clips = [:]
     }
 
+    /// Who speaks when in a whole recording, read from the file five
+    /// seconds at a time as fast as the model goes: for a recording written
+    /// out on the shelf, which has no call to keep up with. `beat` is
+    /// called at every step, for `DropWork.watched` to tell slow from stuck.
+    func voices(in url: URL, beat: @Sendable () -> Void) async -> Report {
+        if await load() {
+            do {
+                let file = try AVAudioFile(forReading: url)
+                let format = file.processingFormat
+                let chunk = AVAudioFrameCount(max(1, format.sampleRate * 5))
+                guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunk) else {
+                    throw CocoaError(.fileReadUnknown)
+                }
+                // Reading at the end throws rather than reading nothing.
+                while file.framePosition < file.length, !Task.isCancelled {
+                    try file.read(into: buffer, frameCount: chunk)
+                    guard buffer.frameLength > 0, hear(buffer, at: 0) else { break }
+                    beat()
+                }
+            } catch {
+                stopped = "read: \(String(describing: error))"
+            }
+        }
+        return await finish()
+    }
+
     private func listen(to input: AsyncStream<AnalyzerInput>) async {
+        guard await load() else { return }
+        for await item in input {
+            if Task.isCancelled { return }
+            let start = item.bufferStartTime.map(\.seconds).flatMap { $0.isFinite ? $0 : nil } ?? 0
+            guard hear(item.buffer, at: start) else { return }
+        }
+    }
+
+    /// The model, and the print model when prints are asked for. False,
+    /// with why in `stopped`, when the voice model can't be used.
+    private func load() async -> Bool {
         let started = ContinuousClock.now
         let config = CallVoiceModel.config
         do {
             guard await CallVoiceModel.verified() else {
                 stopped = "model files do not match"
-                return
+                return false
             }
             let models = try await Nemotron3Models.load(config: config, directory: CallVoiceModel.folder)
             diarizer = Nemotron3Diarizer(config: config, models: models)
         } catch {
             stopped = "load: \(String(describing: error))"
-            return
+            return false
         }
         if takesPrints {
             // Prints are extra: a failure here never stops the voices.
@@ -249,29 +286,33 @@ actor CallVoiceListener {
             }
         }
         loadSeconds = (ContinuousClock.now - started).seconds
-        for await item in input {
-            if Task.isCancelled { return }
-            guard let diarizer else { return }
-            if tracker == nil {
-                let start = item.bufferStartTime.map(\.seconds).flatMap { $0.isFinite ? $0 : nil } ?? 0
-                tracker = CallVoices.Tracker(origin: offset + start)
-                loudness = CallVoices.Loudness(origin: offset + start)
-            }
-            guard let floats = mono16k(item.buffer), !floats.isEmpty else { continue }
-            samples += floats.count
-            loudness?.add(floats)
-            keep(floats)
-            diarizer.appendAudio(floats)
-            let before = tracker?.frames
-            do {
-                try step { try diarizer.processBufferedAudio() }
-            } catch {
-                stopped = "step: \(String(describing: error))"
-                self.diarizer = nil
-                return
-            }
-            if tracker?.frames != before { takePrints(final: false) }
+        return true
+    }
+
+    /// One buffer of audio given to the model. `start`: seconds into the
+    /// stream, read from the first buffer only. False once the model has
+    /// stopped, with why in `stopped`.
+    private func hear(_ buffer: AVAudioPCMBuffer, at start: TimeInterval) -> Bool {
+        guard let diarizer else { return false }
+        if tracker == nil {
+            tracker = CallVoices.Tracker(origin: offset + start)
+            loudness = CallVoices.Loudness(origin: offset + start)
         }
+        guard let floats = mono16k(buffer), !floats.isEmpty else { return true }
+        samples += floats.count
+        loudness?.add(floats)
+        keep(floats)
+        diarizer.appendAudio(floats)
+        let before = tracker?.frames
+        do {
+            try step { try diarizer.processBufferedAudio() }
+        } catch {
+            stopped = "step: \(String(describing: error))"
+            self.diarizer = nil
+            return false
+        }
+        if tracker?.frames != before { takePrints(final: false) }
+        return true
     }
 
     /// Keeps the last minute of audio while prints are being made.

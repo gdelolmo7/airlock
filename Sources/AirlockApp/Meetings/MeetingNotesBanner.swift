@@ -60,7 +60,7 @@ struct MeetingNotesBanner: View {
                     Spacer(minLength: 6)
                     NotesPill("Take notes", prominent: true) { meetings.takeNotes() }
                     NotesPill("Always") { meetings.takeNotes(always: true) }
-                        .help("Takes notes of every call from now on, after a short countdown")
+                        .notchHint("Takes notes of every call from now on, after a short countdown. Turn it off in the notes card or in Settings.")
                     NotesPill("Not now", quiet: true) { meetings.notNow() }
                 }
                 .foregroundStyle(Theme.textPrimary)
@@ -68,6 +68,18 @@ struct MeetingNotesBanner: View {
                     .font(Theme.chrome(10.5))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
+                // On Free, the limit before the call, not at minute 55.
+                if let limit = meetings.limitLine {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Image(systemName: "clock")
+                            .font(.system(size: 9, weight: .semibold))
+                            .accessibilityHidden(true)
+                        Text(limit)
+                            .font(Theme.chrome(10.5))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(Theme.textTertiary)
+                }
             }
             .modifier(BannerBox())
         case .startingSoon(let call, let startsAt):
@@ -83,6 +95,12 @@ struct MeetingNotesBanner: View {
                 Spacer(minLength: 6)
                 NotesPill("Start now", prominent: true) { meetings.startNow() }
                 NotesPill("Skip", quiet: true) { meetings.skipCountdown() }
+                    .notchHint(CallNotesCues.shared.workingStopKey
+                        .map { String(localized: "Not this call · \($0)") } ?? String(localized: "Not this call"))
+                // "Always" is why this is counting down: the way out of it is
+                // here too, not only in Settings (review CALL-20).
+                NotesPill("Not every call", quiet: true) { meetings.stopAlways() }
+                    .notchHint("Turns off notes on every call, and skips this one")
             }
             .foregroundStyle(Theme.textPrimary)
             .modifier(BannerBox())
@@ -95,7 +113,9 @@ struct MeetingNotesBanner: View {
                 HStack(spacing: 7) {
                     ProgressView()
                         .controlSize(.mini)
-                    Text("Writing your notes…")
+                    // Free keeps a transcript: no notes are being written.
+                    Text(meetings.notesPlace.writesNotes ? String(localized: "Writing your notes…")
+                         : String(localized: "Saving the transcript…"))
                         .font(Theme.chrome(11, .medium))
                         .foregroundStyle(Theme.textPrimary)
                         .layoutPriority(1)
@@ -185,6 +205,9 @@ private struct NotesBeingTaken: View {
     /// Past the heads-up's minute. Set once, by a wait rather than a clock
     /// that ticks for the rest of the call.
     @State private var headsUpOver: Bool
+    /// "Always", read where it is written, so turning it off here or in
+    /// Settings shows at once.
+    @AppStorage(MeetingNotesModel.autoStartKey) private var everyCall = false
     @FocusState private var typing: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -208,7 +231,7 @@ private struct NotesBeingTaken: View {
                     .font(Theme.chrome(10.5))
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(1)
-                    .help("A video playing in another tab is written down too")
+                    .notchHint("A video playing in another tab is written down too")
             }
             // Paused, nothing is meant to reach the notes, so a side not
             // reaching them is no news.
@@ -231,17 +254,28 @@ private struct NotesBeingTaken: View {
             }
             jotField
             if !headsUpOver { headsUp }
+            // With "Always" on, the way back, for the same first minute: the
+            // card is where "Always" was pressed (review CALL-20).
+            if !headsUpOver, everyCall { everyCallLine }
             // Free's last five minutes: said where the notes are, so the
             // stop at the limit is no surprise. Purple like the notes: amber
             // would say something waits on you, and nothing does.
+            // Buying Pro now covers the whole call, so the way to it is here.
             if let word = meetings.limitWord, word == .stopsSoon || word == .locksSoon {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: "clock")
                         .font(.system(size: 9.5, weight: .semibold))
                         .accessibilityHidden(true)
-                    Text(word.line)
-                        .font(Theme.chrome(10.5))
-                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(word.line)
+                        Text(MeetingNotesFlow.LimitWord.upgradeNow)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    .font(Theme.chrome(10.5))
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 6)
+                    NotesPill("See Pro", quiet: true) { meetings.showPlans() }
+                        .notchHint("Opens Airlock's plans")
                 }
                 .foregroundStyle(CallsLook.saidText)
             }
@@ -249,6 +283,18 @@ private struct NotesBeingTaken: View {
             // the rest. Grey: news about the notes, nothing to answer.
             if meetings.limitWord == .stillListening {
                 NotesOnPro(.stillListening, meetings: meetings)
+            }
+            // Pro bought past the limit: nothing more to buy, only when.
+            if meetings.limitWord == .opensAfterCall {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "lock.open")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .accessibilityHidden(true)
+                    Text(MeetingNotesFlow.LimitWord.opensAfterCall.line)
+                        .font(Theme.chrome(10.5))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(Theme.textSecondary)
             }
         }
         .task(id: firstStarted) {
@@ -286,16 +332,18 @@ private struct NotesBeingTaken: View {
                 NotesIconButton("sidebar.right", label: "Open in a window", look: .window) {
                     meetings.openLiveWindow()
                 }
-                .help("Watch the transcript in a window beside the call")
+                .notchHint("Watch the transcript in a window beside the call")
                 if meetings.isPaused {
                     NotesIconButton("play.fill", label: "Resume", look: .prominent) { meetings.resume() }
-                        .help("Resume taking notes")
+                        .notchHint("Resume taking notes")
                 } else {
                     NotesIconButton("pause.fill", label: "Pause") { meetings.pause() }
-                        .help("Nothing said until you resume is written down")
+                        .notchHint("Nothing said until you resume is written down")
                 }
                 NotesIconButton("stop.fill", label: "Stop") { meetings.stop() }
-                    .help("Stop taking notes and write them")
+                    .notchHint(CallNotesCues.shared.workingStopKey
+                        .map { String(localized: "Stop taking notes and write them · \($0)") }
+                        ?? String(localized: "Stop taking notes and write them"))
             }
         }
     }
@@ -321,8 +369,13 @@ private struct NotesBeingTaken: View {
                     // How long, as the side window says it: "4:12" here
                     // would read as a time of day beside its lines.
                     // Past Free's limit the rest is still heard, and sealed.
-                    Text((meetings.flow.locked ? String(localized: "Still listening") : String(localized: "Taking notes"))
-                         + " · " + CallsCard.length(from: firstStarted, to: context.date))
+                    // On Free, what is left beside it from the start.
+                    let left = meetings.minutesLeft().map {
+                        Text(verbatim: " · " + MeetingNotesFlow.minutesLeftWord($0)).foregroundColor(Theme.textTertiary)
+                    } ?? Text(verbatim: "")
+                    (Text(verbatim: (meetings.flow.locked ? String(localized: "Still listening")
+                                                          : String(localized: "Taking notes"))
+                          + " · " + CallsCard.length(from: firstStarted, to: context.date)) + left)
                         .monospacedDigit()
                 }
             }
@@ -343,13 +396,13 @@ private struct NotesBeingTaken: View {
                 .foregroundStyle(Theme.textPrimary)
                 .focused($typing)
                 .onSubmit(save)
-                .help("Return keeps the line in the notes, word for word")
+                .notchHint("Return keeps the line in the notes, word for word")
             jotStatus
             // Paused, nothing from the last half-minute was written down
             // to mark. The field stays: a jot is the person's own words.
             if CallNotesPanel.offersMark(meetings.flow) {
                 NotesMarkButton(marked: flash == .marked) { markIt() }
-                    .help("Marks the last \(Int(MeetingRecord.markReach)) seconds as important for the notes")
+                    .notchHint("Marks the last \(Int(MeetingRecord.markReach)) seconds as important for the notes")
             }
         }
         .padding(.leading, 9)
@@ -426,6 +479,20 @@ private struct NotesBeingTaken: View {
         }
     }
 
+    /// Notes start by themselves on every call: say so, with "Turn off".
+    /// The notes already being taken carry on.
+    private var everyCallLine: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(CallNotesPanel.everyCallLine(page: SettingsPane.callNotes.title))
+                .font(Theme.chrome(10.5))
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            NotesPill("Turn off", quiet: true) { everyCall = false }
+                .notchHint("Stops notes starting by themselves on every call. These notes carry on.")
+        }
+    }
+
     /// One short line and Copy: the line itself is what gets pasted, so the
     /// card doesn't spell it out (the pointer shows it).
     private var callHeadsUp: some View {
@@ -434,7 +501,7 @@ private struct NotesBeingTaken: View {
                 .font(Theme.chrome(10.5))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
-                .help(CallNotesPanel.headsUp)
+                .notchHint(CallNotesPanel.headsUp)
             Spacer(minLength: 4)
             NotesPill(copied ? "Copied" : "Copy", quiet: true) {
                 meetings.copyHeadsUp()
@@ -447,7 +514,7 @@ private struct NotesBeingTaken: View {
                 }
             }
             .confirmSettle(when: copied)
-            .help("Copies \u{201C}\(CallNotesPanel.headsUp)\u{201D}, to paste into the call's chat")
+            .notchHint("Copies \u{201C}\(CallNotesPanel.headsUp)\u{201D}, to paste into the call's chat")
         }
     }
 
@@ -633,13 +700,16 @@ private struct NotesReady: View {
                 Spacer(minLength: 6)
                 // Still offered: the page keeps the transcript and anything
                 // jotted, but it is not the news, so it is not the bright one.
-                NotesPill("Open notes", prominent: !tooLittle) {
+                // A saved transcript with no notes opens as the call it is:
+                // its page has nothing called notes on it.
+                NotesPill(notes == nil && meetings.readySavedWhy != nil ? "Open call" : "Open notes",
+                          prominent: !tooLittle) {
                     meetings.showNotes()
                 }
                 if notes != nil {
                     NotesPill(copied ? "Copied" : "Copy") { copy() }
                         .confirmSettle(when: copied)
-                        .help("Copies the notes, to paste anywhere")
+                        .notchHint("Copies the notes, to paste anywhere")
                 }
                 NotesClose { meetings.dismiss() }
             }
@@ -667,12 +737,12 @@ private struct NotesReady: View {
                     Spacer(minLength: 6)
                     if why.offersPro {
                         NotesPill("See Pro", quiet: true) { meetings.showPlans() }
-                            .help("Opens Airlock's plans")
+                            .notchHint("Opens Airlock's plans")
                     }
                 }
             }
             if let waiting = meetings.readyWaiting {
-                Text(waiting)
+                Text(MeetingNotesShown.line(waiting))
                     .font(Theme.chrome(10.5))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -737,7 +807,7 @@ private struct NotesReady: View {
                     Spacer(minLength: 6)
                     if CloudNotesAllowance.offersUpgrade {
                         NotesPill(CloudNotesAllowance.upgradeButton, quiet: true) { meetings.showPlans() }
-                            .help("Opens Plans in Settings")
+                            .notchHint("Opens Plans in Settings")
                     }
                 }
             }
@@ -796,7 +866,7 @@ private struct NotesOnPro: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 6)
             NotesPill("See Pro", quiet: true) { meetings.showPlans() }
-                .help("Opens Airlock's plans")
+                .notchHint("Opens Airlock's plans")
         }
     }
 }
@@ -820,11 +890,11 @@ private struct NotesOffLine: View {
                 // still being written (`MeetingNotesFlow.handButton`).
                 if !(off.call.isInPerson && meetings.handButton == .busy) {
                     NotesPill("Start again", prominent: true) { meetings.takeNotesAgain() }
-                        .help("Takes notes of this call again")
+                        .notchHint("Takes notes of this call again")
                 }
             } else {
                 NotesPill("See Pro", quiet: true) { meetings.showPlans() }
-                    .help("Opens Airlock's plans")
+                    .notchHint("Opens Airlock's plans")
             }
         }
     }
@@ -965,7 +1035,7 @@ private struct NotesMarkButton: View {
             .frame(width: 22, height: 20)
             .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .fill(Color.white.opacity(hovered ? 0.08 : 0)))
-            .contentShape(Rectangle())
+            .hitArea(drawn: CGSize(width: 22, height: 20))
             .onTapGesture(perform: action)
             .onHover { inside in
                 withAnimation(MotionEffect.pointer) { hovered = inside }
@@ -984,10 +1054,10 @@ private struct NotesClose: View {
         Image(systemName: "xmark")
             .font(.system(size: 9, weight: .bold))
             .foregroundStyle(Theme.textTertiary)
-            .frame(width: 18, height: 18)
-            .contentShape(Rectangle())
+            .hitArea(drawn: CGSize(width: 18, height: 18))
             .onTapGesture(perform: action)
             .clickable()
+            .notchHint("Close")
             .accessibilityLabel("Close")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { action() }

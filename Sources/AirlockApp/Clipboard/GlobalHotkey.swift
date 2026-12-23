@@ -58,6 +58,11 @@ final class GlobalHotkey {
         /// so that switching it on takes nothing an app already uses.
         static let controlOptionCommandW = Binding(keyCode: UInt32(kVK_ANSI_W),
                                                    carbonModifiers: UInt32(cmdKey | optionKey | controlKey))
+        /// Call notes' stop key. Three keys, and held only while notes are
+        /// about to start or listening (`CallNotesCues`), so it takes nothing
+        /// from other apps the rest of the time.
+        static let controlOptionCommandN = Binding(keyCode: UInt32(kVK_ANSI_N),
+                                                   carbonModifiers: UInt32(cmdKey | optionKey | controlKey))
 
         /// The Cocoa equivalent of `carbonModifiers`, for checking whether the
         /// chord is still held without touching `CGEventSource` — see the

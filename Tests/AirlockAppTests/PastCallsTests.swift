@@ -27,10 +27,11 @@ final class PastCallsTests: XCTestCase {
         XCTAssertEqual(library.selected?.id, older)
 
         library.reloadOnNewest()
-        XCTAssertEqual(library.selected?.id, newer)
+        XCTAssertEqual(library.selectedID, newer)
         XCTAssertEqual(library.tab, .notes)
         await library.settled()
         XCTAssertEqual(library.selection, newer)
+        XCTAssertEqual(library.selected?.id, newer, "read whole once chosen")
     }
 
     /// A call that ends while the window is up joins the list, and the page
@@ -48,7 +49,7 @@ final class PastCallsTests: XCTestCase {
         // What `refreshIfOpen` and the window becoming key do.
         library.reload(selecting: nil)
         await library.settled()
-        XCTAssertEqual(library.calls.map(\.id), [later, first])
+        XCTAssertEqual(library.rows.map(\.id), [later, first])
         XCTAssertEqual(library.selected?.id, first)
     }
 
@@ -61,7 +62,7 @@ final class PastCallsTests: XCTestCase {
         library.reloadOnNewest()
         await library.settled()
         XCTAssertTrue(library.loaded)
-        XCTAssertTrue(library.calls.isEmpty)
+        XCTAssertTrue(library.rows.isEmpty)
         XCTAssertNil(library.selected)
     }
 
@@ -189,7 +190,7 @@ final class PastCallsTests: XCTestCase {
         XCTAssertEqual(library.shown.map(\.id), [jotted.id], "found in the person's own notes")
 
         library.search = "giraffe"
-        XCTAssertEqual(library.shown, [])
+        XCTAssertEqual(library.shown.map(\.id), [])
         XCTAssertNil(library.selected, "nothing to show, so the window says no call matches")
 
         library.search = ""
@@ -207,7 +208,7 @@ final class PastCallsTests: XCTestCase {
             Self.call("b", title: "B", at: now.addingTimeInterval(-3_600)),
             Self.call("c", title: "C", at: now.addingTimeInterval(-86_400)),
         ]
-        let days = CallNotesLibrary.days(calls, now: now, calendar: calendar)
+        let days = CallNotesLibrary.days(calls.map(CallNotesLibrary.Row.init), now: now, calendar: calendar)
         XCTAssertEqual(days.map(\.heading), [CallsCard.dayHeading(now, now: now, calendar: calendar),
                                              "Yesterday"])
         XCTAssertEqual(days.map { $0.calls.map(\.id) }, [[calls[0].id, calls[1].id], [calls[2].id]])
@@ -227,7 +228,7 @@ final class PastCallsTests: XCTestCase {
             Self.call("b", title: "B", at: now.addingTimeInterval(-86_400)),
             Self.call("c", title: "C", at: now.addingTimeInterval(-3_600)),
         ]
-        let days = CallNotesLibrary.days(calls, now: now, calendar: calendar)
+        let days = CallNotesLibrary.days(calls.map(CallNotesLibrary.Row.init), now: now, calendar: calendar)
         XCTAssertEqual(days.map { $0.calls.map(\.id) }, [[calls[0].id, calls[2].id], [calls[1].id]])
         XCTAssertEqual(Set(days.map(\.day)).count, days.count)
     }

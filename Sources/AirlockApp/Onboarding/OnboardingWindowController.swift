@@ -39,7 +39,8 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         if window == nil {
             let hosting = NSHostingController(rootView: OnboardingView().environment(model))
             let window = NSWindow(contentViewController: hosting)
-            window.title = String(localized: "Set up Airlock")
+            // The menu bar's name for it, "Setup Guide…" (SET-17).
+            window.title = String(localized: "Setup Guide")
             // No miniaturise and no resize: it is a fixed-size sheet in spirit,
             // and a minimised first-run window is a first-run window nobody
             // finishes.

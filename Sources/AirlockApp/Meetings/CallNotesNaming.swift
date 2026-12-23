@@ -206,7 +206,7 @@ struct CallNotesWhosWho: View {
                         .font(.system(size: 9.5, weight: .semibold))
                         .accessibilityHidden(true)
                     Text(remembers
-                         ? String(localized: "Each voice you name is remembered on this Mac only. Settings › Voice forgets them.")
+                         ? String(localized: "Each voice you name is remembered on this Mac only. Settings › Meeting notes forgets them.")
                          : String(localized: "Names stay with this meeting. No voice is remembered."))
                         .fixedSize(horizontal: false, vertical: true)
                 }

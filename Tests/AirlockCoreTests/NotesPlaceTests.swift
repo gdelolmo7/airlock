@@ -27,6 +27,28 @@ final class NotesPlaceTests: XCTestCase {
         }
     }
 
+    /// A Claude key saved is asked first on every plan: the words go to
+    /// Anthropic, and notes come back, Free included.
+    func testAnOwnKeySaysClaudeWritesThem() {
+        for plan in [free, pro, lifetime] {
+            XCTAssertEqual(NotesPlace.of(online: on, plan: plan, availability: .ready, ownKey: true), .ownKey)
+        }
+        XCTAssertEqual(NotesPlace.ownKey.offerLine,
+                       "Words only, no audio kept. Notes are written by Claude with your own key.")
+        XCTAssertEqual(NotesPlace.ownKey.settingsLine, "Written by Claude with your own key")
+        XCTAssertFalse(NotesPlace.ownKey.offerLine.contains("Pro"))
+    }
+
+    /// Only a place that writes notes says "Writing your notes…".
+    func testWhichPlacesWriteNotes() {
+        XCTAssertTrue(NotesPlace.online.writesNotes)
+        XCTAssertTrue(NotesPlace.mac.writesNotes)
+        XCTAssertTrue(NotesPlace.ownKey.writesNotes)
+        XCTAssertFalse(NotesPlace.transcriptOnly(.upgrade).writesNotes)
+        XCTAssertFalse(NotesPlace.transcriptOnly(.switchOn).writesNotes)
+        XCTAssertFalse(NotesPlace.needsAppleIntelligence.writesNotes)
+    }
+
     func testSwitchedOffSaysToSwitchItOn() {
         let off = CallNotesOffers.Online(exists: true, settingOn: false, blocked: false)
         XCTAssertEqual(NotesPlace.of(online: off, plan: pro, availability: .ready), .transcriptOnly(.switchOn))

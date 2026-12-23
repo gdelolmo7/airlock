@@ -26,6 +26,28 @@ struct QuickPromptBar: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            field
+            // Under the words, level with them: where Claude will start.
+            QuickPromptPlaceRow(drawsAsLabel: drawsAsLabel)
+                .padding(.leading, 24)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Theme.rowFill)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(focused ? Theme.claudeCoral.opacity(0.5) : Theme.rowStroke, lineWidth: 1)
+        )
+        // Off the panel's rounded corners, level with the tab's other rows.
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+    }
+
+    private var field: some View {
         HStack(spacing: 10) {
             ClaudeMarkView(size: 14)
 
@@ -53,26 +75,17 @@ struct QuickPromptBar: View {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 17))
                         .foregroundStyle(Theme.claudeCoral)
+                        .hitArea(drawn: CGSize(width: 18, height: 18))
                 }
                 .buttonStyle(.plain)
                 .clickable()
                 .keyboardShortcut(.return, modifiers: [])
+                // An arrow with no name read as "button" (review A11Y-13).
+                .notchHint("Send")
+                .accessibilityLabel("Send")
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Theme.rowFill)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(focused ? Theme.claudeCoral.opacity(0.5) : Theme.rowStroke, lineWidth: 1)
-        )
-        // Off the panel's rounded corners, level with the tab's other rows.
-        .padding(.horizontal, 12)
-        .padding(.top, 6)
-        .help("Opens a new terminal with Claude Code, and hands it your prompt.")
+        .notchHint("Opens a new terminal with Claude Code, and hands it your prompt.")
     }
 
     /// The words stay until a terminal has them. They were cleared before the
@@ -83,6 +96,119 @@ struct QuickPromptBar: View {
         Task {
             if await model.submitQuickPrompt(sent), text == sent { text = "" }
         }
+    }
+}
+
+/// "in api · iTerm": the folder Claude starts in and the terminal it opens
+/// in, each a menu (review AGT-21). The folders are the agents' own projects,
+/// most recent first, then ones picked before, then Airlock's own folder and
+/// "Choose…"; the terminals are the ones on this Mac. Both are kept.
+struct QuickPromptPlaceRow: View {
+    @Environment(AppModel.self) private var model
+    var drawsAsLabel = false
+
+    var body: some View {
+        let place = model.quickPlace
+        HStack(spacing: 4) {
+            Text("in")
+                .foregroundStyle(Theme.textTertiary)
+            if drawsAsLabel {
+                chip(QuickPromptFolders.label(place.folder), icon: "folder", arrow: false)
+            } else {
+                folderMenu(place)
+            }
+            Text(verbatim: "·")
+                .foregroundStyle(Theme.textTertiary)
+            if drawsAsLabel || place.installed.count < 2 {
+                chip(place.terminal.name, icon: "terminal", arrow: false)
+            } else {
+                terminalMenu(place)
+            }
+            Spacer(minLength: 0)
+        }
+        .font(Theme.chrome(10.5, .medium))
+        .lineLimit(1)
+    }
+
+    private func folderMenu(_ place: QuickPromptChoices) -> some View {
+        let folders = place.folders(from: model.sessions)
+        return Menu {
+            if !folders.isEmpty {
+                Section("Recent projects") {
+                    ForEach(folders, id: \.self) { folder in
+                        Button { place.pick(folder: folder) } label: {
+                            picked(Self.name(folder, among: folders), on: folder == place.folder)
+                        }
+                    }
+                }
+            }
+            Button { place.pick(folder: place.workspace) } label: {
+                picked(String(localized: "Airlock's folder"), on: place.isWorkspace)
+            }
+            Divider()
+            Button("Choose…") { place.chooseFolder() }
+        } label: {
+            chip(QuickPromptFolders.label(place.folder), icon: "folder", arrow: true)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .clickable()
+        .notchHint(String(localized: "Claude starts in \(place.folder). Click to pick another folder."))
+        .accessibilityLabel(String(localized: "Folder: \(QuickPromptFolders.label(place.folder))"))
+    }
+
+    private func terminalMenu(_ place: QuickPromptChoices) -> some View {
+        Menu {
+            ForEach(place.installed) { terminal in
+                Button { place.pick(terminal: terminal) } label: {
+                    picked(terminal.name, on: terminal == place.terminal)
+                }
+            }
+        } label: {
+            chip(place.terminal.name, icon: "terminal", arrow: true)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .clickable()
+        .notchHint(String(localized: "Opens in \(place.terminal.name). Click to pick another terminal."))
+        .accessibilityLabel(String(localized: "Terminal: \(place.terminal.name)"))
+    }
+
+    private func chip(_ text: String, icon: String, arrow: Bool) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: icon)
+                .font(.system(size: 9, weight: .medium))
+            Text(verbatim: text)
+                .truncationMode(.middle)
+            if arrow {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 7, weight: .bold))
+            }
+        }
+        .foregroundStyle(Theme.textSecondary)
+        .frame(maxWidth: 160, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func picked(_ title: String, on: Bool) -> some View {
+        if on {
+            Label(title, systemImage: "checkmark")
+        } else {
+            Label { Text(verbatim: title) } icon: { EmptyView() }
+        }
+    }
+
+    /// The folder's own name, with the folder above it when two share it.
+    static func name(_ folder: String, among folders: [String]) -> String {
+        let label = QuickPromptFolders.label(folder)
+        let twins = folders.filter { QuickPromptFolders.label($0) == label }
+        guard twins.count > 1 else { return label }
+        let parent = QuickPromptFolders.label((folder as NSString).deletingLastPathComponent)
+        return "\(label) (\(parent))"
     }
 }
 

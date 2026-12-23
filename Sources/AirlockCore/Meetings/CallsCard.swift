@@ -19,7 +19,7 @@ public enum CallsCard {
     /// Said rather than hidden, so the tab is where somebody who just
     /// switched notes on expects their first call to land.
     public static let emptyTitle = String(localized: "No calls yet")
-    public static let emptyLine = String(localized: "Notes from your calls will show here.")
+    public static let emptyLine = String(localized: "Your calls will show here.")
     /// The empty tab's second line: a meeting with no call needs the button.
     public static let emptyRoomLine = String(localized: "For a meeting in the room, press Take notes.")
 
@@ -142,6 +142,36 @@ public enum CallsCard {
                                 now: Date = Date(), calendar: Calendar = .current) -> Int {
         guard let week = calendar.dateInterval(of: .weekOfYear, for: now) else { return 0 }
         return calls.filter { week.contains($0.record.startedAt) && tabEnd(of: $0, live: live) != nil }.count
+    }
+
+    /// The tab's rows from the meetings index (`MeetingStore.listings`),
+    /// by the same rule as `rows(from:live:page:)`, with no record or
+    /// notes page read at all: the index already counted the to-dos.
+    public static func rows(listings: [CallListing], live: String? = nil) -> [Row] {
+        let shown = listings.compactMap { listing -> (listing: CallListing, end: Date)? in
+            tabEnd(of: listing, live: live).map { (listing, $0) }
+        }
+        let ends = Dictionary(shown.map { ($0.listing.folder, $0.end) }, uniquingKeysWith: { first, _ in first })
+        return MeetingIndex.newestFirst(shown.map(\.listing)).prefix(limit).compactMap { listing in
+            guard let end = ends[listing.folder] else { return nil }
+            return Row(folder: listing.folder, title: listing.title, startedAt: listing.record.startedAt,
+                       endedAt: end, todos: listing.todos, bundleID: listing.record.bundleID,
+                       site: listing.record.site, people: listing.people,
+                       fromRecording: listing.record.recording != nil)
+        }
+    }
+
+    /// `thisWeek` from the meetings index.
+    public static func thisWeek(listings: [CallListing], live: String? = nil,
+                                now: Date = Date(), calendar: Calendar = .current) -> Int {
+        guard let week = calendar.dateInterval(of: .weekOfYear, for: now) else { return 0 }
+        return listings.filter { week.contains($0.record.startedAt) && tabEnd(of: $0, live: live) != nil }.count
+    }
+
+    private static func tabEnd(of listing: CallListing, live: String?) -> Date? {
+        if let end = listing.record.endedAt { return end }
+        guard listing.folder != live, listing.record.recording == nil else { return nil }
+        return listing.lastHeard
     }
 
     /// Where a call on the tab ends: its end, or for one the notes never

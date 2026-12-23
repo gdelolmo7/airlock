@@ -222,3 +222,24 @@ final class OutputMuteTests: XCTestCase {
                      "at the threshold there is already sound")
     }
 }
+
+/// Review WID-17: a switch macOS took and then didn't make is said, and only
+/// that.
+final class OutputSwitchTests: XCTestCase {
+    func testStillOnTheOutputItLeftIsARefusal() {
+        XCTAssertTrue(OutputSwitch.wasRefused(picked: "airpods", before: "speakers", now: "speakers"))
+    }
+
+    func testArrivingIsNotARefusal() {
+        XCTAssertFalse(OutputSwitch.wasRefused(picked: "airpods", before: "speakers", now: "airpods"))
+    }
+
+    /// Somewhere else meanwhile is somebody else's move, not this pick failing.
+    func testMovingSomewhereElseIsNotThisPicksRefusal() {
+        XCTAssertFalse(OutputSwitch.wasRefused(picked: "airpods", before: "speakers", now: "display"))
+    }
+
+    func testNoOutputBeforeAndNoneNowIsARefusal() {
+        XCTAssertTrue(OutputSwitch.wasRefused(picked: "airpods", before: nil, now: nil))
+    }
+}

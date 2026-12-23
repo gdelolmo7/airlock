@@ -10,7 +10,9 @@ public struct ClaudeCodeIntegration: AgentIntegration {
 
     public var kind: AgentKind { .claudeCode }
     public var source: String { AgentKind.claudeCode.rawValue }
-    public var installer: HookInstaller { ClaudeHookInstaller() }
+    /// Every settings folder Claude Code has on this Mac, `~/.claude` and any
+    /// `CLAUDE_CONFIG_DIR` folder (`ClaudeConfigFolders`).
+    public var installer: HookInstaller { ClaudeHookInstallers.onThisMac() }
 
     /// The two events Claude waits on and takes an answer from: PreToolUse,
     /// before a call runs, and PermissionRequest, when Claude is about to ask in
@@ -35,6 +37,12 @@ public struct ClaudeCodeIntegration: AgentIntegration {
         if basename(0) == "claude" { return true }
         let interpreters: Set<String> = ["node", "bun", "deno"]
         return interpreters.contains(basename(0)) && basename(1) == "claude"
+    }
+
+    /// Claude's own allow, ask and deny rules and its built-in exceptions —
+    /// see `ClaudeOwnPermissions`.
+    public func ownPermissions(for request: PermissionRequest, settings: AgentSettingsLocations) -> OwnPermissionVerdict {
+        ClaudeOwnPermissions.verdict(for: request, settings: settings)
     }
 
     public func decodeEvents(from payload: Data, context: HookContext) throws -> [AgentEvent] {

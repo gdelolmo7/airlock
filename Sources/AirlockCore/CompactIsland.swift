@@ -116,6 +116,9 @@ public enum DropWorkGlance: Equatable, Sendable {
     /// Words copied: written out of a recording, or read off a page. Said in
     /// words, since nothing else shows the clipboard.
     case copied
+    /// Words kept in the clipboard history only: something else was copied
+    /// while the work ran, and the clipboard was left holding it.
+    case inHistory
     /// It didn't work, or stopped (`DropWorkWatch`). Said in words; the
     /// shelf keeps why, with what to try instead.
     case failed
@@ -124,6 +127,7 @@ public enum DropWorkGlance: Equatable, Sendable {
     /// is said, since the shelf then has a message waiting.
     public init(ending result: DropWorkResult) {
         if !result.failures.isEmpty { self = .failed }
+        else if result.keptInHistoryOnly { self = .inHistory }
         else if result.text != nil { self = .copied }
         else { self = .done }
     }
@@ -133,7 +137,7 @@ public enum DropWorkGlance: Equatable, Sendable {
     public var duration: TimeInterval {
         switch self {
         case .working, .done: CompactIsland.agentDoneDuration
-        case .copied, .failed: CompactIsland.notesReadyDuration
+        case .copied, .inHistory, .failed: CompactIsland.notesReadyDuration
         }
     }
 }
@@ -282,6 +286,7 @@ public extension CompactSlot {
             case .working: return String(localized: "Making a new file for the shelf")
             case .done: return String(localized: "New file on the shelf")
             case .copied: return String(localized: "Words copied, ⌘V pastes them")
+            case .inHistory: return String(localized: "Words kept in your clipboard history")
             case .failed: return String(localized: "That didn't work. The shelf says why")
             }
 

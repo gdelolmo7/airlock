@@ -13,12 +13,15 @@ struct SpokenCommandsRows: View {
         LookToggleRow("Say punctuation",
                       subtitle: String(localized: "“Comma”, “full stop”, “question mark”, “new line” and “new paragraph” type the sign. In Spanish: “coma”, “punto”, “punto y aparte”, “nueva línea”"),
                       isOn: $punctuation)
+            .settingsAnchor(.sayPunctuation)
         LookToggleRow("“Scratch that”",
                       subtitle: String(localized: "Takes back the sentence before it. Said first, it takes back what the last dictation typed, if it's still there. In Spanish: “borra eso”"),
                       isOn: $scratch)
+            .settingsAnchor(.scratchThat)
         LookToggleRow("Saved texts",
                       subtitle: String(localized: "Say a short name, and nothing else, to type the text saved under it. Kept on this Mac only"),
                       isOn: $savedTexts)
+            .settingsAnchor(.savedTexts)
         if savedTexts {
             SavedTextsRow()
         }

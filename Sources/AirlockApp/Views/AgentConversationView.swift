@@ -25,6 +25,11 @@ struct AgentConversationView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
+            // "Open in …" that could not land says so here, where it was
+            // pressed: the list's card is not on screen in a conversation.
+            if let trouble = model.terminalTrouble {
+                TerminalTroubleCard(trouble: trouble).padding(.bottom, 6)
+            }
             InboxRule()
             ScrollViewReader { proxy in
                 ScrollView {

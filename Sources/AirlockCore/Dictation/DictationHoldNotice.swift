@@ -20,6 +20,12 @@ public enum DictationHoldNotice: Equatable, Sendable {
     /// No on-device speech model for this language, and none obtainable.
     /// Carries the identifier; the sentence says the language by name.
     case noSpeechModel(locale: String)
+    /// The language's speech model is still downloading. Not a fault: it
+    /// ends by itself, so it has no button.
+    case speechModelDownloading(locale: String, percent: Int?)
+    /// The language's speech model didn't download; "Try again" fetches it
+    /// again.
+    case speechModelDidNotDownload(locale: String)
     /// A developer run from source: neither macOS prompt can appear.
     case notBundled
     /// The audio engine would not start — an unusual input, or one busy
@@ -91,6 +97,8 @@ public enum DictationHoldNotice: Equatable, Sendable {
         /// Settings › Dictation, at "Tidy up what I said", where the switch
         /// and the way to Apple Intelligence are.
         case openTidySettings
+        /// Asks macOS for the language's speech model again.
+        case retryDownload
 
         public var button: String {
             switch self {
@@ -100,6 +108,7 @@ public enum DictationHoldNotice: Equatable, Sendable {
             case .typeForMe: return String(localized: "Type for me")
             case .rememberWord: return String(localized: "Remember")
             case .openTidySettings: return String(localized: "Open Settings")
+            case .retryDownload: return String(localized: "Try again")
             }
         }
     }
@@ -123,6 +132,10 @@ public enum DictationHoldNotice: Equatable, Sendable {
             return String(localized: "Airlock can't use the microphone.")
         case .noSpeechModel(let locale):
             return Self.noSpeechModelSentence(locale: locale)
+        case .speechModelDownloading(let locale, let percent):
+            return Self.downloadingSentence(locale: locale, percent: percent)
+        case .speechModelDidNotDownload(let locale):
+            return Self.didNotDownloadSentence(locale: locale)
         case .notBundled:
             return Self.notBundledSentence
         case .microphoneFailedToStart:
@@ -168,6 +181,7 @@ public enum DictationHoldNotice: Equatable, Sendable {
         case .microphoneDenied: return .openMicrophoneSettings
         case .microphoneFailedToStart: return .chooseInput
         case .noSpeechModel: return .chooseLanguage
+        case .speechModelDidNotDownload: return .retryDownload
         case .offerTyping: return .typeForMe
         case .rememberWord: return .rememberWord
         case .tidyingNeedsAppleIntelligence: return .openTidySettings
@@ -177,9 +191,10 @@ public enum DictationHoldNotice: Equatable, Sendable {
 
     public var tone: Tone {
         switch self {
-        case .microphoneDenied, .noSpeechModel, .notBundled, .microphoneFailedToStart:
+        case .microphoneDenied, .noSpeechModel, .speechModelDidNotDownload, .notBundled, .microphoneFailedToStart:
             return .problem
-        case .microphoneAllowed, .nothingCaught, .copiedNowhereToType, .copiedAfterKeyOrClick, .copiedNotSeenLanding,
+        case .speechModelDownloading,
+             .microphoneAllowed, .nothingCaught, .copiedNowhereToType, .copiedAfterKeyOrClick, .copiedNotSeenLanding,
              .copiedToPaste, .offerTyping,
              .reachedLimit, .tidyingFailed, .tidyingNeedsAppleIntelligence, .secureInput, .rememberWord, .rememberedWord:
             return .note
@@ -192,6 +207,8 @@ public enum DictationHoldNotice: Equatable, Sendable {
         switch self {
         case .microphoneDenied: return "mic.slash"
         case .noSpeechModel: return "globe"
+        case .speechModelDownloading: return "arrow.down.circle"
+        case .speechModelDidNotDownload: return "wifi.exclamationmark"
         case .notBundled: return "shippingbox"
         case .microphoneFailedToStart: return "mic.badge.xmark"
         case .microphoneAllowed: return "mic"
@@ -226,6 +243,9 @@ public enum DictationHoldNotice: Equatable, Sendable {
         case .disabled, .microphoneUndetermined: return nil
         case .microphoneDenied: self = .microphoneDenied
         case .noSpeechModel(let locale): self = .noSpeechModel(locale: locale)
+        case .speechModelDownloading(let locale, let percent):
+            self = .speechModelDownloading(locale: locale, percent: percent)
+        case .speechModelDidNotDownload(let locale): self = .speechModelDidNotDownload(locale: locale)
         case .notBundled: self = .notBundled
         }
     }
@@ -293,6 +313,23 @@ public enum DictationHoldNotice: Equatable, Sendable {
     /// reads "inglés (Estados Unidos)" — and a parameter so the test can pin it.
     static func noSpeechModelSentence(locale: String, displayLocale: Locale = .current) -> String {
         String(localized: "Dictation isn't available in \(languageName(locale, displayLocale: displayLocale)) on this Mac yet. Choose another language to dictate in.")
+    }
+
+    /// While the language's model downloads: "Getting Catalan (Spain) ready:
+    /// 40%." The percentage only once macOS knows the size.
+    static func downloadingSentence(locale: String, percent: Int?,
+                                    displayLocale: Locale = .current) -> String {
+        let name = languageName(locale, displayLocale: displayLocale)
+        guard let percent else {
+            return String(localized: "Getting \(name) ready for dictation. It works once that's done.")
+        }
+        return String(localized: "Getting \(name) ready for dictation: \(percent)%. It works once that's done.")
+    }
+
+    /// The download stopped without the model. Not "isn't available": the
+    /// Mac can do this language, it just didn't get it.
+    static func didNotDownloadSentence(locale: String, displayLocale: Locale = .current) -> String {
+        String(localized: "\(languageName(locale, displayLocale: displayLocale)) didn't download. Check that this Mac is online, then try again.")
     }
 
     /// "English (United States)" for `en_US`; "your language" when there is no

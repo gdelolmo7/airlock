@@ -125,6 +125,80 @@ final class LockedNotesFlowTests: XCTestCase {
         XCTAssertFalse(isRecording(flow))
     }
 
+    /// Every call has its own 60 minutes: a new call in the same app five
+    /// minutes after a locked one is offered notes, and is locked at its own
+    /// limit, not straight away.
+    func testANewCallMinutesAfterALockedOneHasItsOwnSixtyMinutes() {
+        var flow = notes()
+        _ = look(&flow, half)
+        _ = send(&flow, .callEnded(at: at(half + 600)), half + 600)
+        _ = look(&flow, half + 600 + MeetingNotesFlow.micHold, callOnMic: false)
+        _ = send(&flow, .saved(folder: "f"), half + 610)
+        _ = send(&flow, .dismiss, half + 700)
+        let next = half + 900
+        _ = send(&flow, .callStarted(zoom(at: at(next)), at: at(next)), next)
+        XCTAssertEqual(flow.phase, .offering(zoom(at: at(next))))
+        XCTAssertEqual(send(&flow, .accept(at: at(next)), next), [.startNotes(zoom(at: at(next)), continuing: false)])
+        XCTAssertFalse(flow.locked)
+        XCTAssertEqual(look(&flow, next + half - 1), [])
+        XCTAssertEqual(look(&flow, next + half), [.lockNotes])
+    }
+
+    /// The count kept at a quit past the limit, as a relaunch reads it back.
+    private func keptPastTheLimit() throws -> NotesListening {
+        var before = notes()
+        _ = look(&before, half)
+        _ = look(&before, half + 600)
+        let kept = try XCTUnwrap(before.listening?.kept(at: boot + half + 600))
+        return try JSONDecoder().decode(NotesListening.self, from: JSONEncoder().encode(kept))
+    }
+
+    /// A crash or an update past minute 60: the same call, still on when
+    /// the app is back, carries on locked into its folder, and the rest is
+    /// sealed rather than lost. It is never dropped as a short call.
+    func testAQuitPastTheLimitCarriesOnLockedIntoTheSameCall() throws {
+        var flow = MeetingNotesFlow()
+        flow.restore(try keptPastTheLimit(), resumesLocked: true)
+        let back = half + 660
+        XCTAssertEqual(send(&flow, .callStarted(zoom(at: at(back)), at: at(back)), back),
+                       [.startNotes(zoom(at: at(back)), continuing: true)])
+        XCTAssertTrue(isRecording(flow))
+        XCTAssertTrue(flow.locked)
+        XCTAssertNil(flow.notesOff)
+        XCTAssertEqual(flow.limitWord(running: boot + back, plan: .free, locks: true), .stillListening)
+        XCTAssertEqual(look(&flow, back + 60), [], "not locked a second time")
+        _ = send(&flow, .callEnded(at: at(back + 120)), back + 120)
+        XCTAssertEqual(look(&flow, back + 120 + MeetingNotesFlow.micHold, callOnMic: false), [.finishNotes],
+                       "two minutes after the relaunch, and written, not dropped")
+    }
+
+    /// Without its folder to carry on into, without the key, or for another
+    /// app's call, a relaunch changes nothing: used up, or a new call.
+    func testARelaunchCarriesOnLockedOnlyIntoItsOwnCall() throws {
+        let back = half + 660
+        var noFolder = MeetingNotesFlow()
+        noFolder.restore(try keptPastTheLimit())
+        XCTAssertEqual(send(&noFolder, .callStarted(zoom(at: at(back)), at: at(back)), back), [])
+        XCTAssertEqual(noFolder.notesOff?.reason, .usedUp)
+
+        var noKey = MeetingNotesFlow()
+        noKey.restore(try keptPastTheLimit(), resumesLocked: true)
+        XCTAssertEqual(send(&noKey, .callStarted(zoom(at: at(back)), at: at(back)), back, locks: false), [])
+        XCTAssertEqual(noKey.notesOff?.reason, .usedUp)
+
+        var otherApp = MeetingNotesFlow()
+        otherApp.restore(try keptPastTheLimit(), resumesLocked: true)
+        let teams = OngoingCall(bundleID: "com.microsoft.teams2", appName: "Microsoft Teams", startedAt: at(back))
+        _ = send(&otherApp, .callStarted(teams, at: at(back)), back)
+        XCTAssertEqual(otherApp.phase, .offering(teams))
+
+        var tooLate = MeetingNotesFlow()
+        tooLate.restore(try keptPastTheLimit(), resumesLocked: true)
+        let late = half + 600 + NotesListening.carriesOnAfterRelaunch + 1
+        _ = send(&tooLate, .callStarted(zoom(at: at(late)), at: at(late)), late)
+        XCTAssertEqual(tooLate.phase, .offering(zoom(at: at(late))), "eleven minutes on: another call")
+    }
+
     // MARK: - The words
 
     func testTheWordsAroundALockedCall() {
@@ -136,15 +210,16 @@ final class LockedNotesFlowTests: XCTestCase {
         XCTAssertEqual(flow.limitWord(running: boot + half, plan: .free, locks: true), .stillListening)
 
         typealias Word = MeetingNotesFlow.LimitWord
-        XCTAssertEqual(Word.locksSoon.pillWord, "60 min of notes, rest kept", "nothing stops: the rest is kept")
+        XCTAssertEqual(Word.locksSoon.pillWord, "60 min transcript, rest kept", "nothing stops: the rest is kept")
         XCTAssertEqual(Word.stillListening.pillWord, "Still listening")
-        XCTAssertEqual(Word.kept.pillWord, "Notes ready")
+        XCTAssertEqual(Word.kept.pillWord, "60 min saved, rest kept",
+                       "never \"Notes ready\": still being saved, on a plan that writes none")
         XCTAssertEqual(Word.locksSoon.line,
-                       "Free's notes cover the first 60 minutes. After that Airlock goes on listening "
+                       "Free's transcript covers the first 60 minutes. After that Airlock goes on listening "
                         + "and holds the rest 7 days, for Pro.")
         XCTAssertEqual(Word.stillListening.line,
-                       "Your notes cover the first 60 minutes. The rest is kept 7 days, for Pro.")
-        XCTAssertEqual(Word.kept.line, "Notes cover the first 60 minutes. The rest is kept 7 days, for Pro.")
+                       "The transcript covers the first 60 minutes. The rest is kept 7 days, for Pro.")
+        XCTAssertEqual(Word.kept.line, "The transcript covers the first 60 minutes. The rest is kept 7 days, for Pro.")
     }
 
     func testTheLockedCallWords() throws {
@@ -153,9 +228,9 @@ final class LockedNotesFlowTests: XCTestCase {
         XCTAssertEqual(LockedCallWords.day(until, timeZone: utc), "Thursday 15 October")
         XCTAssertEqual(LockedCallWords.clock(until, timeZone: utc), "14:10")
         XCTAssertEqual(LockedCallWords.ready(minutes: 12, until: until, timeZone: utc),
-                       "Notes cover the first 60 minutes. The last 12 are kept until Thursday 15 October, for Pro.")
+                       "The transcript covers the first 60 minutes. The last 12 are kept until Thursday 15 October, for Pro.")
         XCTAssertEqual(LockedCallWords.ready(minutes: 1, until: until, timeZone: utc),
-                       "Notes cover the first 60 minutes. The last minute is kept until Thursday 15 October, for Pro.")
+                       "The transcript covers the first 60 minutes. The last minute is kept until Thursday 15 October, for Pro.")
         XCTAssertEqual(LockedCallWords.kept(minutes: 12, until: until, timeZone: utc),
                        "The last 12 minutes are kept on this Mac until Thursday 15 October. "
                         + "Pro opens them and writes notes of the whole call.")

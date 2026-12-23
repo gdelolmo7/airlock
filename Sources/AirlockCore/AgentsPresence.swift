@@ -72,7 +72,7 @@ public struct AgentsPresence: Equatable, Sendable {
     /// reason.
     private static func isWiredUp(_ status: HookInstallStatus) -> Bool {
         switch status {
-        case .installed, .conflict: return true
+        case .installed, .partlyInstalled, .conflict: return true
         case .notInstalled: return false
         }
     }

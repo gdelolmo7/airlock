@@ -31,7 +31,9 @@ public struct CodexHookInstaller: HookInstaller {
     public var configPath: String { configURL.path }
 
     public func install(hookBinaryPath: String) throws {
-        var text = (try? String(contentsOf: configURL, encoding: .utf8)) ?? ""
+        // No file is a first connect; a file that can't be read stops here
+        // rather than being taken for an empty one and written over.
+        var text = try ConfigFileWriter.text(of: configURL, agent: .codex) ?? ""
         text = Self.removingManagedBlock(from: text)
 
         var block = [Self.beginMarker]
@@ -84,7 +86,9 @@ public struct CodexHookInstaller: HookInstaller {
     }
 
     public func uninstall() throws {
-        guard let text = try? String(contentsOf: configURL, encoding: .utf8) else { return }
+        // Unreadable is said, not taken for "nothing of ours here": Disconnect
+        // would otherwise report success and leave the hooks in place.
+        guard let text = try ConfigFileWriter.text(of: configURL, agent: .codex) else { return }
         let cleaned = Self.removingManagedBlock(from: text)
         guard cleaned != text else { return }
         try write(cleaned)

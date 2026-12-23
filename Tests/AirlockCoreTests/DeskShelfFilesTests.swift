@@ -9,13 +9,21 @@ import Testing
               isFolder: folder, thumb: thumb)
     }
 
-    @Test func newestFirstUpToTheLimitCountingEveryFile() {
+    @Test func theShelfsOwnOrderUpToTheLimitCountingEveryFile() {
         let files = (0..<10).map { file("f\($0).pdf", Double($0), size: 10) }
-        let shelf = DeskShelfFiles.make(files.shuffled(), isOn: true, surface: .darkGlass)
+        let shelf = DeskShelfFiles.make(files, isOn: true, surface: .darkGlass)
         #expect(shelf.files.map(\.name) == (0..<8).map { "f\($0).pdf" })
         #expect(shelf.count == 10)
         #expect(shelf.totalSize == 100)
         #expect(shelf.isOn && shelf.surface == .darkGlass)
+    }
+
+    /// The Shelf orders by when a file arrived (review WID-10); the desk
+    /// keeps that order, even for a file last changed long ago.
+    @Test func anOldFileThatArrivedLastStaysFirst() {
+        let files = [file("contract.pdf", 60 * 24 * 900), file("screenshot.png", 5)]
+        #expect(DeskShelfFiles.make(files, isOn: true, surface: nil).files.map(\.name)
+                == ["contract.pdf", "screenshot.png"])
     }
 
     @Test func offCarriesNoFiles() {

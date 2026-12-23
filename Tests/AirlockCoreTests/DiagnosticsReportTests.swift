@@ -12,7 +12,7 @@ final class DiagnosticsReportTests: XCTestCase {
         permissions: [DiagnosticsReport.Permission] = [.init("Calendar", .allowed)],
         hooks: [DiagnosticsReport.Hook] = [.init("Claude Code", .installed)],
         updater: DiagnosticsReport.UpdaterState = .configured(automaticChecks: false),
-        license: DiagnosticsReport.LicenseState = .trial(daysRemaining: 9),
+        license: DiagnosticsReport.LicenseState = .free,
         widgets: [DiagnosticsReport.WidgetState] = [.init("Media", isEnabled: true)],
         secureInput: DiagnosticsReport.SecureInputState = .off
     ) -> DiagnosticsReport {
@@ -96,7 +96,6 @@ final class DiagnosticsReportTests: XCTestCase {
                               checkBy: Date(), plan: .pro)
         let cases: [(Entitlement, DiagnosticsReport.LicenseState)] = [
             (.free, .free),
-            (.trialing(daysRemaining: 3), .trial(daysRemaining: 3)),
             (.licensed(license), .subscribed(.pro)),
             (.grace(license), .grace(.pro)),
             (.overdue(license), .overdue(.pro)),
@@ -106,14 +105,6 @@ final class DiagnosticsReportTests: XCTestCase {
             XCTAssertEqual(state, expected)
             XCTAssertFalse(state.label.isEmpty)
         }
-    }
-
-    /// One day left is a day, not "1 days left" — the report is read by people.
-    func testTheLastDayOfATrialReadsAsOneDay() {
-        XCTAssertEqual(DiagnosticsReport.LicenseState.trial(daysRemaining: 1).label,
-                       "trial, 1 day left")
-        XCTAssertEqual(DiagnosticsReport.LicenseState.trial(daysRemaining: 2).label,
-                       "trial, 2 days left")
     }
 
     // MARK: - The three updater answers

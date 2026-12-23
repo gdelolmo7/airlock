@@ -12,7 +12,7 @@ final class MomentTests: XCTestCase {
     func testEveryInventoryRowIsCovered() {
         let retired: Set = [6, 7, 8, 9, 24]
         let rows = Set(Moment.allCases.map(\.row))
-        XCTAssertEqual(rows, Set((1...25).filter { !retired.contains($0) }.map { "M\($0)" }))
+        XCTAssertEqual(rows, Set((1...26).filter { !retired.contains($0) }.map { "M\($0)" }))
     }
 
     // MARK: - Dedupe

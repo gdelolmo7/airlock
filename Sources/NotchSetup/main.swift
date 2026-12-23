@@ -51,22 +51,42 @@ case "install":
     guard let sourceHook = resolveSourceHook(explicit: argument("--hook-path")) else {
         fail("Could not find the airlock-hook binary next to this tool. Pass --hook-path.")
     }
+    let name = integration.kind.displayName
     do {
         let staged = try HookBinaryStager.stage(from: sourceHook)
         try installer.install(hookBinaryPath: staged.path)
-        print("Installed \(integration.kind.displayName) hooks → \(installer.configPath)")
-        print("Hook binary → \(staged.path)")
+        // Exactly what changed and where, file by file.
+        let files = (installer as? ClaudeHookInstallers)?.configPaths ?? [installer.configPath]
+        for file in files {
+            print("\(name): Airlock's hooks are in \(file)")
+            if integration.kind == .claudeCode {
+                print("  events: \(ClaudeHookInstaller.subscribedEvents.joined(separator: ", "))")
+            }
+            if FileManager.default.fileExists(atPath: file + ".airlock.bak") {
+                print("  the file as it was before Airlock first changed it: \(file).airlock.bak")
+            }
+        }
+        print("Hook program → \(staged.path)")
         if integration.kind == .claudeCode {
             try ClaudeStatusLineInstaller().install(bridgeBinaryPath: staged.path)
-            print("Status-line bridge installed (existing status line chained, display unchanged)")
+            print("Status line: Airlock's reads the usage figures and runs your own status line, if you had one, unchanged")
         }
     } catch {
-        fail("Install failed: \(error)")
+        fail("\(name) wasn't connected. \(PlainProblem.file(error))")
+    }
+    switch installer.status() {
+    case .installed:
+        print("\(name): connected")
+    case .partlyInstalled(let why):
+        fail("\(name): partly connected. \(why)")
+    case .notInstalled, .conflict:
+        fail("\(name): not connected")
     }
 
 case "status":
     switch installer.status() {
     case .installed: print("\(integration.kind.displayName): installed")
+    case .partlyInstalled(let why): print("\(integration.kind.displayName): partly installed — \(why)")
     case .notInstalled: print("\(integration.kind.displayName): not installed")
     case .conflict(let why): print("\(integration.kind.displayName): conflict — \(why)")
     }

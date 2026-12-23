@@ -226,6 +226,9 @@ public struct MeetingNotesWriter: Codable, Equatable, Sendable {
         case failed
         /// This month's online notes were used; written once they're back.
         case allowanceUsed
+        /// Pro whose payment couldn't be confirmed (`Entitlement.overdue`);
+        /// written once the licence is good again.
+        case paymentLate
     }
 
     /// Why the Mac wrote the notes rather than the online service: said on
@@ -233,7 +236,8 @@ public struct MeetingNotesWriter: Codable, Equatable, Sendable {
     /// offers a better model to notes that didn't get one.
     public enum MacWhy: String, Codable, Sendable {
         /// The plan writes them on the Mac: Free, a trial from before plans,
-        /// a subscription that is overdue.
+        /// a subscription that is overdue (whose calls wait for their notes
+        /// online, `NoNotesYet.paymentLate`).
         case plan
         /// "Write notes online" is switched off in Settings.
         case setting
@@ -244,8 +248,11 @@ public struct MeetingNotesWriter: Codable, Equatable, Sendable {
         case allowanceUsed
         /// Offline when the call ended.
         case offline
-        /// Anything else: too little said, too long to send, no licence
-        /// server, a licence the server won't write notes for.
+        /// Too long to send for notes online (`CloudNotes.promptLimit`).
+        /// Older pages say `other`, and an older app reads this as no reason.
+        case tooLong
+        /// Anything else: too little said, no licence server, a licence the
+        /// server won't write notes for.
         case other
     }
 
@@ -282,11 +289,15 @@ public struct MeetingNotesWriter: Codable, Equatable, Sendable {
     /// Why the person's own key couldn't write them, when it was asked and
     /// the notes were written the usual way instead: said under the date.
     public var ownKeyProblem: OwnKeyNotes.Problem?
+    /// Written online as this Mac's one free try of Pro's notes, on Free
+    /// (`FreeNotesTry`): the page says so under the date
+    /// (`MeetingFiles.freeTryLine`).
+    public var freeTry: Bool
 
     public init(place: Place, model: String?, writtenAt: Date, waitsForOnline: Bool = false,
                 onlineTries: Int = 0, noNotesYet: NoNotesYet? = nil, notBefore: Date? = nil,
                 why: MacWhy? = nil, plan: PlanSnapshot? = nil, backOn: Date? = nil,
-                ownKey: Bool = false, ownKeyProblem: OwnKeyNotes.Problem? = nil) {
+                ownKey: Bool = false, ownKeyProblem: OwnKeyNotes.Problem? = nil, freeTry: Bool = false) {
         self.place = place
         self.model = model
         self.writtenAt = writtenAt
@@ -299,6 +310,7 @@ public struct MeetingNotesWriter: Codable, Equatable, Sendable {
         self.backOn = backOn
         self.ownKey = ownKey
         self.ownKeyProblem = ownKeyProblem
+        self.freeTry = freeTry
     }
 
     public static func mac(at date: Date, waitsForOnline: Bool = false, why: MacWhy? = nil,
@@ -309,6 +321,11 @@ public struct MeetingNotesWriter: Codable, Equatable, Sendable {
 
     public static func online(model: String?, at date: Date, plan: PlanSnapshot? = nil) -> MeetingNotesWriter {
         MeetingNotesWriter(place: .online, model: model, writtenAt: date, plan: plan)
+    }
+
+    /// Notes written online as this Mac's one free try of Pro's notes.
+    public static func freeTry(model: String?, at date: Date) -> MeetingNotesWriter {
+        MeetingNotesWriter(place: .online, model: model, writtenAt: date, plan: .free, freeTry: true)
     }
 
     /// Notes Claude wrote with the person's own key.
@@ -326,7 +343,7 @@ public struct MeetingNotesWriter: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case place, model, writtenAt, waitsForOnline, onlineTries, noNotesYet, notBefore, why, plan, backOn
-        case ownKey, ownKeyProblem
+        case ownKey, ownKeyProblem, freeTry
     }
 
     /// Fields missing from an older file read as nothing waiting; a reason
@@ -345,12 +362,13 @@ public struct MeetingNotesWriter: Codable, Equatable, Sendable {
                   backOn: try container.decodeIfPresent(Date.self, forKey: .backOn),
                   ownKey: (try? container.decodeIfPresent(Bool.self, forKey: .ownKey)) ?? false,
                   ownKeyProblem: (try? container.decodeIfPresent(OwnKeyNotes.Problem.self,
-                                                                  forKey: .ownKeyProblem)) ?? nil)
+                                                                  forKey: .ownKeyProblem)) ?? nil,
+                  freeTry: (try? container.decodeIfPresent(Bool.self, forKey: .freeTry)) ?? false)
     }
 
     /// As the synthesised encoding, except that notes not written with the
-    /// person's own key say nothing about it, so every other file stays
-    /// what it was.
+    /// person's own key, or not a free try, say nothing about it, so every
+    /// other file stays what it was.
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(place, forKey: .place)
@@ -365,6 +383,7 @@ public struct MeetingNotesWriter: Codable, Equatable, Sendable {
         try container.encodeIfPresent(backOn, forKey: .backOn)
         if ownKey { try container.encode(ownKey, forKey: .ownKey) }
         try container.encodeIfPresent(ownKeyProblem, forKey: .ownKeyProblem)
+        if freeTry { try container.encode(freeTry, forKey: .freeTry) }
     }
 }
 
@@ -374,10 +393,11 @@ extension MeetingNotesWriter.MacWhy {
     public init(_ reason: CloudNotesRoute.Reason) {
         switch reason {
         case .settingOff: self = .setting
-        case .notSubscribed: self = .plan
+        case .notSubscribed, .paymentLate: self = .plan
         case .allowanceUsed: self = .allowanceUsed
         case .offline: self = .offline
-        case .hiddenSwitchOff, .noToken, .noServer, .tooShort, .tooLong, .notEligible: self = .other
+        case .tooLong: self = .tooLong
+        case .hiddenSwitchOff, .noToken, .noServer, .tooShort, .notEligible: self = .other
         }
     }
 }

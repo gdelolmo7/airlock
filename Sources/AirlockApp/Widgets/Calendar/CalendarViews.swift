@@ -17,6 +17,7 @@ struct WeekStripView: View {
     /// grab point rather than accumulating per event.
     @State private var dragOrigin: Date?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColour
     /// The picked day's circle is one shape that slides to the next day you
     /// pick (owner, 2026-10-04), and fades when you clear it.
     @Namespace private var selection
@@ -114,7 +115,7 @@ struct WeekStripView: View {
             Text(day.formatted(.dateTime.day()))
                 .font(Theme.chrome(11, isToday || isSelected ? .bold : .medium))
                 .foregroundStyle(fill(isToday: isToday, isSelected: isSelected) == nil
-                                 ? Theme.textSecondary : Theme.pill)
+                                 ? (isToday ? Theme.textPrimary : Theme.textSecondary) : Theme.pill)
                 .monospacedDigit()
                 .frame(width: 18, height: 18)
                 .background {
@@ -123,7 +124,14 @@ struct WeekStripView: View {
                             .fill(Theme.textPrimary)
                             .matchedGeometryEffect(id: "selectedDay", in: selection)
                     } else if isToday {
-                        Circle().fill(Theme.running)
+                        // Differentiate Without Colour: today is a ring, the
+                        // chosen day a filled circle, so the two differ in
+                        // shape and not only blue against white (A11Y-09).
+                        if withoutColour {
+                            Circle().strokeBorder(Theme.running, lineWidth: 1.5)
+                        } else {
+                            Circle().fill(Theme.running)
+                        }
                     }
                 }
             Circle()
@@ -137,7 +145,8 @@ struct WeekStripView: View {
             // agenda is the same gesture that left it.
             calendar.select(day: isSelected ? nil : day)
         }
-        .help(day.formatted(date: .complete, time: .omitted))
+        .keyPressable(cornerRadius: 6) { calendar.select(day: isSelected ? nil : day) }
+        .notchHint(day.formatted(date: .complete, time: .omitted))
         // The cell renders a bare numeral and a 3pt dot, so spell out the date,
         // whether anything is on it, and whether it is the selected one — none
         // of which survives being read as "14".
@@ -169,7 +178,7 @@ struct WeekStripView: View {
     /// never compete for the same emphasis.
     private func fill(isToday: Bool, isSelected: Bool) -> Color? {
         if isSelected { return Theme.textPrimary }
-        if isToday { return Theme.running }
+        if isToday { return withoutColour ? nil : Theme.running }
         return nil
     }
 }
@@ -280,7 +289,7 @@ struct CalendarSectionView: View {
                         .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.airlock)
                 .clickable()
                 .padding(.leading, 15)
             }
@@ -400,8 +409,9 @@ private struct AllDayStripView: View {
             .padding(.vertical, 3)
             .contentShape(Rectangle())
             .onTapGesture { calendar.openInCalendar(event) }
+            .keyPressable(cornerRadius: 10) { calendar.openInCalendar(event) }
             .clickable()
-            .help("Open in Calendar")
+            .notchHint("Open in Calendar")
 
             if let meeting = event.meeting { joinGlyph(event, meeting: meeting) }
         }
@@ -455,9 +465,9 @@ private struct AllDayStripView: View {
             .padding(.vertical, 3)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.airlock)
         .clickable()
-        .help(meeting.joinDescription)
+        .notchHint(meeting.joinDescription)
     }
 
     /// Everything the chip shows and the one thing it can only imply. The glyph
@@ -525,7 +535,7 @@ private struct TimedAgendaView: View {
             .foregroundStyle(Theme.textTertiary)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.airlock(.rounded(radius: 6, inset: 3)))
         .clickable()
         .accessibilityLabel(showsEarlier ? "Hide earlier events" : "Show \(earlier) earlier events")
     }
@@ -573,8 +583,9 @@ private struct EventRowView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .onTapGesture { calendar.openInCalendar(event) }
+                .keyPressable(cornerRadius: 6) { calendar.openInCalendar(event) }
                 .clickable()
-                .help("Open in Calendar")
+                .notchHint("Open in Calendar")
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint("Opens in Calendar")
@@ -599,9 +610,9 @@ private struct EventRowView: View {
                             )
                             .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.airlock)
                     .clickable()
-                    .help(meeting.joinDescription)
+                    .notchHint(meeting.joinDescription)
                     .accessibilityLabel(meeting.buttonTitle)
                     .accessibilityHint(meeting.joinDescription)
                 }

@@ -522,12 +522,23 @@ public struct DropWorkResult: Equatable, Sendable {
     /// The words "Copy text" read or "Write it out" heard, for the
     /// clipboard. Nil for every other choice, and when no words were found.
     public let text: String?
+    /// The words went into the clipboard history only, because something
+    /// else was copied while the work ran (review WID-16). "Write it out" on
+    /// a long recording can take minutes, and putting its transcript on the
+    /// clipboard then replaced whatever the person had copied since.
+    public var keptInHistoryOnly = false
+    /// The person stopped it with the x on its tile (review WID-04). What
+    /// was already made stays on the shelf; nothing half made does, and
+    /// nothing goes on the clipboard.
+    public let stopped: Bool
 
-    public init(choice: DropChoice, made: Int, failures: [TrayIngestResult.Failure], text: String? = nil) {
+    public init(choice: DropChoice, made: Int, failures: [TrayIngestResult.Failure], text: String? = nil,
+                stopped: Bool = false) {
         self.choice = choice
         self.made = made
         self.failures = failures
         self.text = text
+        self.stopped = stopped
     }
 
     public static var unreadable: String { String(localized: "This Mac couldn't open it.") }

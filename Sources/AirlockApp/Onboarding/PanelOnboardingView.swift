@@ -7,8 +7,9 @@ import AirlockCore
 /// shows a first-timer nothing. But a 640×560 window explaining a notch panel is
 /// still explaining it somewhere else, and step one's whole job is "it's up
 /// there" — a sentence that answers itself the moment the wizard runs *in* the
-/// panel. The tab strip is right there above this view; the hotkeys in
-/// `features` can be pressed while it is open.
+/// panel. The tab strip is right there above this view. The clipboard
+/// shortcut taught in `features` does nothing while setup is up
+/// (`ClipboardHotkey`): a second press used to close the panel and end setup.
 ///
 /// Two costs, both paid deliberately:
 ///
@@ -102,7 +103,7 @@ struct PanelOnboardingView: View {
             }
             .buttonStyle(.plain)
             .clickable()
-            .help("Leave setup — the Agents tab and Settings can finish it later")
+            .notchHint("Leave setup — the Agents tab and Settings can finish it later")
         }
     }
 
@@ -213,7 +214,7 @@ struct PanelOnboardingView: View {
         switch model.step {
         case .welcome: String(localized: "This is Airlock")
         case .agents: String(localized: "Connect your agents")
-        case .features: String(localized: "The keys that reach it")
+        case .features: String(localized: "Shortcuts")
         case .permissions: String(localized: "What macOS will ask")
         case .finish: String(localized: "That's setup")
         }
@@ -228,18 +229,23 @@ struct PanelOnboardingView: View {
         case .agents:
             String(localized: "Connect them and the Agents tab starts filling in. Skip, and the clipboard, files, dictation and call notes all work without them.")
         case .features:
-            String(localized: "These reach the notch while it's closed.")
+            // Each key is taken from every app while it's on, so each one
+            // says so and has its switch here (review WID-06, WID-07).
+            String(localized: "These keys work from any app. Airlock takes them only while they're on.")
         case .permissions:
             String(localized: "Each one is optional, and macOS asks, not Airlock.")
         case .finish:
-            String(localized: "Everything here can be changed in Settings, behind the gear above. This guide is in the menu bar if you want it again.")
+            // How to open it again first: Done leaves the panel open, but the
+            // next time it is closed, nothing else would have said (SET-07).
+            model.reopenSentence + " "
+                + String(localized: "Everything else is in Settings, behind the gear above, and this guide is in the menu bar.")
         }
     }
 
     private var teaser: String? {
         switch model.step {
         case .welcome: String(localized: "Next: connecting your agents, so they can stop and ask you something.")
-        case .agents: String(localized: "Next: the keys that reach the notch when it's closed — clipboard and hold to talk.")
+        case .agents: String(localized: "Next: the keys that work from any app — clipboard, hold to talk and window layouts.")
         case .features: String(localized: "Next: your calendar, and the question macOS asks the first time you jump to a terminal.")
         case .permissions: String(localized: "Next: the last step.")
         case .finish: nil
@@ -403,6 +409,12 @@ private struct AgentsPanelStep: View {
                 }
                 .padding(.top, 1)
 
+                // What Connect changes on the Mac, before anybody presses it.
+                Label("Connect adds a few lines to each agent's settings file, with a backup. Disconnect in Settings takes them out.",
+                      systemImage: "doc.badge.plus")
+                    .font(Theme.chrome(10))
+                    .foregroundStyle(Theme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Label("With Airlock closed, your agents behave exactly as they do now.",
                       systemImage: "checkmark.shield")
                     .font(Theme.chrome(10))
@@ -475,6 +487,8 @@ private struct PanelAgentRow: View {
                     .foregroundStyle(Theme.textTertiary)
             case .notInstalled:
                 chip(String(localized: "Connect")) { model.install(row) }
+            case .partlyInstalled:
+                chip(String(localized: "Connect again")) { model.install(row) }
             case .conflict:
                 // Both answers, same as the window: showing the file is only
                 // half of it. Without a re-read the row goes on saying
@@ -520,8 +534,10 @@ private struct PanelAgentRow: View {
 
     private var installed: Bool { row.status == .installed }
 
+    /// A row that needs something done: in Airlock's way, or partly connected.
     private var conflictReason: String? {
         if case .conflict(let reason) = row.status { return reason }
+        if case .partlyInstalled(let reason) = row.status { return reason }
         return nil
     }
 
@@ -577,10 +593,36 @@ private struct FeaturesPanelStep: View {
                 .disabled(!model.dictationEnabled)
             }
 
+            // On to begin with (the owner's call, 2026-12-21), and said so:
+            // the key is taken from every app, Figma's and Chrome's own
+            // ⇧⌘C included, so the row names that and offers the switch.
             row(symbol: "doc.on.clipboard", name: String(localized: "Clipboard"),
                 key: model.clipboardHotkeyEnabled ? model.clipboardHotkeyName : nil,
-                detail: model.clipboardHotkeyEnabled ? String(localized: "Opens the history from anywhere")
-                                                     : String(localized: "Hotkey off — the tab still works"))
+                detail: model.clipboardHotkeyEnabled
+                    ? String(localized: "On — opens the history in every app, in place of their own \(model.clipboardHotkeyName)")
+                    : String(localized: "Hotkey off — the tab still works")) {
+                Toggle("", isOn: Binding(get: { model.clipboardHotkeyEnabled },
+                                         set: { model.setClipboardHotkeyEnabled($0) }))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+            }
+
+            // Off on a new Mac until turned on here (the owner's call,
+            // 2026-12-21): about seventeen ⌃⌥ chords, the same ones other
+            // window tools use. The keycap shows one, so the switch says
+            // what it would take.
+            row(symbol: "rectangle.split.2x1", name: String(localized: "Window layouts"),
+                key: model.windowKeyName,
+                detail: model.windowKeysEnabled
+                    ? String(localized: "Keys on — they move the window in front, from any app")
+                    : String(localized: "Keys off — turn them on for halves, thirds and corners")) {
+                Toggle("", isOn: Binding(get: { model.windowKeysEnabled },
+                                         set: { model.setWindowKeysEnabled($0) }))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+            }
         }
     }
 
@@ -590,7 +632,7 @@ private struct FeaturesPanelStep: View {
         return model.dictationLanguages.filter { $0.id != suggested }
     }
 
-    /// One line, because the row truncates at one — so the state comes first and
+    /// Short, because the row stops at two lines — so the state comes first and
     /// the reasoning is left to the window wizard.
     private var secondLanguageDetail: String {
         guard model.dictationEnabled else { return String(localized: "Turn dictation on first") }
@@ -625,10 +667,13 @@ private struct FeaturesPanelStep: View {
                         .foregroundStyle(Theme.textPrimary)
                     if let key { Keycap(key) }
                 }
+                // Two lines: the clipboard's says which key it takes from
+                // other apps, and in Spanish that does not fit in one.
                 Text(detail)
                     .font(Theme.chrome(10))
                     .foregroundStyle(Theme.textTertiary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer(minLength: 6)
@@ -679,6 +724,8 @@ private struct PermissionsPanelStep: View {
     /// The step whose list was opened, so "ticks by itself" shows under that
     /// step only and not under the next one before its button is pressed.
     @State private var openedFor: DictationSwitches.Step?
+    /// Accessibility, for the window keys. Nil until read.
+    @State private var canMoveWindows: Bool?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -687,6 +734,18 @@ private struct PermissionsPanelStep: View {
             // The gallery's stand-in first: it draws without running `.task`.
             if model.walksDictationSwitches, let switches = model.previewSwitches ?? switches {
                 holdToTalk(switches)
+            }
+
+            // Only for somebody who turned the window keys on in the step
+            // before: they move nothing without Accessibility, which setup
+            // otherwise never asks for.
+            if model.asksForWindowAccess {
+                let allowed = canMoveWindows ?? model.readCanMoveWindows()
+                card(symbol: "rectangle.split.2x1", name: String(localized: "Window layouts"),
+                     detail: allowed ? String(localized: "Allowed — the keys move your windows")
+                                     : String(localized: "The keys you turned on need Accessibility. macOS's warning about it is broad; Airlock uses it only to move and resize windows."),
+                     granted: allowed,
+                     action: allowed ? nil : (String(localized: "Allow"), { model.allowWindowAccess() }))
             }
 
             if let problem = model.calendarCard, problem.isProblem {
@@ -712,17 +771,19 @@ private struct PermissionsPanelStep: View {
             // whichever terminal you jump into. Saying so now is the whole
             // point: it is otherwise a dialog out of nowhere, weeks later. No
             // button: there is nothing to do until then.
-            card(symbol: "terminal", name: String(localized: "Automation"),
+            // Named for what it is for, not macOS's word for the permission
+            // (review SET-17); the sentence says it is the Automation prompt.
+            card(symbol: "terminal", name: String(localized: "Jumping to a terminal"),
                  detail: OnboardingAgentText.automation,
                  granted: false,
                  action: nil)
 
             // Not a permission, but asked about here for the same reason: it
-            // is a switch in System Settings that something here depends on.
-            // Call notes are written by it on Free, so a Mac with it off finds
-            // out now rather than after a call comes back with no notes.
+            // is a switch in System Settings that something here uses. On Free
+            // it names each call; no warning tag, since nothing important
+            // waits on it (`AppleIntelligenceSetup`).
             let ai = model.appleIntelligence
-            card(symbol: "apple.intelligence", name: "Apple Intelligence", tag: ai.tag,
+            card(symbol: "apple.intelligence", name: "Apple Intelligence",
                  detail: ai.detail, granted: ai.isOn,
                  action: ai.button.map { button in (button.title, { model.performAppleIntelligenceButton() }) })
         }
@@ -733,6 +794,7 @@ private struct PermissionsPanelStep: View {
             model.calendar.recheckAuthorization()
             model.dictation.recheckHoldKey()
             switches = model.readDictationSwitches()
+            canMoveWindows = model.readCanMoveWindows()
         }
         // Apple Intelligence changes nothing `watchingPermissions` reads, and
         // finishing a download is not a switch at all, so it is looked at
@@ -886,7 +948,7 @@ private struct FinishPanelStep: View {
                         Text("Send crash reports?")
                             .font(Theme.chrome(12, .medium))
                             .foregroundStyle(Theme.textPrimary)
-                        Text("When Airlock crashes, a report helps us fix it. Nothing personal is included.")
+                        Text("When Airlock crashes or stops answering, a report helps us fix it. Nothing personal is included.")
                             .font(Theme.chrome(10))
                             .foregroundStyle(Theme.textTertiary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -898,6 +960,34 @@ private struct FinishPanelStep: View {
                         .toggleStyle(.switch)
                         .controlSize(.mini)
                         .accessibilityLabel("Send crash reports")
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 7)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.rowFill))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Theme.rowStroke, lineWidth: 1)
+                )
+            }
+
+            // The voice model's one download, said before it surprises
+            // anybody on a slow or capped connection (review LEAD-01).
+            if let voice = model.voiceDownloadNote {
+                HStack(spacing: 9) {
+                    Image(systemName: "arrow.down.circle")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(width: 16)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(OnboardingAgentText.voiceDownloadTitle)
+                            .font(Theme.chrome(12, .medium))
+                            .foregroundStyle(Theme.textPrimary)
+                        Text(voice)
+                            .font(Theme.chrome(10))
+                            .foregroundStyle(Theme.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 9)
                 .padding(.vertical, 7)
@@ -944,6 +1034,7 @@ enum OnboardingAgentText {
         switch status {
         case .installed: String(localized: "Shows up in the notch while it works.")
         case .notInstalled: String(localized: "Not connected yet.")
+        case .partlyInstalled(let reason): reason
         case .conflict:
             String(localized: "Its settings file already has Airlock lines that Airlock didn't write. Delete them, then check again.")
         }
@@ -951,6 +1042,27 @@ enum OnboardingAgentText {
 
     static let automation =
         String(localized: "macOS asks the first time you jump to a terminal. Say yes, and the jump works from then on.")
+
+    /// How to open the notch again, at the end of setup: resting the pointer
+    /// works only while "Open on hover" is on, a click always (SET-07).
+    static func reopen(opensOnHover: Bool) -> String {
+        opensOnHover
+            ? String(localized: "Rest the pointer on the notch, or click it, to open this again.")
+            : String(localized: "Click the notch to open this again.")
+    }
+
+    /// The voice model for calls downloads by itself about 30 seconds after
+    /// the first launch, on every plan (`CallVoiceDownload`), usually while
+    /// setup is still up. Said while it is still to come, with the size
+    /// Settings gives (review LEAD-01); nil once it is here, or when call
+    /// notes or "Tell voices apart" are off and nothing will fetch it.
+    static func voiceDownload(installed: Bool, wanted: Bool) -> String? {
+        guard !installed, wanted else { return nil }
+        let megabytes = CallVoiceDownload.megabytes
+        return String(localized: "Airlock downloads a voice model once, about \(megabytes) MB, so call notes can tell voices apart. It waits for a network that isn't metered or in Low Data Mode.")
+    }
+
+    static let voiceDownloadTitle = String(localized: "One download to expect")
 
     /// Under a refused Calendar: the step is not a dead end.
     static func calendarLater(next: String) -> String {

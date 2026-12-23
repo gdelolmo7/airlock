@@ -82,6 +82,8 @@ public struct DiagnosticsHealth: Equatable, Sendable {
             // block, so uninstalling cannot find it and installing would
             // duplicate it.
             case .conflict: severity = .fault
+            // Some events or folders are missing: requests can go unseen.
+            case .partlyInstalled: severity = .fault
             }
             // The report keeps the technical words for support; this row is
             // on screen, so it says it the way Settings does.
@@ -90,6 +92,7 @@ public struct DiagnosticsHealth: Equatable, Sendable {
             case .installed: plain = String(localized: "connected")
             case .notInstalled: plain = String(localized: "not connected")
             case .conflict: plain = String(localized: "needs a hand")
+            case .partlyInstalled: plain = String(localized: "partly connected")
             }
             rows.append(Row(title: hook.agent,
                             detail: plain,

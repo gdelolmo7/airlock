@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import ImageIO
 import Observation
 import AirlockCore
 
@@ -50,7 +51,9 @@ final class ClipboardWidgetModel {
          isEnabled: Bool = true, pastesAutomatically: Bool = false, pasteTrusted: Bool = true,
          lastSkip: ClipboardSkipReason? = nil, keptNotice: ClipboardNotice? = nil,
          hotkeyError: String? = nil,
-         missingPictures: Set<String> = [], pictureGoneNotice: Bool = false) {
+         missingPictures: Set<String> = [], missingFiles: Set<String> = [],
+         pictureGoneNotice: Bool = false, pause: ClipboardPause? = nil,
+         forgetting: ClipboardForgetting = .default) {
         self.history = history
         pasteboard = .general
         frontmostApp = { nil }
@@ -58,7 +61,7 @@ final class ClipboardWidgetModel {
         self.filter = filter
         self.query = query
         self.lastSkip = lastSkip
-        self.keptNotice = keptNotice
+        notice = ClipboardNotice(lastSkip) ?? keptNotice
         self.hotkeyError = hotkeyError
         _isEnabled = isEnabled
         _pastesAutomatically = pastesAutomatically
@@ -66,11 +69,17 @@ final class ClipboardWidgetModel {
         _hotkeyEnabled = true
         _hotkey = .commandShiftC
         _ignoresPasswordManagerTypes = true
+        _pause = pause
+        _forgetting = forgetting
         extraIgnoredApps = []
         previewPasteTrusted = pasteTrusted
         previewMissingPictures = missingPictures
+        previewMissingFiles = missingFiles
         if pictureGoneNotice {
-            pictureGone = history.items.first { $0.imageFile.map(missingPictures.contains) == true }?.id
+            itemGone = history.items.first {
+                $0.imageFile.map(missingPictures.contains) == true
+                    || $0.filePath.map(missingFiles.contains) == true
+            }?.id
         }
     }
 
@@ -112,46 +121,69 @@ final class ClipboardWidgetModel {
     /// Why the last change was not kept. Shown in Settings so "it didn't record
     /// my copy" has an answer.
     private(set) var lastSkip: ClipboardSkipReason? {
-        didSet { skipNoticeDismissed = false }
-    }
-    /// Set by the notice's Close; any later skip brings a notice back.
-    private var skipNoticeDismissed = false
-    /// Something that happened to a copy that WAS kept, or to what was
-    /// already kept: only the first files of many, older pictures let go.
-    /// Cleared by the next copy.
-    private(set) var keptNotice: ClipboardNotice? {
-        didSet { skipNoticeDismissed = false }
+        didSet {
+            // A skip worth a card replaces whatever card was waiting. A copy
+            // that WAS kept clears the reason here, never the card: that is
+            // the point of `notice` (review WID-14).
+            if let raised = ClipboardNotice(lastSkip) { notice = raised }
+        }
     }
 
-    /// What the clipboard tab says about the last copy (`ClipboardNotice`):
-    /// too large to keep, a picture that couldn't be saved, files left out of
-    /// a big copy, older pictures let go. The other skip reasons are either
+    /// What the clipboard tab says about a copy (`ClipboardNotice`): too
+    /// large to keep, a picture that couldn't be saved, files left out of a
+    /// big copy, older pictures let go. The other skip reasons are either
     /// private by design (a password manager's copy is SUPPOSED to vanish) or
     /// not worth a card, and Settings still names every one of them.
-    var skipNotice: String? {
-        guard !skipNoticeDismissed else { return nil }
-        return (ClipboardNotice(lastSkip) ?? keptNotice)?.sentence
-    }
+    ///
+    /// **Kept until it has been seen**, not until the next copy (review
+    /// WID-14). It used to be cleared by the next copy, and copies happen
+    /// with the tab closed: copy a long log, copy one more word, and there
+    /// was no trace that the log was never kept. It goes when its Close is
+    /// pressed, when the tab that showed it closes (`tabClosed`), or when a
+    /// newer notice takes its place.
+    private(set) var notice: ClipboardNotice?
 
-    func dismissSkipNotice() { skipNoticeDismissed = true }
+    /// The notice's sentence, for the card above the list.
+    var skipNotice: String? { notice?.sentence }
 
-    // MARK: Pictures whose file is gone
+    func dismissSkipNotice() { notice = nil }
 
-    /// The row a picture was picked from when its file had gone. Nil once the
-    /// row is removed, the card is closed, or something else is picked.
-    private(set) var pictureGone: UUID?
+    /// The clipboard tab, which showed any waiting notice, has closed.
+    func tabClosed() { notice = nil }
 
-    /// What the card says when a picture row's file has gone. The clipboard is
-    /// left as it was: emptying it and then having nothing to put there is the
-    /// bug this replaced.
+    // MARK: Rows whose picture or file is gone
+
+    /// The row picked when its picture or file had gone. Nil once the row is
+    /// removed, the card is closed, or something else is picked.
+    private(set) var itemGone: UUID?
+
+    /// What the card says when a row's picture or file has gone. The
+    /// clipboard is left as it was: emptying it and then having nothing to
+    /// put there is the bug this replaced.
     static let pictureGoneSentence = String(localized: "That picture is no longer saved, so the clipboard wasn't changed.")
+    /// A copied file that was deleted, moved or is on a disk that isn't
+    /// plugged in (review WID-20). Picking it used to close the notch and
+    /// put a dead reference on the clipboard.
+    static let fileGoneSentence = String(localized: "That file is no longer there, so the clipboard wasn't changed.")
     static let pictureGoneButton = String(localized: "Remove it")
     /// The row's own words in place of the picture's.
     static let missingPictureRowText = String(localized: "Picture no longer saved")
+    /// The row's own words for a file that has gone, with its name, since a
+    /// row that only said "gone" would not say which.
+    static func missingFileRowText(_ name: String) -> String {
+        String(localized: "\(name) is no longer there")
+    }
 
+    /// The card's sentence for the row picked, by what it was.
+    var itemGoneSentence: String? {
+        guard let id = itemGone else { return nil }
+        return history.item(id: id)?.isFile == true ? Self.fileGoneSentence : Self.pictureGoneSentence
+    }
 
     /// The gallery's stand-in for the image folder. Nil outside a preview.
     @ObservationIgnored private var previewMissingPictures: Set<String>?
+    /// The gallery's stand-in for the disk, for copied files.
+    @ObservationIgnored private var previewMissingFiles: Set<String>?
 
     /// Whether this row is a picture whose saved file is no longer there.
     func pictureIsMissing(_ item: ClipboardItem) -> Bool {
@@ -160,9 +192,25 @@ final class ClipboardWidgetModel {
         return !FileManager.default.fileExists(atPath: store.imageURL(for: file).path)
     }
 
-    func removeGonePicture() {
-        guard let id = pictureGone else { return }
-        pictureGone = nil
+    /// Whether this row is a copied file that is no longer where it was.
+    /// Asked off the main thread: the path may be on a network disk, and a
+    /// slow one must not stall the list.
+    func fileIsMissing(_ item: ClipboardItem) async -> Bool {
+        guard let path = item.filePath else { return false }
+        if let previewMissingFiles { return previewMissingFiles.contains(path) }
+        return await BlockingWork.run { !FileManager.default.fileExists(atPath: path) }
+    }
+
+    /// The gallery's answer, at once, so its picture never catches the row
+    /// before the check above has run. False outside a preview.
+    func previewFileIsMissing(_ item: ClipboardItem) -> Bool {
+        guard let path = item.filePath, let previewMissingFiles else { return false }
+        return previewMissingFiles.contains(path)
+    }
+
+    func removeGoneItem() {
+        guard let id = itemGone else { return }
+        itemGone = nil
         if let item = history.item(id: id) { delete(item) }
     }
     private(set) var hotkeyError: String?
@@ -178,7 +226,10 @@ final class ClipboardWidgetModel {
             // before history went off, so the first look after it came back on
             // found a change and kept whatever had been copied in between —
             // the one thing Settings says does not happen with history off.
-            if isEnabled { lastChangeCount = pasteboard.changeCount }
+            if isEnabled {
+                lastChangeCount = pasteboard.changeCount
+                settlePause(now: Date())
+            }
             isEnabled ? startPolling() : stopPolling()
             // The hotkey's only job is to open the panel on the clipboard tab,
             // and a switched-off widget has no such tab — the key still fired
@@ -199,6 +250,95 @@ final class ClipboardWidgetModel {
             prune()
             save()
         }
+    }
+
+    // MARK: - Pause and forget (release F, row F3)
+
+    /// History paused for a while: nothing new is kept until it ends or the
+    /// person resumes. Copying still works in every app. Written down
+    /// (`ClipboardPause.key`) so a restart keeps it until its end.
+    private(set) var pause: ClipboardPause? = ClipboardWidgetModel.savedPause(now: Date())
+
+    var isPaused: Bool { pause != nil }
+
+    /// "Paused until 14:30", "Paused until tomorrow" or "Paused".
+    var pauseSentence: String? { pause?.sentence(now: Date()) }
+
+    /// Starts a pause. Whatever is on the clipboard now was copied before it
+    /// and is already kept (or skipped); nothing after it is looked at.
+    func pauseHistory(_ length: ClipboardPause.Length, now: Date = Date()) {
+        pause = .start(length, now: now)
+        writePause()
+    }
+
+    /// Ends the pause by hand. History starts again from the next copy:
+    /// what was copied during the pause stays out.
+    func resumeHistory() {
+        lastChangeCount = pasteboard.changeCount
+        pause = nil
+        writePause()
+    }
+
+    /// Ends a pause whose time has come, quietly. Whatever is on the
+    /// clipboard then was copied during it, so it is claimed and never kept.
+    private func settlePause(now: Date) {
+        guard let pause, pause.hasEnded(at: now) else { return }
+        lastChangeCount = pasteboard.changeCount
+        self.pause = nil
+        writePause()
+    }
+
+    private func writePause() {
+        guard !isPreview else { return }
+        if let pause, let data = try? JSONEncoder().encode(pause) {
+            UserDefaults.standard.set(data, forKey: ClipboardPause.key)
+        } else {
+            UserDefaults.standard.removeObject(forKey: ClipboardPause.key)
+        }
+    }
+
+    /// The pause the last run left, if it is still on. Only read here: one
+    /// that ended while Airlock was not running is wiped by `start()`.
+    private static func savedPause(now: Date) -> ClipboardPause? {
+        let saved = UserDefaults.standard.data(forKey: ClipboardPause.key)
+            .flatMap { try? JSONDecoder().decode(ClipboardPause.self, from: $0) }
+        return ClipboardPause.resume(saved, now: now)
+    }
+
+    /// "Forget copies older than" in Settings. Never by default.
+    var forgetting: ClipboardForgetting =
+        ClipboardForgetting(storedDays: UserDefaults.standard.object(forKey: ClipboardForgetting.key) as? Int) {
+        didSet {
+            guard forgetting != oldValue else { return }
+            Defaults.set(forgetting.rawValue, ClipboardForgetting.key)
+            forgetOld()
+        }
+    }
+
+    /// Lets go of unpinned copies older than the setting, at launch, about
+    /// hourly, and when the setting changes. Deciding which is a walk over
+    /// the list in memory; the pictures are deleted and the history written
+    /// on `writeQueue`, never on the main thread (review WID-13).
+    func forgetOld(now: Date = Date()) {
+        guard !isPreview, let cutoff = forgetting.cutoff(now: now) else { return }
+        let forgotten = history.forget(copiedBefore: cutoff)
+        guard forgotten.count > 0 else { return }
+        if let id = itemGone, history.item(id: id) == nil { itemGone = nil }
+        if !forgotten.files.isEmpty {
+            let store = store, files = forgotten.files
+            Self.writeQueue.async { store.deleteFiles(files) }
+        }
+        save()
+    }
+
+    private func startForgetting() {
+        forgetTimer?.invalidate()
+        let timer = Timer.scheduledTimer(withTimeInterval: ClipboardForgetting.checkEvery, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.forgetOld() }
+        }
+        timer.tolerance = 60
+        RunLoop.main.add(timer, forMode: .common)
+        forgetTimer = timer
     }
 
     /// Fits the history to the setting, and brings back any copies an older
@@ -255,11 +395,29 @@ final class ClipboardWidgetModel {
     @ObservationIgnored private let hotkeyRegistration = GlobalHotkey()
     @ObservationIgnored private var classifier = PasteboardClassifier()
     @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var forgetTimer: Timer?
     @ObservationIgnored private let pasteboard: NSPasteboard
+    /// The pasteboard this history watches, for `AirlockCopy`.
+    var board: NSPasteboard { pasteboard }
     @ObservationIgnored private let frontmostApp: @MainActor () -> NSRunningApplication?
     @ObservationIgnored private var lastChangeCount: Int
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var keyMonitor: Any?
+    /// Files named for a picture still being saved off the main thread. The
+    /// sweep leaves them alone: no row points at them until the save lands.
+    @ObservationIgnored private var pendingFiles: Set<String> = []
+    /// Bumped by Clear all, so a picture still being saved when the history
+    /// was wiped is thrown away rather than landing in the empty list.
+    @ObservationIgnored private var clearGeneration = 0
+    /// The picture being saved, if one is. Tests wait on it.
+    @ObservationIgnored private(set) var pictureWork: Task<Void, Never>?
+
+    /// One queue for every write of the history file, in order. The whole
+    /// history was encoded and written on the main actor a second after
+    /// every copy; with a thousand long copies kept that is hundreds of MB
+    /// of JSON while the notch tries to animate (review WID-13). Serial, so
+    /// an older snapshot can never land after a newer one.
+    private static let writeQueue = DispatchQueue(label: "airlock.clipboard.save", qos: .utility)
 
     /// Maccy's default, and about right: fast enough that the panel is current
     /// by the time you have moved the mouse, slow enough to be free.
@@ -300,9 +458,14 @@ final class ClipboardWidgetModel {
         history = store.load()
         history.mergeRepeatedText()
         fit()
+        forgetOld()
+        // Writes down the pause as it stands, which wipes one that ended
+        // while Airlock was not running.
+        writePause()
         rebuildClassifier()
         prune()
         applyHotkey()
+        startForgetting()
         if isEnabled { startPolling() }
     }
 
@@ -326,9 +489,14 @@ final class ClipboardWidgetModel {
     }
 
     /// One look at the pasteboard. The timer's tick; called directly by tests.
-    func poll() {
+    ///
+    /// While paused, a change is claimed and never read: what was copied
+    /// then is not looked at, now or after the pause.
+    func poll(now: Date = Date()) {
+        settlePause(now: now)
         guard pasteboard.changeCount != lastChangeCount else { return }
         lastChangeCount = pasteboard.changeCount
+        guard pause == nil else { return }
         capture(from: pasteboard)
     }
 
@@ -344,17 +512,45 @@ final class ClipboardWidgetModel {
     /// the apps to ignore is listened to.
     ///
     /// `formatted` goes on beside the text, as HTML and RTF, for apps that
-    /// paste formatting; the history keeps the text.
+    /// paste formatting, and the history keeps it too, so picking the row
+    /// later pastes it formatted again.
     func keepOwnCopy(_ text: String, formatted: AirlockCopy.Formatted? = nil) {
         AirlockCopy.write(text, formatted: formatted, to: pasteboard)
         lastChangeCount = pasteboard.changeCount
-        guard isEnabled else { return }
+        keepOwnText(text, formatted: formatted)
+    }
+
+    /// Words Airlock made for the person, kept in the history WITHOUT
+    /// touching the clipboard: something else was copied since the work
+    /// that made them started (`AirlockCopy.putWhenDone`). False when the
+    /// history isn't keeping them (switched off, Airlock ignored, too
+    /// large), so the caller can put them on the clipboard rather than
+    /// lose them.
+    @discardableResult
+    func keepInHistoryOnly(_ text: String) -> Bool {
+        keepOwnText(text, formatted: nil)
+    }
+
+    @discardableResult
+    private func keepOwnText(_ text: String, formatted: AirlockCopy.Formatted?) -> Bool {
+        guard isEnabled, pause == nil else { return false }
         let airlock = NSRunningApplication.current
         switch classifier.decide(types: [NSPasteboard.PasteboardType.string.rawValue],
                                  sourceBundleID: airlock.bundleIdentifier) {
-        case .skip(let reason): lastSkip = reason
-        case .takeText: keepText(text, source: airlock)
-        case .takeImage, .takeFile: break
+        case .skip(let reason):
+            lastSkip = reason
+            return false
+        case .takeText:
+            var formats: [String: Data] = [:]
+            if let formatted {
+                formats[NSPasteboard.PasteboardType.html.rawValue] = Data(formatted.html.utf8)
+                if let rtf = formatted.rtf { formats[NSPasteboard.PasteboardType.rtf.rawValue] = rtf }
+            }
+            let types = Array(formats.keys)
+            return keepText(text, formats: ClipboardFlavours.formatting(among: types) { formats[$0] },
+                            source: airlock)
+        case .takeImage, .takeFile:
+            return false
         }
     }
 
@@ -365,37 +561,52 @@ final class ClipboardWidgetModel {
         // gets this far, because `copy(_:)` and `keepOwnCopy(_:)` claim the
         // change before the next tick.
         let source = frontmostApp()
-        // A new copy: whatever was said about the last one is over.
-        keptNotice = nil
 
         switch classifier.decide(types: types, sourceBundleID: source?.bundleIdentifier) {
         case .skip(let reason):
             lastSkip = reason
         case .takeText:
-            keepText(pasteboard.string(forType: .string) ?? "", source: source)
+            let value = pasteboard.string(forType: .string) ?? ""
+            // The formatting is read only for words the history will keep:
+            // never for a copy too large to keep, which is never touched.
+            let keeps = !value.isEmpty && ClipboardLimits.acceptsText(byteCount: value.utf8.count)
+            let formats = keeps
+                ? ClipboardFlavours.formatting(among: types) { pasteboard.data(forType: .init($0)) }
+                : [:]
+            keepText(value, formats: formats, source: source)
         case .takeImage:
-            captureImage(from: pasteboard, source: source)
+            captureImage(from: pasteboard, types: types, source: source)
         case .takeFile:
             captureFiles(from: pasteboard, source: source)
         }
     }
 
-    private func keepText(_ value: String, source: NSRunningApplication?) {
-        guard !value.isEmpty else { lastSkip = .empty; return }
+    /// `formats`: the formatting offered beside the words, kept in a file of
+    /// its own (`ClipboardFlavours`). Small by then: the cap was applied
+    /// when it was read.
+    @discardableResult
+    private func keepText(_ value: String, formats: [String: Data] = [:],
+                          source: NSRunningApplication?) -> Bool {
+        guard !value.isEmpty else { lastSkip = .empty; return false }
         // Before hashing, not after: SHA-256 over a 50 MB paste blocks the
         // main actor, and the whole point is never to touch something that
         // size.
         let byteCount = value.utf8.count
         guard ClipboardLimits.acceptsText(byteCount: byteCount) else {
             lastSkip = .tooLarge(bytes: byteCount)
-            return
+            return false
         }
         lastSkip = nil
+        // The words are kept even if their formatting can't be: they are
+        // what was always kept.
+        let formatsFile = formats.isEmpty || isPreview ? nil : try? store.writeFormats(formats)
         insert(ClipboardItem(payload: .text(value),
                              fingerprint: ClipboardItem.fingerprint(forText: value),
                              copiedAt: Date(),
                              sourceBundleID: source?.bundleIdentifier,
-                             sourceAppName: source?.localizedName))
+                             sourceAppName: source?.localizedName,
+                             formatsFile: formatsFile))
+        return true
     }
 
     /// A Finder copy of three files is ONE pasteboard change and three things
@@ -411,7 +622,9 @@ final class ClipboardWidgetModel {
         guard !files.isEmpty else { lastSkip = .empty; return }
         lastSkip = nil
         // The rest are not in the history, and the list alone would not say so.
-        keptNotice = ClipboardNotice.files(copied: copied.count, limit: Self.maxFilesPerCopy)
+        if let capped = ClipboardNotice.files(copied: copied.count, limit: Self.maxFilesPerCopy) {
+            notice = capped
+        }
         // Reversed so the first file you selected ends up on top: each insert
         // goes to the head of the history, so the last one inserted wins.
         for url in files.reversed() {
@@ -424,46 +637,85 @@ final class ClipboardWidgetModel {
         }
     }
 
-    private func captureImage(from pasteboard: NSPasteboard, source: NSRunningApplication?) {
-        guard let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff) else {
+    /// A copied picture, saved without stalling the notch (review WID-13).
+    ///
+    /// Its size is read before anything is decoded, as text's is read before
+    /// hashing: a 50 MB picture used to be decoded to TIFF and re-encoded as
+    /// PNG on the main actor, freezing every animation and the pointer's
+    /// hover, only to be refused as too large afterwards. Now a form that is
+    /// kept as it came (PNG, GIF) is judged by its own byte count and
+    /// refused unread, and the decoding, hashing and saving that remain run
+    /// off the main actor. Only reading the bytes from the pasteboard stays
+    /// here.
+    ///
+    /// A GIF is kept as a GIF, so one that moves still moves when it is
+    /// picked (review WID-11); before, every picture was re-saved as a still
+    /// PNG.
+    private func captureImage(from pasteboard: NSPasteboard, types: [String],
+                              source: NSRunningApplication?) {
+        guard let flavour = ClipboardFlavours.picture(among: types),
+              let data = pasteboard.data(forType: .init(flavour.type)) else {
             lastSkip = .empty
             return
         }
-        // There was a picture, and it could not be read: not "nothing in it".
-        guard let image = NSImage(data: data),
-              let png = Self.pngData(from: image) else { lastSkip = .pictureNotSaved; return }
-
-        guard ClipboardLimits.acceptsImage(byteCount: png.count) else {
-            lastSkip = .tooLarge(bytes: png.count)
+        guard ClipboardLimits.acceptsPictureSource(byteCount: data.count, keepsBytes: flavour.keepsBytes,
+                                                   isTIFF: flavour.type == "public.tiff") else {
+            lastSkip = .tooLarge(bytes: data.count)
             return
         }
-        let fingerprint = "i:" + Self.digest(png)
+        let copiedAt = Date()
+        let name = ClipboardStore.newFileName(extension: flavour.fileExtension)
+        let store = store, generation = clearGeneration
+        let from = (bundleID: source?.bundleIdentifier, name: source?.localizedName)
+        pendingFiles.insert(name)
+        let previous = pictureWork
+        pictureWork = Task { [weak self] in
+            // One at a time, in the order they were copied.
+            await previous?.value
+            let saved = await BlockingWork.run(qos: .userInitiated) {
+                SavedPicture.make(from: data, flavour: flavour, name: name, store: store)
+            }
+            self?.pictureSaved(saved, name: name, generation: generation, copiedAt: copiedAt, from: from)
+        }
+    }
+
+    private func pictureSaved(_ saved: SavedPicture, name: String, generation: Int, copiedAt: Date,
+                              from: (bundleID: String?, name: String?)) {
+        pendingFiles.remove(name)
+        let picture: SavedPicture.Picture
+        switch saved {
+        case .tooLarge(let bytes): lastSkip = .tooLarge(bytes: bytes); return
+        case .notSaved: lastSkip = .pictureNotSaved; return
+        case .saved(let made): picture = made
+        }
+        // Everything was cleared while this was being saved.
+        guard generation == clearGeneration, isEnabled else {
+            store.deleteImage(name)
+            return
+        }
+        lastSkip = nil
+        let before = history.referencedImageFiles
+        let item = ClipboardItem(payload: .image(file: name, width: picture.width, height: picture.height),
+                                 fingerprint: picture.fingerprint,
+                                 copiedAt: copiedAt,
+                                 sourceBundleID: from.bundleID,
+                                 sourceAppName: from.name)
         // Written before the insert, deleted straight after if the content was
         // already there. Cheaper than hashing twice against the whole history.
-        guard let file = try? store.writeImage(png) else { lastSkip = .pictureNotSaved; return }
-        lastSkip = nil
-
-        let size = image.size
-        let item = ClipboardItem(payload: .image(file: file,
-                                                 width: Int(size.width.rounded()),
-                                                 height: Int(size.height.rounded())),
-                                 fingerprint: fingerprint,
-                                 copiedAt: Date(),
-                                 sourceBundleID: source?.bundleIdentifier,
-                                 sourceAppName: source?.localizedName)
         if case .merged = history.insert(item, capacity: capacity) {
-            store.deleteImage(file)
+            store.deleteImage(name)
         }
         fit()
-        prune()
+        pruneIfFilesChanged(since: before)
         save()
         Moments.shared.announce(.copied, "image")
     }
 
     private func insert(_ item: ClipboardItem) {
+        let before = history.referencedImageFiles
         history.insert(item, capacity: capacity)
         fit()
-        prune()
+        pruneIfFilesChanged(since: before)
         save()
         // The kind only: what was copied never reaches the log.
         Moments.shared.announce(.copied, { if case .file = item.payload { "file" } else { "text" } }())
@@ -481,15 +733,19 @@ final class ClipboardWidgetModel {
     /// And the paste has to come after the collapse, because collapsing is what
     /// hands the keyboard back: fire ⌘V while our panel still holds focus and it
     /// lands on us rather than on your editor.
-    func activate(_ item: ClipboardItem) {
+    ///
+    /// `plainText` leaves the row's formatting behind: ⇧↩, or "as plain
+    /// text" from the row's menu.
+    func activate(_ item: ClipboardItem, plainText: Bool = false) {
         // Nothing to put on the clipboard: stay open and say so, rather than
         // collapsing over an emptied clipboard and pasting nothing.
-        guard copy(item) else {
-            pictureGone = item.id
+        guard copy(item, plainText: plainText) else {
+            itemGone = item.id
             return
         }
-        pictureGone = nil
+        itemGone = nil
         Moments.shared.announce(.pastedFromHistory)
+        Spoken.say(SpokenMoments.picked(pasted: pastesAutomatically && PasteService.isTrusted))
         UsageCounts.shared.record(.used(.clipboardPasted))
         // Stamped now, not when the promotion finally runs. If a real copy lands
         // from another app during the wait below, that one is genuinely newer
@@ -590,7 +846,8 @@ final class ClipboardWidgetModel {
         case 126: moveSelection(-1); return true            // ↑
         case 125: moveSelection(1); return true             // ↓
         case 36, 76:                                        // ↩ / enter
-            if let item = selected { activate(item) }
+            // ⇧↩ leaves the formatting behind (review WID-11).
+            if let item = selected { activate(item, plainText: flags.contains(.shift)) }
             return true
         case 53:                                            // esc
             // Two-stage, the way Spotlight does it: the first Escape undoes your
@@ -654,20 +911,40 @@ final class ClipboardWidgetModel {
     /// False, with the clipboard untouched, when the row is a picture whose
     /// file has gone. It used to clear the clipboard first and then find
     /// nothing to write, so picking the row emptied the clipboard in silence.
+    /// The same for a copied file that is no longer there (review WID-20):
+    /// it used to put a dead reference on the clipboard.
+    ///
+    /// Text goes back with the formatting it was copied with (review
+    /// WID-11), unless `plainText`.
     @discardableResult
-    func copy(_ item: ClipboardItem) -> Bool {
+    func copy(_ item: ClipboardItem, plainText: Bool = false) -> Bool {
         var pictureData: Data?
         if case .image(let file, _, _) = item.payload {
             guard !isPreview,
                   let data = try? Data(contentsOf: store.imageURL(for: file)) else { return false }
             pictureData = data
         }
+        if case .file(let path) = item.payload {
+            guard !isPreview, FileManager.default.fileExists(atPath: path) else { return false }
+        }
+        let formats = plainText || isPreview ? [:] : item.formatsFile.map(store.readFormats) ?? [:]
         pasteboard.clearContents()
         switch item.payload {
         case .text(let value):
             pasteboard.setString(value, forType: .string)
-        case .image:
-            if let pictureData { pasteboard.setData(pictureData, forType: .png) }
+            for (type, data) in formats { pasteboard.setData(data, forType: .init(type)) }
+        case .image(let file, _, _):
+            if let pictureData {
+                let type = ClipboardFlavours.pasteboardType(forFile: file)
+                pasteboard.setData(pictureData, forType: .init(type))
+                // A GIF goes back as a GIF, for the apps that play one, and
+                // as a still picture beside it for every app that reads only
+                // PNG or TIFF.
+                if type != NSPasteboard.PasteboardType.png.rawValue,
+                   let still = NSImage(data: pictureData)?.tiffRepresentation {
+                    pasteboard.setData(still, forType: .tiff)
+                }
+            }
         case .file(let path):
             // The reference, exactly as Finder put it there. Pasting into Finder
             // then copies the original file, and pasting into a text field gives
@@ -715,6 +992,7 @@ final class ClipboardWidgetModel {
 
     func delete(_ item: ClipboardItem) {
         history.remove(id: item.id)
+        if itemGone == item.id { itemGone = nil }
         prune()
         save()
     }
@@ -727,6 +1005,7 @@ final class ClipboardWidgetModel {
 
     func clearAll() {
         history.clearAll()
+        clearGeneration += 1
         store.deleteAllImages()
         save()
     }
@@ -735,6 +1014,19 @@ final class ClipboardWidgetModel {
         // The gallery's images are made up; the folder holds the user's real ones.
         guard !isPreview else { return nil }
         return item.imageFile.map(store.imageURL(for:))
+    }
+
+    /// Settings › Clipboard at "Keep", from the count at the cap, and the
+    /// notch out of the way since Settings takes the keyboard.
+    func openCapacitySetting() {
+        Notifications.openSettings?(.clipboard, .clipboardHistory)
+        onNavigateAway?()
+    }
+
+    /// The key that opens the clipboard, as printed, while it is registered:
+    /// pressing it again closes it (`ClipboardKeys`).
+    var openerKeyName: String? {
+        isEnabled && hotkeyEnabled ? hotkey.displayName : nil
     }
 
     // MARK: - Hotkey
@@ -754,17 +1046,26 @@ final class ClipboardWidgetModel {
 
     /// Trailing-debounced, like the session registry: a burst of copies while
     /// you work through a file should not be a burst of disk writes.
+    ///
+    /// Encoded and written on `writeQueue`, never on the main actor.
     private func save() {
         saveTask?.cancel()
         saveTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             guard !Task.isCancelled, let self else { return }
-            self.persistNow()
+            let snapshot = self.history, store = self.store
+            Self.writeQueue.async { Self.write(snapshot, to: store) }
         }
     }
 
+    /// Now, and waiting for it: at quit, after any write already queued.
     func persistNow() {
         saveTask?.cancel()
+        let snapshot = history, store = store
+        Self.writeQueue.sync { Self.write(snapshot, to: store) }
+    }
+
+    private nonisolated static func write(_ history: ClipboardHistory, to store: ClipboardStore) {
         do {
             try store.save(history)
         } catch {
@@ -778,14 +1079,25 @@ final class ClipboardWidgetModel {
     /// The item cap bounds how many things are stored, never how large they
     /// are — two hundred retina screenshots is gigabytes that nothing would
     /// otherwise reclaim.
+    ///
+    /// Files still being saved (`pendingFiles`) are left alone.
     private func prune() {
-        store.pruneOrphanedImages(keeping: history.referencedImageFiles)
+        guard !isPreview else { return }
+        store.pruneOrphanedImages(keeping: history.referencedImageFiles.union(pendingFiles))
         let evicted = history.imageItemsToEvict(sizes: store.imageSizes())
         guard !evicted.isEmpty else { return }
         for id in evicted { history.remove(id: id) }
-        store.pruneOrphanedImages(keeping: history.referencedImageFiles)
+        store.pruneOrphanedImages(keeping: history.referencedImageFiles.union(pendingFiles))
         // Said in the tab: they were in the list a moment ago and are not now.
-        keptNotice = .olderPicturesLetGo(count: evicted.count)
+        notice = .olderPicturesLetGo(count: evicted.count)
+    }
+
+    /// `prune`, but only when a copy changed which files the history points
+    /// at: a picture or some formatting came or went. It listed the whole
+    /// pictures folder after every copy, words included (review WID-13).
+    private func pruneIfFilesChanged(since before: Set<String>) {
+        guard history.referencedImageFiles != before else { return }
+        prune()
     }
 
     /// Apps the USER added, on top of the built-in list.
@@ -829,13 +1141,63 @@ final class ClipboardWidgetModel {
     // MARK: - Helpers
 
     private static func digest(_ data: Data) -> String {
+        SavedPicture.digest(data)
+    }
+}
+
+/// A copied picture, saved off the main actor (review WID-13): measured
+/// from its header, turned into a PNG if it came as an unpacked bitmap or a
+/// JPEG, held to the size cap, fingerprinted and written to the name picked
+/// for it. ImageIO only, which is safe on any thread.
+enum SavedPicture: Sendable {
+    struct Picture: Sendable {
+        let width: Int
+        let height: Int
+        let fingerprint: String
+    }
+
+    case saved(Picture)
+    case tooLarge(bytes: Int)
+    /// There was a picture, and it could not be read or written.
+    case notSaved
+
+    nonisolated static func make(from data: Data, flavour: ClipboardFlavours.Picture, name: String,
+                                 store: ClipboardStore) -> SavedPicture {
+        // The size in pixels, from the header: nothing is decoded for it.
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) > 0,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int
+        else { return .notSaved }
+        let bytes: Data
+        if flavour.keepsBytes {
+            bytes = data
+        } else {
+            guard let png = png(from: source) else { return .notSaved }
+            bytes = png
+        }
+        guard ClipboardLimits.acceptsImage(byteCount: bytes.count) else { return .tooLarge(bytes: bytes.count) }
+        do {
+            try store.writeFile(bytes, named: name)
+        } catch {
+            return .notSaved
+        }
+        return .saved(Picture(width: width, height: height, fingerprint: "i:" + digest(bytes)))
+    }
+
+    nonisolated static func digest(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    private static func pngData(from image: NSImage) -> Data? {
-        guard let tiff = image.tiffRepresentation,
-              let rep = NSBitmapImageRep(data: tiff) else { return nil }
-        return rep.representation(using: .png, properties: [:])
+    private nonisolated static func png(from source: CGImageSource) -> Data? {
+        guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        let out = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(out, "public.png" as CFString, 1, nil)
+        else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return out as Data
     }
 }
 
@@ -879,6 +1241,29 @@ enum AirlockCopy {
         } else {
             write(markdown, formatted: formatted, to: .general)
         }
+    }
+
+    /// Where the clipboard is now, for work that puts words there later
+    /// (`putWhenDone`).
+    static var mark: Int { (history?.board ?? .general).changeCount }
+
+    /// Words from work that started at `mark` and finished now: "Copy text"
+    /// on a page, "Write it out" on a recording (review WID-16).
+    ///
+    /// If nothing was copied meanwhile they go on the clipboard, as before.
+    /// If something was, the clipboard keeps it and the words go into the
+    /// history only: a transcript landing minutes later used to replace the
+    /// address copied since, so the next ⌘V pasted thousands of words. When
+    /// the history isn't keeping anything (switched off, or Airlock is on
+    /// the apps it ignores) they go on the clipboard after all, since there
+    /// would be nowhere else for them. True when they went to the history only.
+    @discardableResult
+    static func putWhenDone(_ text: String, since mark: Int) -> Bool {
+        if let history, history.board.changeCount != mark, history.keepInHistoryOnly(text) {
+            return true
+        }
+        put(text)
+        return false
     }
 
     /// The same words as HTML and, read from it, RTF.

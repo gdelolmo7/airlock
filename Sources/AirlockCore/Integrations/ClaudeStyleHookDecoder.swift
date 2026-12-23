@@ -11,16 +11,15 @@ import Foundation
 ///   directive, so Approve/Deny buttons are real. Claude's PermissionRequest
 ///   becomes one too, in the modes where PreToolUse does not — see
 ///   `promptOpensCard`.
-/// - false (Codex): hooks are observational, so the same event becomes a
-///   `questionAsked` ("approve in terminal") — attention without fake buttons.
+/// - false (Codex): hooks are observational, so the same event is only a
+///   line saying what the call is. Codex's install doesn't subscribe to it
+///   today (`CodexHookInstaller.events`), so in practice it never arrives;
+///   there used to be an "Approve in terminal" card for it that no real
+///   install could ever show.
 enum ClaudeStyleHookDecoder {
     /// The tool that is a question rather than a permission request. Named
     /// because several places have to agree about it.
     static let questionTool = "AskUserQuestion"
-
-    /// What a non-gating agent's ask is recorded as: this, then the command.
-    /// `SessionCardText.terminalAsk` takes it apart again for the card.
-    static let terminalAskPrefix = "Approve in terminal · "
 
     /// How Claude's Notification begins while its own permission prompt is on
     /// screen: "Claude needs your permission to use Bash". It reaches the row
@@ -119,8 +118,10 @@ enum ClaudeStyleHookDecoder {
             guard Self.promptOpensCard(tool: tool, mode: root["permission_mode"] as? String) else {
                 // Asked at PreToolUse already; see `permissionAskedAgain`.
                 guard tool != Self.questionTool else { return [] }
-                return [make(.permissionAskedAgain(permissionRequest(
-                    tool: tool, input: root["tool_input"] as? [String: Any], at: context.receivedAt)))]
+                let input = root["tool_input"] as? [String: Any]
+                var request = permissionRequest(tool: tool, input: input, at: context.receivedAt)
+                request.context = Self.callContext(root: root, input: input, cwd: cwd)
+                return [make(.permissionAskedAgain(request))]
             }
             // No `tool_use_id` on this event, so the id takes a fresh one.
             let request = permissionRequest(tool: tool, input: root["tool_input"] as? [String: Any],
@@ -130,8 +131,9 @@ enum ClaudeStyleHookDecoder {
         case "PreToolUse", "PermissionRequest":
             let tool = (root["tool_name"] as? String) ?? "Tool"
             let input = root["tool_input"] as? [String: Any]
-            let request = permissionRequest(tool: tool, input: input, at: context.receivedAt,
+            var request = permissionRequest(tool: tool, input: input, at: context.receivedAt,
                                             callID: root["tool_use_id"] as? String)
+            request.context = Self.callContext(root: root, input: input, cwd: cwd)
 
             // The session has already decided — see `nonGatingModes`. Holding a
             // gate here stalls it for ask_timeout per tool call and asks a
@@ -161,11 +163,10 @@ enum ClaudeStyleHookDecoder {
                 }
                 return [make(.permissionRequested(request))]
             }
-            // The command when there is one, because that is what the terminal
-            // is asking about; otherwise the call in words, since the card's
-            // "Allow …?" would put a question inside this one.
-            let subject = request.command ?? request.activity ?? request.summary
-            return [make(.questionAsked(prompt: Self.terminalAskPrefix + subject))]
+            // Nothing waits on the notch, and whether the agent stopped to ask
+            // in its terminal is not something this event says: a line of what
+            // the call is, never a "Needs you" Airlock can't stand behind.
+            return [make(.activity(summary: request.activity ?? request.summary))]
 
         case "PostToolUse":
             let tool = (root["tool_name"] as? String) ?? "tool"
@@ -181,10 +182,7 @@ enum ClaudeStyleHookDecoder {
             if let stopped = BackgroundTask.stopped(tool: tool, input: input) {
                 tasks.append(.backgroundTaskStopped(taskID: stopped))
             }
-            // Non-gating: the terminal prompt we surfaced is over — clear it.
-            return gatesPermissions
-                ? made([.activity(summary: summary)] + tasks)
-                : made([.questionAnswered(answer: ""), .activity(summary: summary)] + tasks)
+            return made([.activity(summary: summary)] + tasks)
 
         case "Notification":
             // Written by the agent, not by us, so it can name a tool the way the
@@ -205,10 +203,7 @@ enum ClaudeStyleHookDecoder {
 
         case "Stop":
             let reply = root["last_assistant_message"] as? String
-            let ended = make(.turnEnded(assistantMessage: reply))
-            return gatesPermissions
-                ? [ended]
-                : [make(.questionAnswered(answer: "")), ended]
+            return [make(.turnEnded(assistantMessage: reply))]
 
         case "SessionEnd":
             return [make(.sessionEnded)]
@@ -261,6 +256,55 @@ enum ClaudeStyleHookDecoder {
         mode == "plan" ? String(localized: "Planning · \(activity)") : activity
     }
 
+    /// What an edit replaces and with what, from the tool's own input.
+    ///
+    /// Edit carries one old → new pair, MultiEdit a list of them, Write the
+    /// whole new file and NotebookEdit the new cell. Nil when there is no text
+    /// to show, so a card never draws an empty change.
+    static func textChanges(tool: String, input: [String: Any]?) -> [TextChange]? {
+        guard let input else { return nil }
+        let changes: [TextChange]
+        switch tool {
+        case "Edit":
+            guard let new = input["new_string"] as? String else { return nil }
+            changes = [TextChange(old: input["old_string"] as? String, new: new)]
+        case "MultiEdit":
+            let edits = input["edits"] as? [[String: Any]] ?? []
+            changes = edits.compactMap { edit in
+                guard let new = edit["new_string"] as? String else { return nil }
+                return TextChange(old: edit["old_string"] as? String, new: new)
+            }
+        case "Write":
+            guard let content = input["content"] as? String else { return nil }
+            changes = [TextChange(old: nil, new: content)]
+        case "NotebookEdit":
+            guard let source = input["new_source"] as? String else { return nil }
+            changes = [TextChange(old: nil, new: source)]
+        default:
+            return nil
+        }
+        return changes.isEmpty ? nil : changes
+    }
+
+    /// What the agent's own permission settings need to know about a call:
+    /// see `PermissionRequest.CallContext`.
+    static func callContext(root: [String: Any], input: [String: Any]?, cwd: String?) -> PermissionRequest.CallContext {
+        func text(_ key: String) -> String? {
+            (input?[key] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        }
+        // A Glob pattern that leaves the folder (`/etc/**`, `../x/*`) says
+        // where it looks as much as a path would.
+        let pattern = (root["tool_name"] as? String) != "Glob" ? nil : text("pattern").flatMap { pattern in
+            pattern.hasPrefix("/") || pattern.hasPrefix("~") || pattern.contains("..") ? pattern : nil
+        }
+        return PermissionRequest.CallContext(
+            permissionMode: root["permission_mode"] as? String,
+            workingDirectory: cwd,
+            path: text("file_path") ?? text("notebook_path") ?? text("path") ?? pattern,
+            url: text("url"),
+            subagent: text("subagent_type"))
+    }
+
     /// Build a rich permission card from a `PreToolUse` tool input.
     ///
     /// The id must be unique per gate: every guard that keeps one gate's
@@ -290,7 +334,14 @@ enum ClaudeStyleHookDecoder {
             let path = input?["file_path"] as? String
             let diff = input?["new_string"] as? String ?? input?["content"] as? String
             return PermissionRequest(id: id, toolName: tool, summary: headline, activity: activity,
-                                     refusal: refusal, diff: diff, target: path, createdAt: now)
+                                     refusal: refusal, diff: diff, target: path,
+                                     changes: textChanges(tool: tool, input: input), createdAt: now)
+        case "NotebookEdit":
+            // No `target`: what a rule matches for this tool is unchanged.
+            // Only what the card can show is new.
+            return PermissionRequest(id: id, toolName: tool, summary: headline, activity: activity,
+                                     refusal: refusal, changes: textChanges(tool: tool, input: input),
+                                     createdAt: now)
         case questionTool:
             // All of them. The card steps through the ask and answers it once —
             // it used to show the first question and drop the rest, so the

@@ -1,3 +1,4 @@
+import AirlockTestSupport
 import XCTest
 @testable import AirlockCore
 
@@ -91,8 +92,8 @@ final class CallStartCheckTests: XCTestCase {
     }
 
     func testHistoryRoundTripsAndStartsEmpty() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "CallStartCheckTests"))
-        defaults.removePersistentDomain(forName: "CallStartCheckTests")
+        let store = TestDefaults("CallStartCheckTests")
+        let defaults = store.defaults
         XCTAssertNil(OtherSideHistory.read(defaults))
         OtherSideHistory.refused.save(defaults)
         XCTAssertEqual(OtherSideHistory.read(defaults), .refused)

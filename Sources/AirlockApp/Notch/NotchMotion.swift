@@ -25,14 +25,18 @@ enum NotchMotion {
     /// and kept "no bounce"), so a gate's Approve is never still travelling
     /// under a pointer already on its way to it.
     ///
-    /// Under Reduce Motion both are the calm version, so the panel arrives
-    /// without overshoot. (The kit still scales the panel out of the notch:
-    /// that geometry is the kit's, and re-vendoring stays a file copy.)
+    /// Under Reduce Motion both are the calm version, and the panel no
+    /// longer grows out of the notch at all (review MOT-04): `calmGeometry`
+    /// (kit modification 6) has the shape take its new size at once and fade
+    /// in, the compact sides change width without sliding, and the hover lift
+    /// is a short ease. Until 2026-12-21 the black shape still zoomed from the
+    /// camera to the full panel under Reduce Motion, the largest and most
+    /// frequent movement in the app.
     static func transitionConfiguration(reduceMotion: Bool,
                                         growing: Bool = true) -> DynamicNotchTransitionConfiguration {
         let open = Motion.open.animation(reduceMotion: reduceMotion)
         let close = Motion.close.animation(reduceMotion: reduceMotion)
-        return DynamicNotchTransitionConfiguration(
+        var configuration = DynamicNotchTransitionConfiguration(
             openingAnimation: open,
             closingAnimation: close,
             conversionAnimation: growing ? open : close,
@@ -41,6 +45,8 @@ enum NotchMotion {
             // back. Turning it off under Reduce Motion would ADD motion.
             skipIntermediateHides: true
         )
+        configuration.calmGeometry = reduceMotion
+        return configuration
     }
 
     /// The content inside the shape fades with it, and nothing more: the
@@ -355,5 +361,46 @@ extension View {
     /// A Nudge while `active`: a few beats, then still.
     func nudge(while active: Bool) -> some View {
         modifier(NudgeBeats(active: active))
+    }
+
+    /// A Confirm settle as the view arrives. Only for a mark that exists
+    /// BECAUSE something just worked ("You're on Pro"'s tick); anything that
+    /// is simply on screen each time a page opens would settle every time.
+    func confirmsArrival() -> some View {
+        modifier(ConfirmArrival())
+    }
+}
+
+private struct ConfirmArrival: ViewModifier {
+    @State private var arrived = false
+
+    func body(content: Content) -> some View {
+        content
+            .confirmSettle(when: arrived)
+            .onAppear { arrived = true }
+    }
+}
+
+/// Digits that roll to their new value, and simply cross-fade under Reduce
+/// Motion (review MOT-04: three counters rolled whatever the setting said).
+private struct RollingDigits: ViewModifier {
+    let value: Double?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if reduceMotion {
+            content.contentTransition(.opacity)
+        } else if let value {
+            content.contentTransition(.numericText(value: value))
+        } else {
+            content.contentTransition(.numericText())
+        }
+    }
+}
+
+extension View {
+    /// `.contentTransition(.numericText(value:))`, calm under Reduce Motion.
+    func rollingDigits(_ value: Double? = nil) -> some View {
+        modifier(RollingDigits(value: value))
     }
 }

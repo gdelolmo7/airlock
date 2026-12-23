@@ -48,7 +48,23 @@ struct DeskLook: Equatable {
     private static let blue = Color(red: 0.231, green: 0.576, blue: 0.941)
 
     /// `fadedDark` is the system's scheme, which picks the tint in faded.
-    static func make(surface: DeskSurface, faded: Bool, fadedDark: Bool) -> DeskLook {
+    /// `increaseContrast` is the Mac's Increase Contrast, read by the widget
+    /// from its own environment. The app already sends Black for the surface
+    /// when the Mac asks for a solid ground (Reduce Transparency or Increase
+    /// Contrast), so here it only lifts the faintest grey.
+    static func make(surface: DeskSurface, faded: Bool, fadedDark: Bool,
+                     increaseContrast: Bool = false) -> DeskLook {
+        var look = base(surface: surface, faded: faded, fadedDark: fadedDark)
+        // The smallest print (file kind and size, times, the app a clip came
+        // from) is drawn in `fg3`. Over glass it depends on the wallpaper (as
+        // low as about 1.1:1 over a bright one) and in faded it is the tint at
+        // half strength, so there, and with Increase Contrast on, it takes the
+        // second grey (review A11Y-10).
+        if faded || surface.isGlass || increaseContrast { look.fg3 = look.fg2 }
+        return look
+    }
+
+    private static func base(surface: DeskSurface, faded: Bool, fadedDark: Bool) -> DeskLook {
         if faded {
             let dark = fadedDark
             let tint = dark ? Color.white : Color(red: 28 / 255, green: 28 / 255, blue: 30 / 255)
@@ -116,12 +132,28 @@ extension Color {
 /// The design's type. Funnel Display and DM Mono are not in the app, so
 /// the system's own faces stand in: SF for the titles, SF Mono for numbers
 /// and times. Both are close in width, so the layout holds.
+///
+/// Every size follows the Mac's Text size (System Settings › Accessibility ›
+/// Display), read from the same preference the app reads, and never goes
+/// under 10 points (review A11Y-07, A11Y-10). The growth stops at 125%: a
+/// widget's frame is the system's and does not grow with its text, so past
+/// that lines are cut short rather than larger.
 enum DeskType {
-    static func title(_ size: CGFloat) -> Font { .system(size: size, weight: .semibold) }
+    static let maxScale: CGFloat = 1.25
+    static let smallest: CGFloat = 10
+
+    static var scale: CGFloat {
+        let mac = SystemTextSize.multiplier(category: UserDefaults.standard.string(forKey: SystemTextSize.defaultsKey))
+        return min(max(CGFloat(mac), 1), maxScale)
+    }
+
+    static func size(_ size: CGFloat) -> CGFloat { max(size, smallest) * scale }
+
+    static func title(_ size: CGFloat) -> Font { .system(size: Self.size(size), weight: .semibold) }
     static func mono(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .monospaced)
+        .system(size: Self.size(size), weight: weight, design: .monospaced)
     }
     static func text(_ size: CGFloat, weight: Font.Weight = .medium) -> Font {
-        .system(size: size, weight: weight)
+        .system(size: Self.size(size), weight: weight)
     }
 }

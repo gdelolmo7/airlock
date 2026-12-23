@@ -15,8 +15,12 @@ enum GalleryClipboard {
     static var states: [GalleryState] {
         [
             settings("C1", "Off — the tab goes; Settings says why", .init(isEnabled: false)),
-            .notYet("C2", area, "Pause for a while",
-                    why: "There is no pause — the clipboard is only on or off."),
+            panel("C2", "Paused for 15 minutes — the footer says until when, with Resume",
+                  .init(pause: .start(.fifteenMinutes, now: Date()))),
+            panel("C2b", "Paused until tomorrow, nothing kept yet — still says so, with Resume",
+                  .init(history: ClipboardHistory(), pause: .start(.untilTomorrow, now: Date()))),
+            panel("C2c", "Paused until I resume — just \"Paused\"",
+                  .init(pause: .start(.untilResumed, now: Date()))),
             panel("C3", "Empty", .init(history: ClipboardHistory())),
             panel("C4", "Filter shows nothing (Images, none stored)",
                   .init(filter: .images, history: ClipboardHistory(items: textOnly))),
@@ -40,6 +44,15 @@ enum GalleryClipboard {
                   .init(keptNotice: .olderPicturesLetGo(count: 3))),
             panel("C14", "A picture that couldn't be saved — its own reason",
                   .init(lastSkip: .pictureNotSaved)),
+            panel("C15", "Copied file gone (the row says so; picking it leaves the clipboard alone)",
+                  .init(history: ClipboardHistory(items: [file] + textOnly),
+                        missingFiles: [file.filePath ?? ""], pictureGoneNotice: true)),
+            panel("C16", "At the cap — the count says the oldest go first, and opens Settings",
+                  .init(history: ClipboardHistory(items: full))),
+            panel("C17", "Every key, from the footer's ?", .init(showingKeys: true)),
+            settings("C18", "Keys row open — Settings", .init(showingKeys: true)),
+            settings("C19", "Paused, and forgetting copies older than 7 days — Settings",
+                     .init(pause: .start(.oneHour, now: Date()), forgetting: .afterSevenDays)),
         ]
     }
 
@@ -58,7 +71,11 @@ enum GalleryClipboard {
         var hotkeyError: String?
         var history = ClipboardHistory(items: GalleryClipboard.items)
         var missingPictures: Set<String> = []
+        var missingFiles: Set<String> = []
         var pictureGoneNotice = false
+        var showingKeys = false
+        var pause: ClipboardPause?
+        var forgetting: ClipboardForgetting = .default
 
         func model() -> ClipboardWidgetModel {
             ClipboardWidgetModel(previewing: history, filter: filter, query: query,
@@ -66,14 +83,15 @@ enum GalleryClipboard {
                                  pasteTrusted: pasteTrusted, lastSkip: lastSkip,
                                  keptNotice: keptNotice,
                                  hotkeyError: hotkeyError, missingPictures: missingPictures,
-                                 pictureGoneNotice: pictureGoneNotice)
+                                 missingFiles: missingFiles, pictureGoneNotice: pictureGoneNotice,
+                                 pause: pause, forgetting: forgetting)
         }
     }
 
     /// The clipboard tab in the open notch.
     private static func panel(_ id: String, _ name: String, _ setup: Setup) -> GalleryState {
         GalleryState(id, area, name) {
-            ClipboardSectionView()
+            ClipboardSectionView(showingKeys: setup.showingKeys)
                 .environment(setup.model())
         }
     }
@@ -82,7 +100,7 @@ enum GalleryClipboard {
     /// for the whole page: a grouped form scrolls, so it has no height of its own.
     private static func settings(_ id: String, _ name: String, _ setup: Setup) -> GalleryState {
         GalleryState(id, area, name, ground: .window, width: 576) {
-            ClipboardPane()
+            ClipboardPane(showingKeys: setup.showingKeys)
                 .environment(setup.model())
                 .frame(height: 1100)
         }
@@ -122,4 +140,10 @@ enum GalleryClipboard {
         sourceAppName: "Preview")
 
     static let items: [ClipboardItem] = [textOnly[0], textOnly[1], image, textOnly[2], file, textOnly[3]]
+
+    /// As many unpinned copies as the history keeps by default, plus the
+    /// pinned one, which never counts against it.
+    private static let full: [ClipboardItem] = items + (0..<(ClipboardHistory.defaultCapacity - items.count + 1)).map {
+        text("Order #\(4_000 + $0) shipped", from: "Mail", minutesAgo: 30 + Double($0))
+    }
 }

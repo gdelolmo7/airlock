@@ -88,6 +88,36 @@ public struct License: Equatable, Sendable, Codable {
         public var label: String { AirlockPlan(self).label }
     }
 
+    /// The subscription's state when the licence server last asked the shop,
+    /// when it is worth saying. Signed, like everything else here.
+    ///
+    /// **Missing means in good standing**, and so does a state this build
+    /// doesn't know: every key before this field has none, and a newer key
+    /// must never fail in an older app (the same rule as `plan`).
+    public let status: Status?
+
+    public enum Status: String, Sendable, Codable, CaseIterable {
+        /// Cancelled in the shop: paid up to `renewsAt`, then Free. "Ends
+        /// on", never "renews on".
+        case cancelled
+        /// The shop is retrying the card. Grace is still silent on the
+        /// island; Settings says it and points at the card.
+        case pastDue = "past_due"
+        /// Ended because the payment was refunded. `renewsAt` is when it
+        /// was, and there is no grace.
+        case refunded
+        /// Ended because the shop gave up on the card.
+        case unpaid
+        /// This Mac's key, after the licence moved to another Mac ("Move it
+        /// to this Mac" there, or Remove here and a paste there). `renewsAt`
+        /// is when the server saw it, and there is no grace.
+        case moved
+
+        /// A key that says how a subscription ended on this Mac: Free,
+        /// whatever its dates (`Entitlement.resolve`).
+        public var hasEnded: Bool { self == .refunded || self == .unpaid || self == .moved }
+    }
+
     public enum Period: String, Sendable, Codable {
         case monthly
         case yearly
@@ -108,7 +138,7 @@ public struct License: Equatable, Sendable, Codable {
 
     public init(id: String, email: String, product: String, period: Period,
                 issued: Date, renewsAt: Date, checkBy: Date, ref: String? = nil,
-                machine: String? = nil, plan: Plan = .pro) {
+                machine: String? = nil, plan: Plan = .pro, status: Status? = nil) {
         self.id = id
         self.email = email
         self.product = product
@@ -119,12 +149,14 @@ public struct License: Equatable, Sendable, Codable {
         self.ref = ref
         self.machine = machine
         self.plan = plan
+        self.status = status
     }
 
     // Encoding is synthesised from these. Sorted, `plan` lands between
-    // `period` and `product`, which is where the licence server writes it too.
+    // `period` and `product`, and `status` after `renewsAt`, which is where
+    // the licence server writes them too. A nil `status` is left out.
     private enum CodingKeys: String, CodingKey {
-        case id, email, product, period, issued, renewsAt, checkBy, ref, machine, plan
+        case id, email, product, period, issued, renewsAt, checkBy, ref, machine, plan, status
     }
 
     /// Written out only for `plan`: missing, or a name this build does not
@@ -143,6 +175,7 @@ public struct License: Equatable, Sendable, Codable {
         machine = try container.decodeIfPresent(String.self, forKey: .machine)
         plan = try container.decodeIfPresent(String.self, forKey: .plan)
             .flatMap(Plan.init(rawValue:)) ?? .plus
+        status = (try? container.decodeIfPresent(String.self, forKey: .status))?.flatMap(Status.init(rawValue:))
     }
 }
 

@@ -189,3 +189,39 @@ final class RecordingImportTests: XCTestCase {
         XCTAssertNil(try decoder.decode(MeetingRecord.self, from: Data(old.utf8)).recording)
     }
 }
+
+/// CALL-01: what the "Add a recording" picker says follows where the notes
+/// would be written. It promised "nothing leaves your Mac" on Pro, where the
+/// recording's words go online.
+final class RecordingPickerWordsTests: XCTestCase {
+    func testOnProItSaysTheWordsGoOnline() {
+        let picker = RecordingImport.picker(place: .online, ownKey: false)
+        XCTAssertTrue(picker.message.contains("go online"))
+        XCTAssertFalse(picker.message.contains("nothing leaves your Mac"))
+        XCTAssertEqual(picker.prompt, "Get Notes")
+    }
+
+    func testWithTheirOwnKeyItSaysAnthropicOnEveryPlan() {
+        for place: NotesPlace in [.online, .mac, .transcriptOnly(.upgrade)] {
+            let picker = RecordingImport.picker(place: place, ownKey: true)
+            XCTAssertTrue(picker.message.contains("Anthropic"), "\(place)")
+            XCTAssertFalse(picker.message.contains("nothing leaves your Mac"), "\(place)")
+        }
+    }
+
+    /// On Free nothing leaves, and no notes come: the button says so.
+    func testOnFreeNothingLeavesAndItGetsATranscript() {
+        for place: NotesPlace in [.transcriptOnly(.upgrade), .transcriptOnly(.switchOn), .transcriptOnly(.none),
+                                  .needsAppleIntelligence] {
+            let picker = RecordingImport.picker(place: place, ownKey: false)
+            XCTAssertTrue(picker.message.contains("nothing leaves your Mac"), "\(place)")
+            XCTAssertEqual(picker.prompt, "Get Transcript", "\(place)")
+        }
+    }
+
+    func testAMacThatWritesItsOwnNotesKeepsThemThere() {
+        let picker = RecordingImport.picker(place: .mac, ownKey: false)
+        XCTAssertTrue(picker.message.contains("nothing leaves your Mac"))
+        XCTAssertEqual(picker.prompt, "Get Notes")
+    }
+}

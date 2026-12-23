@@ -169,16 +169,21 @@ final class ClipboardOwnCopyTests: XCTestCase {
         clipboard.poll()
 
         XCTAssertEqual(clipboard.history.items.count, 10)
-        XCTAssertEqual(clipboard.keptNotice, .filesCapped(kept: 10, of: 16))
+        XCTAssertEqual(clipboard.notice, .filesCapped(kept: 10, of: 16))
         XCTAssertEqual(clipboard.skipNotice, ClipboardNotice.filesCapped(kept: 10, of: 16).sentence)
 
-        // Close puts it away, and the next copy has nothing to say.
-        clipboard.dismissSkipNotice()
-        XCTAssertNil(clipboard.skipNotice)
+        // The next copy doesn't put it away: it waits to be seen (review
+        // WID-14). Close does, and then the next copy has nothing to say.
         pasteboard.clearContents()
         pasteboard.setString("something small", forType: .string)
         clipboard.poll()
-        XCTAssertNil(clipboard.keptNotice)
+        XCTAssertEqual(clipboard.notice, .filesCapped(kept: 10, of: 16))
+        clipboard.dismissSkipNotice()
+        XCTAssertNil(clipboard.skipNotice)
+        pasteboard.clearContents()
+        pasteboard.setString("something else small", forType: .string)
+        clipboard.poll()
+        XCTAssertNil(clipboard.notice)
         XCTAssertNil(clipboard.skipNotice)
     }
 
@@ -193,11 +198,13 @@ final class ClipboardOwnCopyTests: XCTestCase {
     }
 
     /// A picture macOS cannot read used to be explained as "nothing in it".
-    func testAPictureThatCannotBeReadHasItsOwnReason() {
+    /// Read off the main thread now (review WID-13), so the test waits.
+    func testAPictureThatCannotBeReadHasItsOwnReason() async {
         let clipboard = model()
         pasteboard.clearContents()
         pasteboard.setData(Data("not a picture".utf8), forType: .png)
         clipboard.poll()
+        await clipboard.pictureWork?.value
 
         XCTAssertEqual(clipboard.lastSkip, .pictureNotSaved)
         XCTAssertEqual(clipboard.skipNotice, ClipboardNotice.pictureNotSaved.sentence)

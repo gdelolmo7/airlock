@@ -16,7 +16,7 @@ public enum PlainProblem {
     public static let notAllowed = String(localized: "macOS isn't letting Airlock use it. Allow Airlock in System Settings › Privacy & Security › Files & Folders, then try again.")
 
     /// Why something on disk did not happen, as the second sentence after
-    /// "X couldn't go on the Shelf."
+    /// "X couldn't go on the shelf."
     public static func file(domain: String, code: Int) -> String {
         switch (domain, code) {
         case (NSCocoaErrorDomain, 640), (NSPOSIXErrorDomain, 28):
@@ -35,6 +35,9 @@ public enum PlainProblem {
     }
 
     public static func file(_ error: any Error) -> String {
+        // Already said plainly, and more exactly than any code could say it.
+        if let unreadable = error as? AgentSettingsUnreadable { return unreadable.sentence }
+        if let unusable = error as? ClaudeHooksUnusable { return unusable.sentence }
         let ns = error as NSError
         return file(domain: ns.domain, code: ns.code)
     }

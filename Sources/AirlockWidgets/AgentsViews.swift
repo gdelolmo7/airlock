@@ -94,6 +94,7 @@ struct AgentsView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(look.accent)
                 .widgetAccentable()
+                .accessibilityHidden(true)
             Text(DeskAgentsWords.title).font(DeskType.title(14)).lineLimit(1)
             Spacer(minLength: 0)
             if size != .small, desk.needingYou > 0 {
@@ -114,6 +115,8 @@ struct AgentsView: View {
                 Image(systemName: Self.symbol(agent.status))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(color(agent.status))
+                    // The word beside it says the state; VoiceOver reads it once.
+                    .accessibilityHidden(true)
             }
             .frame(width: side, height: side)
             VStack(alignment: .leading, spacing: 1) {

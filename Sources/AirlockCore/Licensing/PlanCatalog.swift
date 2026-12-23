@@ -66,9 +66,20 @@ public enum PlanCatalog {
     public static let lead = String(localized: "Everything in Free, and:")
 
     /// Said wherever Pro is priced or held: online notes have a monthly
-    /// allowance, a share of what the person pays (the licence server's
-    /// `PRO_SHARE`).
-    public static let monthlyNotes = String(localized: "A set number of online notes each month")
+    /// allowance, the same $3 for every Pro subscriber (the licence server's
+    /// `PRO_MONTHLY_MICRO_USD`), said in hours a person can plan with. 40
+    /// assumes about 7¢ an hour of call; check it against the server's
+    /// record of what calls really cost before changing it.
+    public static let monthlyNotes = String(localized: "About 40 hours of calls a month")
+
+    /// Beside it on a subscriber's card: the allowance is a month's, and
+    /// what isn't used goes.
+    public static let noCarryOver = String(localized: "Unused hours don't carry over.")
+
+    /// The Pro card's tile: one key, one Mac (`License.machine`), said
+    /// before paying rather than only when a second Mac refuses the key;
+    /// and Apple Intelligence not needed.
+    static let oneMacDetail = String(localized: "One subscription covers one Mac, with or without Apple Intelligence")
 
     /// One thing a plan adds, as the Plans page draws it: a symbol, a few
     /// words, and a line under them saying what they mean.
@@ -106,9 +117,11 @@ public enum PlanCatalog {
                     Feature(symbol: "arrow.clockwise", title: String(localized: "Redo past calls"),
                             detail: String(localized: "Write a past call's notes again"),
                             line: String(localized: "Redo the notes of past calls")),
-                    Feature(symbol: "laptopcomputer", title: String(localized: "Any Mac"),
-                            detail: String(localized: "With or without Apple Intelligence"),
-                            line: String(localized: "Works on any Mac"))]
+                    // "Any Mac" read as "all your Macs"; it meant Macs
+                    // without Apple Intelligence too. A key is for one Mac,
+                    // and this is the one place that says so before paying.
+                    Feature(symbol: "laptopcomputer", title: String(localized: "One Mac"),
+                            detail: oneMacDetail, line: oneMacDetail)]
         }
     }
 
@@ -161,16 +174,21 @@ public enum PlanCatalog {
     /// "1,000" in English and "1000" in Spanish, whatever the Mac's region:
     /// the number follows the sentence around it, not the region.
     static func thousands(_ number: Int) -> String {
-        let spanish = Bundle.main.preferredLocalizations.first == "es"
-        return number.formatted(.number.locale(Locale(identifier: spanish ? "es_ES" : "en_GB")))
+        number.formatted(.number.locale(Locale(identifier: appIsSpanish ? "es_ES" : "en_GB")))
     }
 
-    /// "€3.99", or "€3" when it is a whole euro. Written out rather than
-    /// formatted for a locale: the shop charges in euros whatever the Mac's
-    /// region, and a "3,99 €" here beside "€3.99" on the shop's page reads
-    /// like two different prices.
-    static func euros(_ cents: Int) -> String {
+    /// Whether the app is showing Spanish, which is what the sentences
+    /// around a figure are in. Not the Mac's region.
+    static var appIsSpanish: Bool { Bundle.main.preferredLocalizations.first == "es" }
+
+    /// "€7.99", or "€7" when it is a whole euro, and "7,99 €" in Spanish
+    /// (review SET-14): the same figure, written the way the sentence around
+    /// it writes money. Follows the app's language rather than the Mac's
+    /// region, like `thousands`, and always in euros, which is what the shop
+    /// charges. The space before "€" doesn't break.
+    static func euros(_ cents: Int, spanish: Bool = appIsSpanish) -> String {
         let whole = cents / 100, rest = cents % 100
-        return rest == 0 ? "€\(whole)" : "€\(whole).\(rest < 10 ? "0" : "")\(rest)"
+        let digits = rest == 0 ? "\(whole)" : "\(whole)\(spanish ? "," : ".")\(rest < 10 ? "0" : "")\(rest)"
+        return spanish ? "\(digits)\u{00A0}€" : "€\(digits)"
     }
 }

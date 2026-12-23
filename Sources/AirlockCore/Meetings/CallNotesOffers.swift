@@ -58,11 +58,15 @@ public struct CallNotesOffers: Equatable, Sendable {
     public var seePro: Bool
     public var redo: Redo?
     public var empty: Empty?
+    /// "Try Pro notes on this call, free", on the "Notes and to-dos are on
+    /// Pro" card: this Mac's one free try (`FreeNotesTry`).
+    public var freeTry: Bool
 
-    public init(seePro: Bool = false, redo: Redo? = nil, empty: Empty? = nil) {
+    public init(seePro: Bool = false, redo: Redo? = nil, empty: Empty? = nil, freeTry: Bool = false) {
         self.seePro = seePro
         self.redo = redo
         self.empty = empty
+        self.freeTry = freeTry
     }
 
     /// Whether the redo button carries the Pro tag: only where it opens
@@ -72,14 +76,16 @@ public struct CallNotesOffers: Equatable, Sendable {
     /// What to offer beside `page`, the notes of `record`, on `plan` now.
     /// The plan now, not the one the call started on: a redo is asked for
     /// today, and whoever has stopped paying is shown the plans rather than
-    /// a button the server would refuse.
+    /// a button the server would refuse. `freeTryUsed` is whether this Mac
+    /// has had its free try of Pro's notes (`FreeNotesTry.usedKey`); left
+    /// out, it counts as had, so nothing offers it by accident.
     public static func of(_ record: MeetingRecord, page: String?, plan: PlanSnapshot,
-                          online: Online) -> CallNotesOffers {
-        notes(of: record, page: page, plan: plan, online: online)
+                          online: Online, freeTryUsed: Bool = true) -> CallNotesOffers {
+        notes(of: record, page: page, plan: plan, online: online, freeTryUsed: freeTryUsed)
     }
 
     private static func notes(of record: MeetingRecord, page: String?, plan: PlanSnapshot,
-                              online: Online) -> CallNotesOffers {
+                              online: Online, freeTryUsed: Bool) -> CallNotesOffers {
         guard let page else { return CallNotesOffers() }
         let writer = record.notesWriter
         let hasNotes = MeetingFiles.hasNotes(page)
@@ -103,13 +109,17 @@ public struct CallNotesOffers: Equatable, Sendable {
                 // The empty card says what Pro does on a Mac that can't
                 // write notes; here only notes there are get the button.
                 if macNotes, !lifetime { redo = .opensPlans }
-            } else if online.settingOn, !online.blocked {
+            } else if online.settingOn, !online.blocked, writer?.why != .tooLong {
+                // Not for a call too long to send: it would fail the same
+                // way, and its page already says why.
                 // Notes without them too: a call from before this plan, on
                 // a Mac with no model, gets its first notes this way.
                 redo = .rewritesOnline
             }
         }
-        return CallNotesOffers(seePro: seePro, redo: redo, empty: empty)
+        let freeTry = !hasNotes && FreeNotesTry.offered(record, empty: empty, plan: plan, used: freeTryUsed,
+                                                        online: online)
+        return CallNotesOffers(seePro: seePro, redo: redo, empty: empty, freeTry: freeTry)
     }
 
     /// Which page without notes this is, from its first paragraph under
@@ -141,6 +151,8 @@ public enum CallNotesNotice: Equatable, Sendable {
     case waitingForService(String)
     /// No notes yet: offline when the call ended.
     case waitingForNetwork(String)
+    /// No notes yet: Airlock couldn't confirm the Pro payment.
+    case waitingForPayment(String)
     /// The Mac's notes, to be written online once it is back online.
     case improvedOnline(String)
     /// No notes, and no more tries: the online notes service couldn't
@@ -149,15 +161,19 @@ public enum CallNotesNotice: Equatable, Sendable {
     /// The Mac had no model: the window's empty card says it instead
     /// (`CallNotesOffers.Empty`).
     case noModel
+    /// These notes were this Mac's one free try of Pro's notes
+    /// (`MeetingFiles.freeTryLine`), with "Get Pro" beside it.
+    case freeTry(String)
 
     /// The notice `paragraph` is, or nil for any other line.
     public static func of(_ paragraph: String) -> CallNotesNotice? {
         let text = plain(paragraph)
         let waiting = MeetingFiles.noNotesYet + " "
-        if text.hasPrefix(MeetingFiles.coverLead) { return .cover(text) }
+        if MeetingFiles.saysCover(text) { return .cover(text) }
         if text.hasPrefix(MeetingFiles.allowanceUsedMacLead) { return .allowanceUsed(text) }
         if text == MeetingFiles.offlineLine { return .improvedOnline(text) }
         if text == MeetingFiles.noNotesGaveUpLine { return .gaveUp(text) }
+        if text == MeetingFiles.freeTryLine { return .freeTry(text) }
         if text.hasPrefix(MeetingFiles.turnOnAppleIntelligence) || text.hasPrefix(MeetingFiles.macCantWriteNotes)
             || MeetingFiles.saysNotesOnPro(text) {
             return .noModel
@@ -166,6 +182,7 @@ public enum CallNotesNotice: Equatable, Sendable {
         let rest = String(text.dropFirst(waiting.count))
         if text == MeetingFiles.noNotesOfflineLine { return .waitingForNetwork(rest) }
         if text == MeetingFiles.noNotesFailedLine { return .waitingForService(rest) }
+        if text == MeetingFiles.noNotesPaymentLine { return .waitingForPayment(rest) }
         if text.hasPrefix(MeetingFiles.noNotesAllowanceLead) || text.hasPrefix(MeetingFiles.earlierNoNotesAllowanceLead) {
             return .waitingForAllowance(rest)
         }

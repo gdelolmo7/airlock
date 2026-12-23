@@ -15,7 +15,7 @@ struct CrashReportsSection: View {
 
     var body: some View {
         LookToggleRow("Send crash reports",
-                      subtitle: String(localized: "Only when Airlock crashes. Nothing personal is included."),
+                      subtitle: String(localized: "Only when Airlock crashes or stops answering for 5 seconds. Nothing personal is included."),
                       isOn: $isOn)
             .settingsAnchor(.crashReports)
     }

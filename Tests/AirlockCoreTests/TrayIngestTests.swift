@@ -78,7 +78,7 @@ final class TrayIngestTests: XCTestCase {
     func testSingleFailureNamesTheFile() {
         let result = TrayIngestResult(
             added: 0, failures: [.init(name: "shot.png", reason: "Your Mac is out of space.")])
-        XCTAssertEqual(result.message, "shot.png couldn't go on the Shelf. Your Mac is out of space.")
+        XCTAssertEqual(result.message, "shot.png couldn't go on the shelf. Your Mac is out of space.")
     }
 
     /// A run of failures counts them and explains one — the shelf is 200pt
@@ -88,7 +88,7 @@ final class TrayIngestTests: XCTestCase {
             .init(name: "a.png", reason: "Your Mac is out of space."),
             .init(name: "b.png", reason: "Your Mac is out of space."),
         ])
-        XCTAssertEqual(result.message, "2 items couldn't go on the Shelf. Your Mac is out of space.")
+        XCTAssertEqual(result.message, "2 items couldn't go on the shelf. Your Mac is out of space.")
     }
 
     /// A partly successful drop is still a failed drop as far as the message is
@@ -130,37 +130,52 @@ final class TrayIngestTests: XCTestCase {
 
     // MARK: - Reading a pointer drag
 
-    /// The catcher over the cutout can see the source's operation mask, so it
-    /// is allowed to promise a move — and only when the mask says so.
+    /// The catcher over the cutout can see the source's operation mask: a
+    /// move needs the source to allow it and Option to be up.
     func testAMoveNeedsBothTheSourceAndTheKeyboardToAgree() {
-        XCTAssertEqual(TrayIngestGesture.fromPointerDrag(sourceAllowsMove: true, optionHeld: false),
+        XCTAssertEqual(TrayIngestGesture.fromPointerDrag(sourceAllowsMove: true, optionHeld: false, dropsCopy: false),
                        .drag(allowsMove: true))
-        XCTAssertEqual(TrayIngestGesture.fromPointerDrag(sourceAllowsMove: true, optionHeld: true),
+        XCTAssertEqual(TrayIngestGesture.fromPointerDrag(sourceAllowsMove: true, optionHeld: true, dropsCopy: false),
                        .drag(allowsMove: false))
-        XCTAssertEqual(TrayIngestGesture.fromPointerDrag(sourceAllowsMove: false, optionHeld: false),
-                       .drag(allowsMove: false))
+        XCTAssertEqual(TrayIngestGesture.fromPointerDrag(sourceAllowsMove: false, optionHeld: false, dropsCopy: false),
+                       .drag(allowsMove: false), "a source that won't give it up is copied")
     }
 
-    /// The defect this rule exists for: SwiftUI's `DropInfo` exposes no source
-    /// operation mask, so the open panel is asking about a drag that may be
-    /// copy-only. It used to read "no Option, therefore move", badge `.move`
-    /// and take the file. Unknown is copy, with or without the key held.
-    func testAnUnknownSourceMaskCopies() {
-        for optionHeld in [true, false] {
-            XCTAssertEqual(
-                TrayIngestGesture.fromPointerDrag(sourceAllowsMove: nil, optionHeld: optionHeld),
-                .drag(allowsMove: false), "optionHeld: \(optionHeld)")
-        }
-    }
-
-    /// End to end, because the badge and the file have to agree: the gesture
-    /// the panel builds is one `decide` answers `.copy` for.
-    func testAPanelDropLeavesTheOriginalWhereItWas() {
+    /// WID-02: the open Shelf tab (no mask, `nil`) copied while the notch
+    /// above it moved. Both now move by default, and Option still copies.
+    func testTheOpenShelfTabMovesLikeTheNotch() {
+        XCTAssertEqual(TrayIngestGesture.fromPointerDrag(sourceAllowsMove: nil, optionHeld: false, dropsCopy: false),
+                       TrayIngestGesture.fromPointerDrag(sourceAllowsMove: true, optionHeld: false, dropsCopy: false))
+        XCTAssertEqual(TrayIngestGesture.fromPointerDrag(sourceAllowsMove: nil, optionHeld: false, dropsCopy: false),
+                       .drag(allowsMove: true))
+        XCTAssertEqual(TrayIngestGesture.fromPointerDrag(sourceAllowsMove: nil, optionHeld: true, dropsCopy: false),
+                       .drag(allowsMove: false))
         XCTAssertEqual(
             TrayIngestDisposition.decide(
                 source: source("/Users/someone/Downloads/shot.png"), tray: tray,
-                gesture: .fromPointerDrag(sourceAllowsMove: nil, optionHeld: false)),
-            .copy)
+                gesture: .fromPointerDrag(sourceAllowsMove: nil, optionHeld: false, dropsCopy: false)),
+            .move)
+    }
+
+    /// "Copy it" in Settings › Shelf: every drag copies, on both seams,
+    /// whatever the source or the keyboard says.
+    func testTheCopySettingCopiesOnBothWaysOfDropping() {
+        for mask: Bool? in [true, false, nil] {
+            for optionHeld in [true, false] {
+                let gesture = TrayIngestGesture.fromPointerDrag(sourceAllowsMove: mask, optionHeld: optionHeld,
+                                                                dropsCopy: true)
+                XCTAssertEqual(gesture, .drag(allowsMove: false), "mask: \(String(describing: mask)), option: \(optionHeld)")
+                XCTAssertEqual(TrayIngestDisposition.decide(source: source("/Users/someone/Downloads/shot.png"),
+                                                            tray: tray, gesture: gesture), .copy)
+            }
+        }
+    }
+
+    func testTheSettingDefaultsToMove() {
+        XCTAssertEqual(ShelfDropMode(dropsCopy: false), .move, "an absent key reads false")
+        XCTAssertEqual(ShelfDropMode(dropsCopy: true), .copy)
+        XCTAssertEqual(ShelfDropMode.move.title, "Move it to the shelf")
+        XCTAssertEqual(ShelfDropMode.copy.title, "Copy it")
     }
 
     /// A file already on the shelf is refused whatever the gesture was — moving

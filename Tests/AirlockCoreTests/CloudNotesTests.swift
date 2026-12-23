@@ -255,6 +255,10 @@ final class CloudNotesReplyTests: XCTestCase {
                        .allowanceUsed(resetsAt: Fixture.date("2026-11-01T00:00:00Z")))
         XCTAssertEqual(read(402, #"{"error":"budget"}"#), .allowanceUsed(resetsAt: nil))
         XCTAssertEqual(read(403, #"{"error":"not-eligible"}"#), .notEligible)
+        XCTAssertEqual(read(403, #"{"error":"not-paid-now","retryAt":"2026-11-02T00:00:00.000Z"}"#),
+                       .notPaidNow(retryAt: Fixture.date("2026-11-02T00:00:00Z")))
+        XCTAssertEqual(read(403, #"{"error":"not-paid-now"}"#), .notPaidNow(retryAt: nil))
+        XCTAssertEqual(read(403, ""), .notEligible, "an older server's 403 is still not eligible")
         XCTAssertEqual(read(413, ""), .tooLarge)
         for status in [500, 502, 503, 429, 404] {
             XCTAssertEqual(read(status, #"{"error":"x"}"#), .unavailable, "\(status)")
@@ -302,7 +306,7 @@ final class CloudNotesRouteTests: XCTestCase {
         let later = now.addingTimeInterval(3_600), earlier = now.addingTimeInterval(-3_600)
         XCTAssertEqual(route { $0.hiddenSwitch = false }, .mac(.hiddenSwitchOff))
         XCTAssertEqual(route { $0.setting = false }, .mac(.settingOff))
-        XCTAssertEqual(route { $0.plan = Entitlement.trialing(daysRemaining: 9).snapshot }, .mac(.notSubscribed))
+        XCTAssertEqual(route { $0.plan = .trial }, .mac(.notSubscribed))
         XCTAssertEqual(route { $0.plan = .free }, .mac(.notSubscribed))
         if case let .licensed(license) = subscriber {
             XCTAssertEqual(route { $0.plan = Entitlement.overdue(license).snapshot }, .mac(.notSubscribed),
@@ -425,6 +429,21 @@ final class CloudNotesNotEligibleTests: XCTestCase {
 
     func testItIsBelievedForAMonth() {
         XCTAssertEqual(CloudNotesAllowance.notEligibleFor, 30 * 86_400)
+    }
+
+    /// A payment that hasn't gone through yet is asked about again when the
+    /// server says, within an hour to two days, and in a day when it doesn't
+    /// say (review SRV-07).
+    func testNotPaidNowIsBelievedUntilTheServerSays() {
+        let now = Fixture.start
+        func wait(_ retryAt: Date?) -> TimeInterval {
+            CloudNotesAllowance.notPaidUntil(retryAt: retryAt, now: now).timeIntervalSince(now)
+        }
+        XCTAssertEqual(wait(now.addingTimeInterval(6 * 3_600)), 6 * 3_600)
+        XCTAssertEqual(wait(nil), 86_400)
+        XCTAssertEqual(wait(now), 3_600, "never every call")
+        XCTAssertEqual(wait(now.addingTimeInterval(-86_400)), 3_600)
+        XCTAssertEqual(wait(now.addingTimeInterval(40 * 86_400)), 2 * 86_400, "never a month")
     }
 
     /// Believed only for the token it came with.

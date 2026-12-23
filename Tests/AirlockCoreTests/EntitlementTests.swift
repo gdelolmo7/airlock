@@ -17,12 +17,8 @@ final class EntitlementTests: XCTestCase {
                 issued: now, renewsAt: day(days), checkBy: day(days + grace), plan: plan)
     }
 
-    /// Nil `trialStarted` is a Mac where no trial ever began: every new
-    /// install, now that none starts.
-    private func resolve(_ verdict: LicenseVerdict?, trialStarted: Date? = nil,
-                         subscriptionEnded: Bool = false) -> Entitlement {
-        Entitlement.resolve(verdict: verdict, trialStarted: trialStarted,
-                            now: now, calendar: calendar, subscriptionEnded: subscriptionEnded)
+    private func resolve(_ verdict: LicenseVerdict?, subscriptionEnded: Bool = false) -> Entitlement {
+        Entitlement.resolve(verdict: verdict, now: now, subscriptionEnded: subscriptionEnded)
     }
 
     // MARK: - A new install
@@ -36,24 +32,6 @@ final class EntitlementTests: XCTestCase {
         XCTAssertFalse(entitlement.limits.writesNotesOnline)
         XCTAssertNil(entitlement.license)
         XCTAssertEqual(entitlement.snapshot, .free)
-    }
-
-    // MARK: - A trial from before plans
-
-    /// Honoured to its end, with everything Pro has. A trial has no token to
-    /// ask the licence server with, so its notes are written on the Mac.
-    func testAnOldTrialCountsDownOnPro() {
-        let entitlement = resolve(nil, trialStarted: day(-10))
-        XCTAssertEqual(entitlement, .trialing(daysRemaining: 4))
-        XCTAssertEqual(entitlement.plan, .pro)
-        XCTAssertFalse(entitlement.isPaid)
-        XCTAssertFalse(entitlement.limits.writesNotesOnline)
-    }
-
-    /// Run out, it is Free. Nothing locks.
-    func testAnExpiredTrialIsFree() {
-        XCTAssertEqual(resolve(nil, trialStarted: day(-14)), .free)
-        XCTAssertEqual(resolve(nil, trialStarted: day(-400)), .free)
     }
 
     // MARK: - Paid and in date
@@ -74,12 +52,6 @@ final class EntitlementTests: XCTestCase {
         XCTAssertEqual(resolve(.valid(old)).plan, .pro, "bought as Plus, which is Pro now")
     }
 
-    /// A licence outlives the trial: activating on day 30 works, and the trial
-    /// having run out is no longer relevant to anything.
-    func testALicenceOverridesAFinishedTrial() {
-        XCTAssertEqual(resolve(.valid(license(renewsIn: 20)), trialStarted: day(-30)),
-                       .licensed(license(renewsIn: 20)))
-    }
 
     // MARK: - Grace
 
@@ -150,21 +122,12 @@ final class EntitlementTests: XCTestCase {
                        "not overdue: they stopped paying, so it does not keep asking")
     }
 
-    /// Ended with a trial from before plans still running: the trial was the
-    /// thing ending anyway, and Free is where both land.
-    func testAnEndedSubscriptionIgnoresAnOldTrial() {
-        XCTAssertEqual(resolve(.valid(license(renewsIn: -1)), trialStarted: day(-3),
-                               subscriptionEnded: true), .free)
-    }
-
     // MARK: - Rubbish keys
 
     /// A forged key is not a lapse and earns no grace. It counts as no key:
-    /// an old trial with days left keeps them, and otherwise it is Free.
+    /// Free.
     func testAnInvalidKeyCountsAsNoKey() {
-        XCTAssertEqual(resolve(.invalid(.signature), trialStarted: day(-3)),
-                       .trialing(daysRemaining: 11))
-        XCTAssertEqual(resolve(.invalid(.signature), trialStarted: day(-30)), .free)
+        XCTAssertEqual(resolve(.invalid(.signature)), .free)
         XCTAssertEqual(resolve(.invalid(.wrongProduct)), .free)
         XCTAssertEqual(resolve(.invalid(.otherMachine)), .free)
     }
@@ -189,8 +152,7 @@ final class EntitlementTests: XCTestCase {
             (400, false, .overdue),  // and keeps asking, still on Pro
         ]
         for (offset, paid, notice) in timeline {
-            let entitlement = Entitlement.resolve(verdict: .valid(subscription), trialStarted: nil,
-                                                  now: day(offset), calendar: calendar)
+            let entitlement = Entitlement.resolve(verdict: .valid(subscription), now: day(offset))
             XCTAssertEqual(entitlement.plan, .pro, "day \(offset)")
             XCTAssertEqual(entitlement.isPaid, paid, "day \(offset)")
             XCTAssertEqual(LicenseNotice.forIsland(entitlement), notice, "day \(offset)")

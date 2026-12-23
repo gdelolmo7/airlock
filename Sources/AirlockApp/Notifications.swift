@@ -107,7 +107,121 @@ enum Notifications {
         static let pane = "airlock.pane"
         static let anchor = "airlock.anchor"
         static let call = "airlock.call"
+        /// A waiting request's session and request ids, so a button on its
+        /// notification answers exactly that request and nothing that took
+        /// its card since.
+        static let session = "airlock.session"
+        static let request = "airlock.request"
     }
+
+    // MARK: - A request waiting on you
+
+    /// The buttons a request's notification can carry (`GateNotice.Button`).
+    enum Action {
+        static let approve = "agents.request.approve"
+        static let deny = "agents.request.deny"
+        static let open = "agents.request.open"
+    }
+
+    /// One category per set of buttons `GateNotice.buttons` can return. The
+    /// category is chosen when the notification is posted, so a risky
+    /// request's notification has no Approve to press at all.
+    enum Category {
+        static func identifier(for buttons: [GateNotice.Button]) -> String {
+            "agents.request." + buttons.map(\.rawValue).joined(separator: "-")
+        }
+        static let all: [[GateNotice.Button]] = [[.approve, .deny, .open], [.deny, .open], [.open]]
+    }
+
+    /// Registers the request categories. Called once at launch, beside the
+    /// delegate.
+    ///
+    /// Approve and Deny ask for the Mac to be unlocked first: a request is
+    /// not answered by whoever walks past a locked Mac. Open brings Airlock
+    /// forward. Neither answer opens anything, so somebody in another app
+    /// stays where they are.
+    static func registerRequestActions() {
+        guard let center = center() else { return }
+        let approve = UNNotificationAction(identifier: Action.approve,
+                                           title: String(localized: "Approve"),
+                                           options: [.authenticationRequired])
+        let deny = UNNotificationAction(identifier: Action.deny,
+                                        title: String(localized: "Deny"),
+                                        options: [.authenticationRequired, .destructive])
+        let open = UNNotificationAction(identifier: Action.open,
+                                        title: String(localized: "Open"),
+                                        options: [.foreground])
+        let byButton: [GateNotice.Button: UNNotificationAction] = [.approve: approve, .deny: deny, .open: open]
+        let categories = Category.all.map { buttons in
+            UNNotificationCategory(identifier: Category.identifier(for: buttons),
+                                   actions: buttons.compactMap { byButton[$0] },
+                                   intentIdentifiers: [],
+                                   options: [])
+        }
+        center.setNotificationCategories(Set(categories))
+    }
+
+    /// Ask for permission now, if it has never been asked — at a moment the
+    /// person is likely at the Mac (a card just opened, or they turned the
+    /// setting on), rather than when the first notification is due, which is
+    /// by design a moment they are away and the question goes unanswered.
+    static func askIfNeverAsked() {
+        Task {
+            guard let center = Self.center() else { return }
+            let settings = await center.notificationSettings()
+            guard settings.authorizationStatus == .notDetermined else { return }
+            _ = try? await center.requestAuthorization(options: [.alert])
+        }
+    }
+
+    /// Post a waiting request's notification. One per session: a newer
+    /// request in the same session replaces it.
+    ///
+    /// **This one does carry the command**, unlike the one for a request that
+    /// ran out of time: Approve on a notification that does not say what it
+    /// approves would be approving unread. It is taken back the moment the
+    /// request leaves its card (`withdraw`), so it does not stay in the list,
+    /// and macOS shows notification text on a locked screen only if the
+    /// person chose that in System Settings.
+    static func postRequest(title: String, body: String, sessionID: String, requestID: String,
+                            buttons: [GateNotice.Button]) {
+        Task {
+            guard let center = Self.center() else { return }
+            let settings = await center.notificationSettings()
+            switch settings.authorizationStatus {
+            case .notDetermined:
+                guard let granted = try? await center.requestAuthorization(options: [.alert]),
+                      granted else { return }
+            case .denied:
+                return
+            default:
+                break
+            }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.categoryIdentifier = Category.identifier(for: buttons)
+            content.userInfo = [Key.session: sessionID, Key.request: requestID]
+            // The sound already played on arrival (Needs you), and a second
+            // one eight seconds later says nothing new.
+            try? await center.add(UNNotificationRequest(identifier: ID.request(sessionID),
+                                                       content: content, trigger: nil))
+        }
+    }
+
+    /// Take a notification back, delivered or not yet shown.
+    static func withdraw(_ identifier: String) {
+        guard let center = center() else { return }
+        center.removeDeliveredNotifications(withIdentifiers: [identifier])
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+    }
+
+    /// Answers a request from its notification: session id, request id, the
+    /// decision. Set at launch by `AppDelegate`.
+    @MainActor static var answerRequest: ((String, String, PermissionDecision) -> Void)?
+
+    /// Opens the notch on the waiting card. Set at launch by `AppDelegate`.
+    @MainActor static var openRequest: ((String) -> Void)?
 
     /// Identifiers, so a repeat of the same problem replaces rather than stacks.
     enum ID {
@@ -123,6 +237,9 @@ enum Notifications {
         /// One per agent session: a second request running out in the same
         /// session replaces the first, and two agents each keep their own.
         static func requestTimedOut(_ sessionID: String) -> String { "agents.requestTimedOut.\(sessionID)" }
+        /// A request waiting on its card: one per session, replaced by the
+        /// next request there, and taken back when it leaves the card.
+        static func request(_ sessionID: String) -> String { "agents.request.\(sessionID)" }
         /// One per call, so two calls' notes both stay in the list until read.
         static func notesReady(_ folder: String) -> String { "meetings.notesReady.\(folder)" }
         /// A call's locked part going tomorrow, or gone: one per call.
@@ -163,10 +280,29 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
     /// matched rather than assumed.
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse) async {
-        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
         // Read to a String before hopping: `UNNotificationResponse` is a
         // reference type and not Sendable, so it must not cross the boundary.
+        let action = response.actionIdentifier
         let info = response.notification.request.content.userInfo
+        // A waiting request's: its buttons answer it, a click or Open shows
+        // its card. A dismiss does nothing — the card is still there.
+        if let session = info[Notifications.Key.session] as? String,
+           let request = info[Notifications.Key.request] as? String {
+            await MainActor.run {
+                switch action {
+                case Notifications.Action.approve:
+                    Notifications.answerRequest?(session, request, .allowOnce)
+                case Notifications.Action.deny:
+                    Notifications.answerRequest?(session, request, .deny)
+                case Notifications.Action.open, UNNotificationDefaultActionIdentifier:
+                    Notifications.openRequest?(session)
+                default:
+                    break
+                }
+            }
+            return
+        }
+        guard action == UNNotificationDefaultActionIdentifier else { return }
         let raw = info[Notifications.Key.pane] as? String
         let anchor = info[Notifications.Key.anchor] as? String
         let call = info[Notifications.Key.call] as? String

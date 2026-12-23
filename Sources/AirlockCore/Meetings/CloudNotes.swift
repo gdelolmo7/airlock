@@ -309,6 +309,11 @@ public enum CloudNotes {
         case allowanceUsed(resetsAt: Date?)
         /// 403: this licence can't have notes online.
         case notEligible
+        /// 403 `not-paid-now`: a subscription whose payment hasn't gone
+        /// through yet, or a licence past its date. It can have notes online
+        /// again once it does, so this is asked again from `retryAt`
+        /// (review SRV-07), never believed for a month like `notEligible`.
+        case notPaidNow(retryAt: Date?)
         /// 401: the token wasn't accepted.
         case badToken
         /// 413: the meeting is too long to send.
@@ -339,7 +344,9 @@ public enum CloudNotes {
                               usedFraction: used.map { min(1, max(0, $0)) })
             case 401: return .badToken
             case 402: return .allowanceUsed(resetsAt: CloudNotesAllowance.date(object["resetsAt"] as? String))
-            case 403: return .notEligible
+            case 403:
+                guard object["error"] as? String == "not-paid-now" else { return .notEligible }
+                return .notPaidNow(retryAt: CloudNotesAllowance.date(object["retryAt"] as? String))
             case 413: return .tooLarge
             default: return .unavailable
             }
@@ -351,6 +358,7 @@ public enum CloudNotes {
             case .notes: return "notes"
             case .allowanceUsed: return "month's allowance used"
             case .notEligible: return "not eligible"
+            case .notPaidNow: return "not paid for now"
             case .badToken: return "token refused"
             case .tooLarge: return "too large"
             case .unavailable: return "unavailable"
@@ -386,11 +394,14 @@ public struct CloudNotesConditions: Equatable, Sendable {
     public var allowanceUntil: Date?
     /// Until when the server's "not eligible" is believed (a 403).
     public var notEligibleUntil: Date?
+    /// The licence's payment can't be confirmed (`Entitlement.overdue`): a
+    /// plan that writes notes online keeps its calls waiting for them.
+    public var paymentLate: Bool
     public var now: Date
 
     public init(hiddenSwitch: Bool, setting: Bool?, plan: PlanSnapshot, hasToken: Bool,
                 hasServer: Bool, online: Bool, words: Int, promptSize: Int = 0, allowanceUntil: Date? = nil,
-                notEligibleUntil: Date? = nil, now: Date) {
+                notEligibleUntil: Date? = nil, paymentLate: Bool = false, now: Date) {
         self.hiddenSwitch = hiddenSwitch
         self.setting = setting
         self.plan = plan
@@ -401,6 +412,7 @@ public struct CloudNotesConditions: Equatable, Sendable {
         self.promptSize = promptSize
         self.allowanceUntil = allowanceUntil
         self.notEligibleUntil = notEligibleUntil
+        self.paymentLate = paymentLate
         self.now = now
     }
 }
@@ -415,9 +427,13 @@ public enum CloudNotesRoute: Equatable, Sendable {
         case hiddenSwitchOff
         /// "Write notes online" switched off in Settings.
         case settingOff
-        /// A plan that doesn't write notes online: Free, an old trial, or a
-        /// subscription that is overdue (`PlanLimits.writesNotesOnline`).
+        /// A plan that doesn't write notes online: Free, an old trial, or
+        /// Lifetime (`PlanLimits.writesNotesOnline`).
         case notSubscribed
+        /// Pro whose payment can't be confirmed (`Entitlement.overdue`): the
+        /// call waits, and its notes are written once the licence is good
+        /// again (the owner's call, 2026-12-21).
+        case paymentLate
         case noToken
         /// This build has no licence server.
         case noServer
@@ -437,6 +453,7 @@ public enum CloudNotesRoute: Equatable, Sendable {
             case .hiddenSwitchOff: return "switched off"
             case .settingOff: return "switched off in Settings"
             case .notSubscribed: return "not a subscriber"
+            case .paymentLate: return "payment not confirmed"
             case .noToken: return "no licence token"
             case .noServer: return "no server in this build"
             case .tooShort: return "too little said"
@@ -455,7 +472,9 @@ public enum CloudNotesRoute: Equatable, Sendable {
         let now = conditions.now
         guard conditions.hiddenSwitch else { return .mac(.hiddenSwitchOff) }
         guard conditions.setting != false else { return .mac(.settingOff) }
-        guard conditions.plan.limits.writesNotesOnline else { return .mac(.notSubscribed) }
+        guard conditions.plan.limits.writesNotesOnline else {
+            return .mac(conditions.paymentLate && conditions.plan.plan.notesOnline ? .paymentLate : .notSubscribed)
+        }
         guard conditions.hasToken else { return .mac(.noToken) }
         guard conditions.hasServer else { return .mac(.noServer) }
         guard conditions.words >= MeetingNotes.minimumWords else { return .mac(.tooShort) }
@@ -482,6 +501,15 @@ public enum CloudNotesAllowance {
     /// the server to be refused every day. A new token, renewed or bought,
     /// asks again at once.
     public static let notEligibleFor: TimeInterval = 30 * 86_400
+
+    /// Until when a `not-paid-now` 403 is believed: the server's `retryAt`,
+    /// held between an hour and two days, and a day when it sends none. A
+    /// payment that goes through is seen within a day, and a server that
+    /// says "now" or "next year" can't make the Mac ask every call or never.
+    public static func notPaidUntil(retryAt: Date?, now: Date) -> Date {
+        let wait = retryAt.map { $0.timeIntervalSince(now) } ?? 86_400
+        return now.addingTimeInterval(min(max(wait, 3_600), 2 * 86_400))
+    }
 
     /// A short mark of a licence token, kept beside a 403 so the refusal is
     /// tied to the licence it was for. Not the token: it can't be read back.
@@ -540,15 +568,18 @@ public enum CloudNotesAllowance {
     public static func message(until: Date, macWrites: Bool = true,
                                locale: Locale = .current, timeZone: TimeZone = .current,
                                offersUpgrade: Bool = CloudNotesAllowance.offersUpgrade) -> String {
+        // Shown in the app, so in its language; the page keeps the English
+        // line and `MeetingNotesShown` says it again.
+        let day = day(until, locale: locale, timeZone: timeZone)
         let said = macWrites
-            ? MeetingFiles.allowanceUsedMacLine(backOn: until, locale: locale, timeZone: timeZone)
-            : MeetingFiles.allowanceUsedMacLead + ", so this call's notes will be written on "
-                + day(until, locale: locale, timeZone: timeZone) + "."
-        return said + (offersUpgrade ? " Upgrade for more." : "")
+            ? String(localized: "This month's online notes are used up, so these were written on your Mac.")
+                + " " + String(localized: "Online notes are back on \(day).")
+            : String(localized: "This month's online notes are used up, so this call's notes will be written on \(day).")
+        return said + (offersUpgrade ? " " + String(localized: "Upgrade for more.") : "")
     }
 
     /// The button beside the notice, only while `offersUpgrade` is on.
-    public static let upgradeButton = "Upgrade"
+    public static var upgradeButton: String { String(localized: "Upgrade") }
 
     /// Whether to say it: once a month, however many times the server
     /// refuses in it and whatever dates it sends.
@@ -564,7 +595,7 @@ public enum CloudNotesAllowance {
 /// switched off. Nothing asks under the notes; this row says where the
 /// transcript goes, and is the way to keep it on the Mac.
 public enum CloudNotesSetting {
-    public static let title = "Write notes online"
+    public static var title: String { String(localized: "Write notes online") }
     /// Says whose model the transcript goes to: OpenAI's GPT, run by
     /// Microsoft Azure (the server's only route to it that keeps nothing,
     /// `worker/src/openrouter.js`), and what switching it off leaves.
@@ -667,6 +698,9 @@ public enum CloudNotesRedo {
         // Nothing about this meeting will change.
         case .mac(.tooShort), .mac(.tooLong): return .leave
         case .mac(.allowanceUsed(let until)) where writer?.noNotesYet != nil: return .waitUntil(until)
+        // Waiting for a payment that won't come now: the shop said the
+        // subscription ended. The page says what any Free call's says.
+        case .mac(.notSubscribed) where writer?.noNotesYet == .paymentLate: return .leave
         // Offline again, this month's notes used, switched off, no longer
         // a subscriber: maybe later.
         case .mac: return .stop
@@ -685,11 +719,15 @@ public enum CloudNotesRedo {
     /// waiting to be written online, and from when. Nil when waiting would
     /// change nothing (switched off, not a subscriber, not eligible, too
     /// short or too long): the page says why there are no notes, as before.
+    /// A payment that can't be confirmed waits with no date: for the
+    /// licence to be good again, which the app looks at when the plan
+    /// changes.
     public static func withoutNotes(_ missed: Missed, now: Date) -> MeetingNotesWriter? {
         switch missed {
         case .failed: return .noNotes(.failed, at: now, notBefore: now.addingTimeInterval(retryWaits[0]))
         case .mac(.offline): return .noNotes(.offline, at: now)
         case .mac(.allowanceUsed(let until)): return .noNotes(.allowanceUsed, at: now, notBefore: until)
+        case .mac(.paymentLate): return .noNotes(.paymentLate, at: now)
         case .mac: return nil
         }
     }

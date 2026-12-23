@@ -12,7 +12,10 @@ import SwiftUI
 /// to.
 enum SettingsAnchor: String, CaseIterable, Identifiable {
     // General
-    case launchAtLogin, appLanguage, displays, sounds, updates, crashReports, usageCounts, diagnostics
+    case launchAtLogin, appLanguage, displays, hidesWhenIdle, sounds, openOnHover, trackpadFeedback
+    case openPanelShortcut, keyboardShortcuts
+    case version, updates, help, crashReports, usageCounts, diagnostics
+    case saveSettings, loadSettings, resetSettings, removeAirlock
     // Add-ons
     case addOns
     // The notch
@@ -23,13 +26,14 @@ enum SettingsAnchor: String, CaseIterable, Identifiable {
     case agentsSwitch, calendars, shelf
     // Voice
     case holdToDictate, microphoneInput, language, callNotes, callLanguages, pastCalls, notesOnline,
-         tellVoicesApart, ownClaudeKey, cleanup, pauseMusic
+         tellVoicesApart, rememberVoices, ownClaudeKey, cleanup, pauseMusic, tapToLock, pastDictations,
+         sayPunctuation, scratchThat, savedTexts, notesStartSound, notesStopKey
     // Words
     case knownWords, learnFromFixes
     // Clipboard
-    case clipboardHistory, neverRecorded, clipboardShortcut, autoPaste
+    case clipboardHistory, neverRecorded, clipboardShortcut, autoPaste, clipboardPause, forgetOldCopies
     // Agents
-    case gateHotkey, promptSound, usageWarning, givingUp, rules
+    case agentConnections, gateHotkey, promptSound, usageWarning, givingUp, rules
     // Permissions
     case permissionCalendar, permissionMicrophone, permissionInputMonitoring
     case permissionAccessibility, permissionScreenAudio, permissionAutomation
@@ -40,7 +44,10 @@ enum SettingsAnchor: String, CaseIterable, Identifiable {
 
     var pane: SettingsPane {
         switch self {
-        case .launchAtLogin, .appLanguage, .displays, .sounds, .updates, .crashReports, .usageCounts, .diagnostics: return .general
+        case .launchAtLogin, .appLanguage, .displays, .hidesWhenIdle, .sounds, .openOnHover, .trackpadFeedback,
+             .openPanelShortcut, .keyboardShortcuts,
+             .version, .updates, .help, .crashReports, .usageCounts, .diagnostics,
+             .saveSettings, .loadSettings, .resetSettings, .removeAirlock: return .general
         case .addOns, .shelf: return .tray
         case .surface, .panelWidth, .textSize, .usageLimits, .batteryPercentage,
              .widgets, .reactiveWave, .perAppVolume,
@@ -48,12 +55,15 @@ enum SettingsAnchor: String, CaseIterable, Identifiable {
              .calendars: return .appearance
         case .windowLayouts, .windowLayoutShortcuts: return .windowLayouts
         case .agentsSwitch: return .agents
-        case .callNotes, .callLanguages, .pastCalls, .notesOnline, .tellVoicesApart, .ownClaudeKey:
+        case .callNotes, .callLanguages, .pastCalls, .notesOnline, .tellVoicesApart, .rememberVoices, .ownClaudeKey,
+             .notesStartSound, .notesStopKey:
             return .callNotes
-        case .holdToDictate, .microphoneInput, .language, .cleanup, .pauseMusic: return .voice
+        case .holdToDictate, .microphoneInput, .language, .cleanup, .pauseMusic, .tapToLock, .pastDictations,
+             .sayPunctuation, .scratchThat, .savedTexts: return .voice
         case .knownWords, .learnFromFixes: return .words
-        case .clipboardHistory, .neverRecorded, .clipboardShortcut, .autoPaste: return .clipboard
-        case .gateHotkey, .promptSound, .usageWarning, .givingUp, .rules: return .agents
+        case .clipboardHistory, .neverRecorded, .clipboardShortcut, .autoPaste, .clipboardPause,
+             .forgetOldCopies: return .clipboard
+        case .agentConnections, .gateHotkey, .promptSound, .usageWarning, .givingUp, .rules: return .agents
         case .permissionCalendar, .permissionMicrophone, .permissionInputMonitoring,
              .permissionAccessibility, .permissionScreenAudio, .permissionAutomation: return .permissions
         case .plans, .licenceKey, .checkPlan: return .license
@@ -67,10 +77,21 @@ enum SettingsAnchor: String, CaseIterable, Identifiable {
         case .appLanguage: return String(localized: "Airlock's language")
         case .sounds: return String(localized: "Sounds")
         case .displays: return String(localized: "Show on the main display")
+        case .hidesWhenIdle: return String(localized: "Only show the notch when something's happening")
+        case .openOnHover: return String(localized: "Open on hover")
+        case .trackpadFeedback: return String(localized: "Trackpad feedback")
+        case .version: return String(localized: "Version")
+        case .help: return String(localized: "Help")
+        case .openPanelShortcut: return String(localized: "Open Airlock with a shortcut")
+        case .keyboardShortcuts: return String(localized: "Every Airlock shortcut")
         case .updates: return String(localized: "Check for updates automatically")
         case .crashReports: return String(localized: "Send crash reports")
         case .usageCounts: return String(localized: "Share usage counts")
         case .diagnostics: return String(localized: "Health and diagnostics")
+        case .saveSettings: return String(localized: "Save settings to a file")
+        case .loadSettings: return String(localized: "Load settings from a file")
+        case .resetSettings: return String(localized: "Reset settings")
+        case .removeAirlock: return String(localized: "Remove Airlock from this Mac")
         case .surface: return String(localized: "Background")
         case .panelWidth: return String(localized: "How wide the open notch is")
         case .textSize: return String(localized: "Text size")
@@ -94,17 +115,28 @@ enum SettingsAnchor: String, CaseIterable, Identifiable {
         case .callNotes: return String(localized: "Call notes")
         case .callLanguages: return String(localized: "Language on calls")
         case .pastCalls: return String(localized: "Past calls")
+        case .notesStartSound: return String(localized: "Play a sound when notes start")
+        case .notesStopKey: return String(localized: "Shortcut to stop notes")
         case .notesOnline: return String(localized: "Write notes online")
         case .tellVoicesApart: return String(localized: "Tell voices apart")
+        case .rememberVoices: return String(localized: "Remember voices")
         case .knownWords: return String(localized: "Words to know")
         case .ownClaudeKey: return String(localized: "Your own Claude key")
         case .cleanup: return String(localized: "Tidy up what I said")
         case .pauseMusic: return String(localized: "Pause music while speaking")
+        case .tapToLock: return String(localized: "Tap the key to start and stop")
+        case .pastDictations: return String(localized: "Past dictations")
+        case .sayPunctuation: return String(localized: "Say punctuation")
+        case .scratchThat: return String(localized: "“Scratch that”")
+        case .savedTexts: return String(localized: "Saved texts")
         case .learnFromFixes: return String(localized: "Learn from my fixes")
         case .clipboardHistory: return String(localized: "Clipboard history")
         case .neverRecorded: return String(localized: "What it never remembers")
         case .clipboardShortcut: return String(localized: "Clipboard shortcut")
         case .autoPaste: return String(localized: "Paste automatically")
+        case .clipboardPause: return String(localized: "Pause clipboard history")
+        case .forgetOldCopies: return String(localized: "Forget old copies")
+        case .agentConnections: return String(localized: "Connect or disconnect an agent")
         case .gateHotkey: return String(localized: "Answer with a shortcut")
         case .promptSound: return String(localized: "Play a sound when a request arrives")
         case .usageWarning: return String(localized: "Warn near Claude's usage limit")
@@ -131,16 +163,30 @@ enum SettingsAnchor: String, CaseIterable, Identifiable {
         case .appLanguage: return ["language", "spanish", "english", "idioma", "español", "inglés", "translate",
                                    "traducir"]
         case .sounds: return ["sound", "audio", "chime", "alert", "mute", "quiet", "volume"]
-        case .displays: return ["display", "monitor", "screen", "external", "lid", "main"]
+        case .displays: return ["display", "monitor", "screen", "external", "lid", "main", "full screen",
+                                "fullscreen", "menu bar"]
+        case .hidesWhenIdle: return ["menu bar", "hide", "hidden", "idle", "auto-hide", "external", "monitor"]
+        case .openOnHover: return ["hover", "peek", "pointer", "mouse", "cursor", "rest", "open", "notch"]
+        case .trackpadFeedback: return ["trackpad", "haptic", "haptics", "vibration", "tap", "touch", "feel"]
+        case .version: return ["version", "about", "build", "number", "release"]
+        case .help: return ["help", "support", "contact", "email", "mail", "question", "problem", "bug",
+                            "feedback", "refund"]
+        case .openPanelShortcut: return ["shortcut", "hotkey", "key", "keyboard", "open", "notch", "panel"]
+        case .keyboardShortcuts: return ["shortcuts", "keys", "keyboard", "hotkeys", "list", "all"]
         case .updates: return ["update", "version", "new"]
-        case .crashReports: return ["crash", "report", "sentry", "privacy", "bug", "quit"]
+        case .crashReports: return ["crash", "report", "sentry", "privacy", "bug", "crashed"]
         case .usageCounts: return ["usage", "counts", "analytics", "statistics", "stats", "tracking",
                                    "privacy", "posthog", "share", "data"]
         case .diagnostics: return ["log", "report", "debug", "problem", "health"]
-        case .surface: return ["background", "glass", "dark", "look", "colour", "color"]
+        case .saveSettings: return ["export", "backup", "move", "new mac", "another mac", "transfer", "copy", "save"]
+        case .loadSettings: return ["import", "restore", "move", "new mac", "another mac", "transfer", "load", "open"]
+        case .resetSettings: return ["reset", "defaults", "factory", "start over", "restore", "clear"]
+        case .removeAirlock: return ["uninstall", "remove", "delete", "trash", "leave", "disconnect", "clean"]
+        case .surface: return ["background", "glass", "dark", "look", "colour", "color", "theme", "dark mode",
+                               "light", "appearance"]
         case .panelWidth: return ["width", "size", "wide", "narrow"]
         case .textSize: return ["font", "bigger", "larger", "smaller", "zoom", "read"]
-        case .usageLimits: return ["usage", "limits", "rate", "hours", "weekly", "agents", "claude"]
+        case .usageLimits: return ["usage", "limits", "rate", "hours", "weekly", "agents", "claude", "anthropic", "sign-in", "privacy"]
         case .batteryPercentage: return ["battery", "percent", "top bar"]
         case .widgets: return ["widget", "media", "music", "spotify", "calendar", "system", "cpu",
                                "memory", "repository", "git", "show", "hide"]
@@ -162,21 +208,37 @@ enum SettingsAnchor: String, CaseIterable, Identifiable {
                                  "record"]
         case .callLanguages: return ["language", "calls", "meetings", "notes", "spanish", "english"]
         case .pastCalls: return ["past", "calls", "meetings", "transcript", "history", "open"]
+        case .notesStartSound: return ["sound", "chime", "recording", "listening", "start", "notes", "alert"]
+        case .notesStopKey: return ["shortcut", "keyboard", "key", "stop", "skip", "notes", "hotkey"]
         case .notesOnline: return ["online", "cloud", "internet", "server", "gemini", "better", "notes",
                                    "meetings", "calls", "summary"]
         case .tellVoicesApart: return ["voices", "speakers", "people", "person", "who said", "who spoke",
                                        "participants", "diarization", "meetings", "calls"]
+        case .rememberVoices: return ["remember", "voices", "voice print", "names", "people", "forget",
+                                      "speakers", "meetings", "calls"]
         case .knownWords: return ["words", "names", "spelling", "vocabulary", "transcript", "meetings", "calls",
                                   "dictation", "jargon", "always write", "replace"]
         case .ownClaudeKey: return ["claude", "anthropic", "api", "key", "sonnet", "model", "better", "notes",
                                     "to-dos", "meetings", "calls"]
         case .cleanup: return ["cleanup", "punctuation", "filler", "tidy"]
         case .pauseMusic: return ["music", "pause", "speaking"]
+        case .tapToLock: return ["tap", "toggle", "lock", "hands-free", "start", "stop", "dictation", "key"]
+        case .pastDictations: return ["history", "dictations", "past", "delete", "clear", "again", "dictation"]
+        case .sayPunctuation: return ["punctuation", "comma", "full stop", "period", "new line", "paragraph",
+                                      "spoken", "commands", "dictation"]
+        case .scratchThat: return ["scratch", "undo", "delete", "take back", "spoken", "commands", "dictation"]
+        case .savedTexts: return ["saved", "texts", "snippets", "text replacement", "expand", "spoken",
+                                  "commands", "dictation"]
         case .learnFromFixes: return ["learn", "fix", "correction", "remember", "words", "dictation"]
-        case .clipboardHistory: return ["clipboard", "history", "copy", "paste"]
+        case .clipboardHistory: return ["clipboard", "history", "copy", "paste", "delete", "clear"]
         case .neverRecorded: return ["password", "ignore", "private", "skip", "clipboard"]
         case .clipboardShortcut: return ["shortcut", "hotkey", "clipboard", "key"]
         case .autoPaste: return ["paste", "clipboard"]
+        case .clipboardPause: return ["pause", "privacy", "private", "stop", "clipboard", "history", "resume"]
+        case .forgetOldCopies: return ["forget", "delete", "older", "old", "auto-delete", "autodelete", "days",
+                                       "privacy", "clipboard", "history"]
+        case .agentConnections: return ["disconnect", "connect", "uninstall", "remove", "hooks", "claude",
+                                        "codex", "agents"]
         case .gateHotkey: return ["approve", "allow", "shortcut", "hotkey", "request", "key", "answer"]
         case .promptSound: return ["sound", "alert", "notification", "request"]
         case .usageWarning: return ["usage", "limit", "warning", "rate", "weekly", "hours", "reset", "claude"]
@@ -190,8 +252,9 @@ enum SettingsAnchor: String, CaseIterable, Identifiable {
                                              "record", "permission", "privacy"]
         case .permissionAutomation: return ["automation", "apple events", "permission", "spotify", "music"]
         case .plans: return ["plan", "plans", "plus", "pro", "free", "upgrade", "price", "pricing", "buy",
-                             "subscribe", "subscription", "monthly", "yearly"]
-        case .licenceKey: return ["license", "licence", "key", "subscription", "purchase", "buy", "trial"]
+                             "subscribe", "subscription", "monthly", "yearly", "cancel", "refund", "manage",
+                             "account"]
+        case .licenceKey: return ["license", "licence", "key", "subscription", "purchase", "buy", "trial", "account"]
         case .checkPlan: return ["check", "plan", "paid", "refresh", "subscription", "another mac"]
         }
     }
@@ -204,15 +267,28 @@ enum SettingsAnchor: String, CaseIterable, Identifiable {
         case .addOns: return ["complementos", "funciones", "anadir", "quitar", "extensiones"]
         case .appLanguage: return []
         case .sounds: return ["sonido", "audio", "aviso", "alerta", "silencio", "volumen"]
-        case .displays: return ["pantalla", "monitor", "externa", "tapa", "principal"]
+        case .displays: return ["pantalla", "monitor", "externa", "tapa", "principal", "pantalla completa",
+                                "barra de menus"]
+        case .hidesWhenIdle: return ["barra de menus", "ocultar", "esconder", "oculto", "monitor", "externa"]
+        case .openOnHover: return ["pasar", "puntero", "raton", "cursor", "encima", "abrir", "notch"]
+        case .trackpadFeedback: return ["trackpad", "haptica", "vibracion", "toque", "tacto"]
+        case .version: return ["version", "acerca de", "numero", "compilacion"]
+        case .help: return ["ayuda", "soporte", "contacto", "correo", "email", "pregunta", "problema", "error",
+                            "reembolso"]
+        case .openPanelShortcut: return ["atajo", "tecla", "teclado", "abrir", "notch", "panel"]
+        case .keyboardShortcuts: return ["atajos", "teclas", "teclado", "lista", "todos"]
         case .updates: return ["actualizacion", "actualizar", "version", "nuevo"]
         case .crashReports: return ["fallo", "error", "informe", "privacidad", "cierre"]
         case .usageCounts: return ["uso", "estadisticas", "analitica", "privacidad", "compartir", "datos"]
         case .diagnostics: return ["registro", "informe", "diagnostico", "problema", "salud"]
-        case .surface: return ["fondo", "cristal", "oscuro", "aspecto", "color"]
+        case .saveSettings: return ["exportar", "copia", "mover", "nuevo mac", "otro mac", "guardar", "ajustes"]
+        case .loadSettings: return ["importar", "restaurar", "mover", "nuevo mac", "otro mac", "cargar", "ajustes"]
+        case .resetSettings: return ["restablecer", "valores", "fabrica", "empezar", "borrar", "ajustes"]
+        case .removeAirlock: return ["desinstalar", "quitar", "eliminar", "borrar", "papelera", "desconectar"]
+        case .surface: return ["fondo", "cristal", "oscuro", "aspecto", "color", "tema", "modo oscuro", "claro"]
         case .panelWidth: return ["ancho", "anchura", "tamaño", "estrecho"]
         case .textSize: return ["letra", "fuente", "texto", "grande", "pequeño", "zoom", "leer"]
-        case .usageLimits: return ["uso", "limites", "horas", "semanal", "agentes", "claude"]
+        case .usageLimits: return ["uso", "limites", "horas", "semanal", "agentes", "claude", "anthropic", "sesion", "privacidad"]
         case .batteryPercentage: return ["bateria", "porcentaje", "barra"]
         case .widgets: return ["widget", "musica", "calendario", "sistema", "memoria", "repositorio",
                                "mostrar", "ocultar"]
@@ -233,21 +309,38 @@ enum SettingsAnchor: String, CaseIterable, Identifiable {
         case .callNotes: return ["llamadas", "reuniones", "notas", "transcripcion", "acta", "grabar"]
         case .callLanguages: return ["idioma", "llamadas", "reuniones", "notas", "español", "ingles"]
         case .pastCalls: return ["anteriores", "llamadas", "reuniones", "transcripcion", "historial", "abrir"]
+        case .notesStartSound: return ["sonido", "aviso", "grabando", "escuchando", "empezar", "notas"]
+        case .notesStopKey: return ["atajo", "teclado", "tecla", "parar", "detener", "saltar", "notas"]
         case .notesOnline: return ["online", "nube", "internet", "servidor", "mejores", "notas", "reuniones",
                                    "llamadas", "resumen"]
         case .tellVoicesApart: return ["voces", "personas", "participantes", "quien hablo", "quien dijo",
                                        "reuniones", "llamadas"]
+        case .rememberVoices: return ["recordar", "voces", "nombres", "personas", "olvidar", "reuniones",
+                                      "llamadas"]
         case .knownWords: return ["palabras", "nombres", "ortografia", "vocabulario", "transcripcion",
                                   "reuniones", "llamadas", "dictado", "reemplazar"]
         case .ownClaudeKey: return ["clave", "claude", "anthropic", "api", "modelo", "notas", "tareas",
                                     "reuniones", "llamadas"]
         case .cleanup: return ["limpiar", "puntuacion", "muletillas", "ordenar"]
         case .pauseMusic: return ["musica", "pausa", "pausar", "hablar"]
+        case .tapToLock: return ["tocar", "pulsar", "bloquear", "manos libres", "empezar", "parar", "dictado",
+                                 "tecla"]
+        case .pastDictations: return ["historial", "dictados", "anteriores", "borrar", "eliminar", "dictado"]
+        case .sayPunctuation: return ["puntuacion", "coma", "punto", "nueva linea", "parrafo", "comandos",
+                                      "dictado"]
+        case .scratchThat: return ["borra eso", "deshacer", "borrar", "comandos", "dictado"]
+        case .savedTexts: return ["textos guardados", "fragmentos", "sustitucion", "comandos", "dictado"]
         case .learnFromFixes: return ["aprender", "corregir", "correcciones", "recordar", "palabras", "dictado"]
-        case .clipboardHistory: return ["portapapeles", "historial", "copiar", "pegar"]
+        case .clipboardHistory: return ["portapapeles", "historial", "copiar", "pegar", "borrar"]
         case .neverRecorded: return ["contraseña", "ignorar", "privado", "omitir", "portapapeles"]
         case .clipboardShortcut: return ["atajo", "tecla", "portapapeles"]
         case .autoPaste: return ["pegar", "portapapeles", "automatico"]
+        case .clipboardPause: return ["pausa", "pausar", "privacidad", "privado", "parar", "detener",
+                                      "portapapeles", "historial", "reanudar"]
+        case .forgetOldCopies: return ["olvidar", "borrar", "eliminar", "antiguas", "antiguos", "viejas", "dias",
+                                       "borrado automatico", "autoborrado", "privacidad", "portapapeles"]
+        case .agentConnections: return ["desconectar", "conectar", "desinstalar", "quitar", "claude", "codex",
+                                        "agentes"]
         case .gateHotkey: return ["aprobar", "permitir", "atajo", "solicitud", "tecla", "responder"]
         case .promptSound: return ["sonido", "aviso", "notificacion", "solicitud"]
         case .usageWarning: return ["uso", "limite", "aviso", "semanal", "horas", "claude"]
@@ -261,8 +354,9 @@ enum SettingsAnchor: String, CaseIterable, Identifiable {
                                              "captura", "grabar", "permiso", "privacidad"]
         case .permissionAutomation: return ["automatizacion", "permiso", "spotify", "musica"]
         case .plans: return ["plan", "planes", "plus", "pro", "gratis", "mejorar", "precio", "comprar",
-                             "suscribirse", "suscripcion", "mensual", "anual"]
-        case .licenceKey: return ["licencia", "clave", "suscripcion", "compra", "comprar", "prueba"]
+                             "suscribirse", "suscripcion", "mensual", "anual", "cancelar", "reembolso",
+                             "gestionar", "cuenta"]
+        case .licenceKey: return ["licencia", "clave", "suscripcion", "compra", "comprar", "prueba", "cuenta"]
         case .checkPlan: return ["comprobar", "plan", "pagado", "actualizar", "suscripcion", "otro mac"]
         }
     }
@@ -270,19 +364,28 @@ enum SettingsAnchor: String, CaseIterable, Identifiable {
     /// Whether the row exists in the Settings shown now. The call languages and
     /// the way to past calls only while call notes are on (`callNotesOn`), as
     /// on the Voice page. "Write notes online" only with call notes on and
-    /// notes online shown (`notesOnlineOn`).
+    /// notes online shown (`notesOnlineOn`). "Only show the notch when
+    /// something's happening" only where the notch stands in for a camera
+    /// housing the screen doesn't have (`idleHideOn`), as on General.
     @MainActor
     func isAvailable(callNotesOn: Bool = SettingsAnchor.callNotesAreOn,
-                     notesOnlineOn: Bool = SettingsAnchor.notesOnlineShown) -> Bool {
+                     notesOnlineOn: Bool = SettingsAnchor.notesOnlineShown,
+                     idleHideOn: Bool = SettingsAnchor.idleHideShown) -> Bool {
         switch self {
         // Only a build that could send one shows the switch.
         case .crashReports: return CrashReporter.bundleDSN != nil
         case .usageCounts: return UsageCounts.bundleEndpoint != nil
-        case .callLanguages, .pastCalls, .tellVoicesApart, .ownClaudeKey: return callNotesOn
+        case .callLanguages, .pastCalls, .tellVoicesApart, .rememberVoices, .ownClaudeKey: return callNotesOn
         case .notesOnline: return callNotesOn && notesOnlineOn
+        case .hidesWhenIdle: return idleHideOn
         default: return true
         }
     }
+
+    /// Read the way General reads it: the row is drawn only over a stand-in
+    /// for the camera housing.
+    @MainActor
+    static var idleHideShown: Bool { NotchScreen.target?.standInCutout != nil }
 
     /// Read the way the call notes' model reads its switch.
     @MainActor
@@ -298,10 +401,11 @@ enum SettingsAnchor: String, CaseIterable, Identifiable {
     /// Matching settings for the search field, best first.
     @MainActor
     static func search(_ query: String, callNotesOn: Bool = callNotesAreOn,
-                       notesOnlineOn: Bool = notesOnlineShown) -> [SettingsAnchor] {
+                       notesOnlineOn: Bool = notesOnlineShown,
+                       idleHideOn: Bool = idleHideShown) -> [SettingsAnchor] {
         allCases
             .filter {
-                $0.isAvailable(callNotesOn: callNotesOn, notesOnlineOn: notesOnlineOn)
+                $0.isAvailable(callNotesOn: callNotesOn, notesOnlineOn: notesOnlineOn, idleHideOn: idleHideOn)
             }
             .compactMap { anchor -> (SettingsAnchor, Int)? in
                 SettingsSearch.score(query: query, title: anchor.title,

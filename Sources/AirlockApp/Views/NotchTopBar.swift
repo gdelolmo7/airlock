@@ -159,7 +159,7 @@ struct NotchTopBar: View {
                     Text("\(badge)")
                         .font(Theme.gutter(11, .bold))
                         .monospacedDigit()
-                        .contentTransition(.numericText(value: Double(badge)))
+                        .rollingDigits(Double(badge))
                 }
             }
             .foregroundStyle(selected ? Theme.textPrimary : Theme.textTertiary)
@@ -173,10 +173,12 @@ struct NotchTopBar: View {
             }
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.airlock(.pill()))
         .clickable()
-        .help(tab.label)
-        // `.help` is the tooltip and ONLY the tooltip. Every tab is a bare SF
+        .notchHint(tab.label)
+        // The hint is the tab's name on screen, under it, when the pointer
+        // rests there (review WID-03): the strip is icons only, and this was
+        // a tooltip macOS never showed. It is not the name, though. Every tab is a bare SF
         // Symbol, so without a label VoiceOver reads the whole strip as four
         // unlabelled buttons — the same hole `CompactSlot.accessibilityLabel`
         // exists to close, and the phrasing follows it: a badge rendered as a
@@ -194,12 +196,11 @@ struct NotchTopBar: View {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(tint)
-                .frame(width: 22, height: 22)
-                .contentShape(Rectangle())
+                .hitArea(drawn: CGSize(width: 22, height: 22))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.airlock(.pill()))
         .clickable()
-        .help(label)
+        .notchHint(label)
         .accessibilityLabel(label)
     }
 }
@@ -224,9 +225,9 @@ struct PlusTabButton: View {
                 }
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.airlock(.pill()))
         .clickable()
-        .help(String(localized: "Add-ons"))
+        .notchHint(String(localized: "Add-ons"))
         .accessibilityLabel(String(localized: "Add-ons"))
     }
 }
@@ -310,7 +311,7 @@ struct BatteryGutterView: View {
                     .font(Theme.gutter(11, .semibold))
                     .foregroundStyle(state.isLow ? Theme.needs : Theme.textPrimary)
                     .monospacedDigit()
-                    .contentTransition(.numericText(value: Double(state.percentage)))
+                    .rollingDigits(Double(state.percentage))
             }
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .medium))
@@ -331,7 +332,7 @@ struct BatteryGutterView: View {
         .animation(MotionEffect.reading(reduceMotion: reduceMotion), value: symbol)
         .animation(MotionEffect.reading(reduceMotion: reduceMotion), value: cable)
         .fixedSize()
-        .help(state.spoken)
+        .notchHint(state.spoken)
         // `.ignore`, not `.combine`: combining would read the drawn "63%" and
         // then the sentence that already contains it.
         .accessibilityElement(children: .ignore)

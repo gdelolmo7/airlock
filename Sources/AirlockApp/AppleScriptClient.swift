@@ -45,14 +45,42 @@ enum AppleScriptClient {
         return value
     }
 
+    /// A script whose answer is a list: every item's text, in order. One
+    /// that answers with plain text is a list of that one.
+    enum ListOutcome: Equatable {
+        case ok([String])
+        case failed(code: Int)
+    }
+
+    /// For a list answer, `perform` is the wrong reader: `stringValue` of a
+    /// list is nil, which read as "nothing came back" (review WID-01).
+    static func performList(_ source: String) async -> ListOutcome {
+        await execute(source) { descriptor in .ok(strings(in: descriptor)) } failed: { .failed(code: $0) }
+    }
+
+    static func strings(in descriptor: NSAppleEventDescriptor) -> [String] {
+        if descriptor.descriptorType == typeAEList {
+            // One-based, as Apple events count.
+            guard descriptor.numberOfItems > 0 else { return [] }
+            return (1...descriptor.numberOfItems).compactMap { descriptor.atIndex($0)?.stringValue }
+        }
+        return descriptor.stringValue.map { [$0] } ?? []
+    }
+
     static func perform(_ source: String) async -> Outcome {
+        await execute(source) { .ok($0.stringValue) } failed: { .failed(code: $0) }
+    }
+
+    private static func execute<T: Sendable>(_ source: String,
+                                             _ read: @escaping @Sendable (NSAppleEventDescriptor) -> T,
+                                             failed: @escaping @Sendable (Int) -> T) async -> T {
         await withCheckedContinuation { continuation in
             queue.async {
                 // A source that will not even compile is a failure, not a
                 // silent success — `run` reported it as nil, which read as
                 // "worked, said nothing" to anyone checking the value.
                 guard let script = NSAppleScript(source: source) else {
-                    return continuation.resume(returning: .failed(code: 0))
+                    return continuation.resume(returning: failed(0))
                 }
                 var error: NSDictionary?
                 let descriptor = script.executeAndReturnError(&error)
@@ -62,9 +90,9 @@ enum AppleScriptClient {
                     Log.app.error(
                         "applescript error \(String(describing: error["NSAppleScriptErrorBriefMessage"] ?? error), privacy: .private)")
                     let code = (error["NSAppleScriptErrorNumber"] as? NSNumber)?.intValue ?? 0
-                    return continuation.resume(returning: .failed(code: code))
+                    return continuation.resume(returning: failed(code))
                 }
-                continuation.resume(returning: .ok(descriptor.stringValue))
+                continuation.resume(returning: read(descriptor))
             }
         }
     }

@@ -48,7 +48,7 @@ extension HookInstaller {
         programExists: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }
     ) -> HookInstallStatus {
         let status = status()
-        guard status == .installed else { return status }
-        return hookProgramPaths().allSatisfy(programExists) ? .installed : .notInstalled
+        guard status.hasOurEntries else { return status }
+        return hookProgramPaths().allSatisfy(programExists) ? status : .notInstalled
     }
 }

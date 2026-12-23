@@ -127,14 +127,14 @@ public enum Conversation {
 public enum ReplyRoute: Equatable, Sendable {
     case iterm(tty: String)
     case terminalApp(tty: String)
-    case tmux(pane: String)
+    case tmux(pane: String, socket: String? = nil)
 
     public static func route(for session: AgentSession) -> ReplyRoute? {
         // An ended session's tab is a plain shell again, and a reply typed
         // there would run as a command.
         guard session.status != .done, session.status != .error else { return nil }
         switch TerminalJumpPlanner.plan(for: session) {
-        case let .tmux(pane): return .tmux(pane: pane)
+        case let .tmux(pane, socket): return .tmux(pane: pane, socket: socket)
         case let .iterm(tty?, _) where !tty.isEmpty: return .iterm(tty: tty)
         case let .terminalApp(tty?) where !tty.isEmpty: return .terminalApp(tty: tty)
         default: return nil

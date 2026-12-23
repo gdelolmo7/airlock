@@ -622,6 +622,14 @@ final class MediaWidgetModel {
     /// "Open Spotify" were both wrong with Spotify sitting open.
     private(set) var runningPlayers: Set<MediaPlayerKind> = []
 
+    /// Which players the card follows, said where it has nothing to show.
+    ///
+    /// Only these two: the card reads each over its own scripting interface.
+    /// Every other app's track sits behind macOS's private Now Playing
+    /// service, which since macOS 15.4 answers only Apple's own apps, so a
+    /// card that promised "any app" would read nothing on current macOS.
+    static let followsLine = String(localized: "Follows Spotify and Music")
+
     static func refusedSentence(player: String) -> String {
         String(localized: "Airlock isn't allowed to control \(player), so it can't show what's playing.")
     }

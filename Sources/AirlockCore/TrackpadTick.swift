@@ -28,7 +28,7 @@ extension Moment {
         case .pointerArrived, .tabChanged, .scrolledToEnd: .light
         case .fileDropped: .settle
         case .approved, .denied: .firm
-        case .gateArrived, .agentFinished, .agentFailed,
+        case .gateArrived, .gateLastMinute, .agentFinished, .agentFailed,
              .islandOpened, .islandClosed,
              .listeningStarted, .listeningStopped,
              .copied, .pastedFromHistory,

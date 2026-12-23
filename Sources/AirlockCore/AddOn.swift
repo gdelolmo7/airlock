@@ -123,6 +123,12 @@ public enum AddOn: String, CaseIterable, Sendable, Identifiable {
 /// stored anything. Anything else (setup finished or started, or any add-on
 /// switch already stored) is somebody who already lives with their own
 /// choice, and keeps it.
+///
+/// The same holds the other way round for a part whose model defaults to ON
+/// but that a new Mac starts without: the window layout keys, about
+/// seventeen ⌃⌥ chords taken from every app (the owner's call, 2026-12-21,
+/// review WID-06). Off is written for newcomers, who turn them on in setup;
+/// everyone who updates keeps the keys they have.
 public enum AddOnSeed {
     /// Set on every path, so the decision is made exactly once per install.
     /// Without it, a fresh install whose owner later switched This Mac off and
@@ -183,13 +189,17 @@ public enum AddOnSeed {
     ///   - baseOnKeys: switches that default to off in their
     ///     own model but belong to what a new Mac starts with. On a fresh
     ///     install each gets an explicit `true`.
+    ///   - baseOffKeys: switches that default to on in their own model but
+    ///     that a new Mac starts without. On a fresh install each gets an
+    ///     explicit `false`.
     @discardableResult
     public static func run(in defaults: UserDefaults,
                            switchKeys: [String],
                            setupFinishedKey: String,
                            setupStartedKey: String,
                            launchMarkerKeys: [String] = [],
-                           baseOnKeys: [String] = []) -> Decision {
+                           baseOnKeys: [String] = [],
+                           baseOffKeys: [String] = []) -> Decision {
         let evidence = Evidence(
             alreadyRan: defaults.object(forKey: sentinelKey) != nil,
             setupFinished: defaults.bool(forKey: setupFinishedKey),
@@ -206,6 +216,7 @@ public enum AddOnSeed {
             defaults.set(true, forKey: sentinelKey)
         case .freshInstall:
             for key in baseOnKeys { defaults.set(true, forKey: key) }
+            for key in baseOffKeys { defaults.set(false, forKey: key) }
             defaults.set(true, forKey: sentinelKey)
         }
         return decision

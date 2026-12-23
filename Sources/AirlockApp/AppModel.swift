@@ -29,6 +29,12 @@ final class AppModel {
     /// The state gallery's: the tab as it is with the link to the agents down.
     func previewAgentLinkDown() { agentLinkDown = true }
 
+    /// The state gallery's: "Always" pressed on `requestID`, saving `rule`
+    /// in three seconds. Nothing is ever saved: no timer runs.
+    func previewPendingAlways(requestID: String, rule: RuleCandidate) {
+        pendingAlways[requestID] = PendingAlways(rule: rule, savesAt: Date().addingTimeInterval(3))
+    }
+
     init(bridge: BridgeServer = BridgeServer()) {
         self.bridge = bridge
     }
@@ -174,6 +180,8 @@ final class AppModel {
         gateSaveTask = nil
         demoGateExpiry?.cancel()
         demoGateExpiry = nil
+        for timers in gateTimers.values { timers.forEach { $0.cancel() } }
+        gateTimers = [:]
         persistNow()
     }
 
@@ -194,6 +202,7 @@ final class AppModel {
 
     private func stateDidMutate() {
         scheduleSave()
+        withdrawEndedNotices()
         onStateChange?()
     }
 
@@ -473,44 +482,75 @@ final class AppModel {
     /// Whether the figures are switched on, set by the notch controller.
     /// Nothing is read or asked while they are off.
     @ObservationIgnored var wantsUsage: () -> Bool = { false }
+    /// Whether Airlock may read the sign-in Claude Code saved and ask Anthropic
+    /// for the figures ("Use Claude Code's sign-in" in Settings, on unless
+    /// switched off). Off, no sign-in is read and nothing is asked: the figures
+    /// are the status line's alone. Set by the notch controller.
+    @ObservationIgnored var readsClaudeSignIn: () -> Bool = { false }
+    /// How the accounts are read and asked. A test's stand-in replaces it, so
+    /// no test ever reads a real sign-in.
+    @ObservationIgnored var readAccounts: @Sendable (Set<String>, [AccountUsage]) async -> [AccountUsage] = {
+        await ClaudeUsageReader.read(configFolders: $0, known: $1)
+    }
+    /// Where the accounts' last figures are kept between launches.
+    @ObservationIgnored var accountsCacheURL = AccountUsage.defaultCacheURL()
     @ObservationIgnored private var usageAskedAt: Date?
     @ObservationIgnored private var askingUsage = false
 
     /// The accounts' figures when there are any; the status line's otherwise,
-    /// which is all a Mac whose sign-in cannot be read has.
+    /// which is all a Mac whose sign-in cannot be read, or may not be, has.
     private func refreshUsage() {
+        dropAccountsUnlessSignInAllowed()
         askForUsageIfDue()
         let latest = AccountUsage.tightest(usageAccounts, now: Date()) ?? UsageSnapshot.load()
         if latest != usage { usage = latest }
     }
 
+    /// With the sign-in switched off, the accounts' rows go from the tab at
+    /// the next refresh, and the next switch on starts afresh. Memory only:
+    /// the copy on disk is removed by the switch itself
+    /// (`AccountUsage.forget`), so a test that starts a model never touches it.
+    func dropAccountsUnlessSignInAllowed() {
+        guard !readsClaudeSignIn() else { return }
+        if !usageAccounts.isEmpty { usageAccounts = [] }
+        usageAskedAt = nil
+    }
+
     /// When to ask is `UsageRefresh`'s: soon after any Claude agent does
     /// something, wherever it runs. `force` is the Agents tab being opened.
     func askForUsageIfDue(force: Bool = false) {
-        guard wantsUsage(), !askingUsage else { return }
+        guard wantsUsage(), readsClaudeSignIn(), !askingUsage else { return }
         let now = Date()
         let claude = state.sessions.values.filter { $0.agent == .claudeCode }
         let due = UsageRefresh.isDue(lastAsked: usageAskedAt,
                                      lastActivity: force ? now : claude.map(\.lastActivity).max(),
                                      anyWorking: claude.contains { $0.status == .running }, now: now)
         guard due else { return }
-        if usageAskedAt == nil, usageAccounts.isEmpty { usageAccounts = AccountUsage.load() }
+        let cache = accountsCacheURL
+        if usageAskedAt == nil, usageAccounts.isEmpty { usageAccounts = AccountUsage.load(from: cache) }
         askingUsage = true
         usageAskedAt = now
         let folders = Set(claude.compactMap { ClaudeUsageReader.configFolder(ofTranscript: $0.transcriptPath) })
         let known = usageAccounts
+        let read = readAccounts
         Task { [weak self] in
-            let fresh = await ClaudeUsageReader.read(configFolders: folders, known: known)
+            let fresh = await read(folders, known)
             guard let self else { return }
+            self.askingUsage = false
+            // Switched off while the answer was on its way: neither shown
+            // nor kept.
+            guard self.readsClaudeSignIn() else { return }
             if fresh != self.usageAccounts {
                 self.usageAccounts = fresh
-                try? AccountUsage.save(fresh)
+                try? AccountUsage.save(fresh, to: cache)
             }
-            self.askingUsage = false
         }
     }
 
     private let jumpService = TerminalJumpService()
+    /// Where a new Claude session opens: the folder and terminal picked under
+    /// the quick prompt.
+    let quickPlace = QuickPromptChoices()
 
     /// Why the last trip to a terminal did not happen, or nil. Drawn on the
     /// Agents tab and under the quick prompt (`TerminalTroubleCard`); cleared
@@ -574,7 +614,6 @@ final class AppModel {
         Task { [weak self, bridge] in
             let delivered = await bridge.answer(sessionID: live.id, requestID: request.id,
                                                 choice: choice, answers: answers)
-            if delivered || isDemo { self?.tally?.recordAnswer() }
             // Not the practice card's: that one has nothing behind it.
             if delivered, !isDemo { UsageCounts.shared.record(.questionAnswered(live.agent)) }
             if !delivered, !isDemo {
@@ -610,12 +649,14 @@ final class AppModel {
     /// It names the agent and the conversation, never the command.
     func heard(_ clock: GateClock) {
         switch clock {
-        case let .started(_, requestID, deadline):
+        case let .started(sessionID, requestID, deadline):
             let now = Date()
             gateDeadlines = gateDeadlines.filter { $0.value > now }
             gateDeadlines[requestID] = deadline
+            watchGate(sessionID: sessionID, requestID: requestID, deadline: deadline, shownAt: now)
         case let .ranOut(sessionID, requestID, agent, waited):
             gateDeadlines[requestID] = nil
+            gateTimers.removeValue(forKey: sessionID)?.forEach { $0.cancel() }
             guard let session = state.sessions[sessionID] else { return }
             Notifications.post(title: GateTimeoutNotice.title,
                                body: GateTimeoutNotice.body(agent: agent.displayName,
@@ -624,6 +665,175 @@ final class AppModel {
                                identifier: Notifications.ID.requestTimedOut(sessionID),
                                opens: SettingsAnchor.givingUp)
         }
+    }
+
+    // MARK: - "Always", with a moment to take it back
+
+    /// An "Always" that has been pressed and not yet saved, by request id.
+    ///
+    /// **One click used to save a rule and let the request through at once**,
+    /// with nothing on screen afterwards to take it back: the card was gone,
+    /// and the only way out was Settings › Coding agents › Rules. Now the card
+    /// says what it is saving, in words, beside an Undo, for `alwaysUndoWindow`;
+    /// then the rule is written and the request allowed, exactly as before.
+    /// The agent waits those few seconds, which it was already doing.
+    ///
+    /// Held here rather than in the card, so the panel closing or the card
+    /// being drawn again does not lose it.
+    private(set) var pendingAlways: [String: PendingAlways] = [:]
+
+    struct PendingAlways: Equatable {
+        /// The rule that will be written.
+        let rule: RuleCandidate
+        /// When it is written and the request allowed.
+        let savesAt: Date
+        /// This press, so an Undo and a second press inside the window cannot
+        /// be saved by the first press's timer.
+        let press = UUID()
+    }
+
+    /// Long enough to read the line and reach Undo; short enough that the
+    /// agent hardly notices. A variable only so tests need not wait.
+    @ObservationIgnored var alwaysUndoWindow: Duration = .seconds(4)
+
+    /// "Always" on a card, for `rule` — the one the card was showing.
+    func alwaysAllow(_ session: AgentSession, rule: RuleCandidate) {
+        guard let (_, request) = liveGate(clickedIn: session), pendingAlways[request.id] == nil else { return }
+        let window = alwaysUndoWindow
+        let pending = PendingAlways(rule: rule, savesAt: Date().addingTimeInterval(
+            TimeInterval(window.components.seconds) + TimeInterval(window.components.attoseconds) / 1e18))
+        pendingAlways[request.id] = pending
+        onStateChange?()
+        Task { [weak self] in
+            try? await Task.sleep(for: window)
+            guard let self, self.pendingAlways[request.id]?.press == pending.press else { return }
+            self.pendingAlways[request.id] = nil
+            // The session as the click saw it: `resolve` acts only if this
+            // request is still the one waiting, so a gate that ended in the
+            // meantime, or a newer one that took the card, gets nothing.
+            self.resolve(session, .alwaysAllow, rule: rule.text)
+        }
+    }
+
+    /// Undo on the card: nothing is saved, and the request is waiting again.
+    func undoAlways(requestID: String) {
+        guard pendingAlways.removeValue(forKey: requestID) != nil else { return }
+        onStateChange?()
+    }
+
+    // MARK: - Telling you a request is waiting
+
+    /// Settings › Coding agents › "Notify me when I'm not looking". Set by the
+    /// controller, which owns the agents model; off until it is.
+    @ObservationIgnored var requestNoticesOn: () -> Bool = { false }
+
+    /// Whether somebody is looking at the card right now, gathered by the
+    /// controller, which owns the panel. Nil (tests, the gallery) reads as
+    /// nobody looking.
+    @ObservationIgnored var cardWatch: (() -> GateNotice.Watch)?
+
+    /// A request's last minute has started, by session id: the controller
+    /// says it to VoiceOver and plays the reminder.
+    @ObservationIgnored var onLastMinute: ((String) -> Void)?
+
+    /// How long a card has before a notification is considered. Tests only
+    /// shorten it.
+    @ObservationIgnored var noticeGrace: TimeInterval = GateNotice.grace
+
+    /// Posts the notification. Tests replace it so nothing reaches the
+    /// notification center.
+    @ObservationIgnored var postNotice: (_ title: String, _ body: String, _ sessionID: String,
+                                         _ requestID: String, _ buttons: [GateNotice.Button]) -> Void = {
+        Notifications.postRequest(title: $0, body: $1, sessionID: $2, requestID: $3, buttons: $4)
+    }
+    @ObservationIgnored var withdrawNotice: (_ sessionID: String) -> Void = {
+        Notifications.withdraw(Notifications.ID.request($0))
+    }
+
+    /// The grace and last-minute timers of the request on each session's
+    /// card, by session: one card per session, so a new one replaces them.
+    @ObservationIgnored private var gateTimers: [String: [Task<Void, Never>]] = [:]
+    /// Request id by session id, for every notification still showing.
+    @ObservationIgnored private(set) var postedNotices: [String: String] = [:]
+    @ObservationIgnored private var askedForNotices = false
+
+    /// A request just took its card: after the grace, tell the person if
+    /// they are not looking (`GateNotice`), and mark its last minute.
+    private func watchGate(sessionID: String, requestID: String, deadline: Date, shownAt: Date) {
+        gateTimers.removeValue(forKey: sessionID)?.forEach { $0.cancel() }
+        var timers: [Task<Void, Never>] = []
+        // The practice card is not an agent waiting; it gets its countdown and
+        // nothing on the notification list.
+        if !demoIDs.contains(sessionID) {
+            if requestNoticesOn(), !askedForNotices {
+                askedForNotices = true
+                Notifications.askIfNeverAsked()
+            }
+            let grace = noticeGrace
+            timers.append(Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(max(0, grace) * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                self?.considerNotice(sessionID: sessionID, requestID: requestID)
+            })
+        }
+        if let start = GateCountdown.lastMinuteStarts(deadline: deadline, shownAt: shownAt) {
+            let wait = max(0, start.timeIntervalSince(shownAt))
+            timers.append(Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                guard !Task.isCancelled, let self,
+                      self.state.sessions[sessionID]?.pendingPermission?.id == requestID else { return }
+                self.onLastMinute?(sessionID)
+            })
+        }
+        gateTimers[sessionID] = timers
+    }
+
+    /// The grace is over: post, unless the request has gone or somebody is
+    /// looking at it.
+    func considerNotice(sessionID: String, requestID: String) {
+        let session = state.sessions[sessionID]
+        let request = session?.pendingPermission
+        let waiting = request?.id == requestID
+        let watch = cardWatch?() ?? GateNotice.Watch(panelShowsCard: false, pointerOnPanelDisplay: false,
+                                                      secondsSinceInput: .infinity, screenLocked: false)
+        guard let session, let request,
+              GateNotice.shouldPost(enabled: requestNoticesOn(), stillWaiting: waiting, watch: watch) else { return }
+        postNotice(GateNotice.title(agent: session.agent.displayName, name: SessionCardText.title(of: session)),
+                   GateNotice.body(for: request), sessionID, requestID, GateNotice.buttons(for: request))
+        postedNotices[sessionID] = requestID
+    }
+
+    /// Take back every notification whose request has left its card, so none
+    /// offers Approve on something already answered, handed back or gone.
+    private func withdrawEndedNotices() {
+        guard !postedNotices.isEmpty else { return }
+        let cards = state.sessions.compactMapValues { $0.pendingPermission?.id }
+        for sessionID in GateNotice.ended(posted: postedNotices, cards: cards) {
+            withdrawNotice(sessionID)
+            postedNotices[sessionID] = nil
+        }
+    }
+
+    /// Approve or Deny pressed on a request's notification.
+    ///
+    /// Answers exactly the request the notification was about, through the
+    /// same path as the card (`resolve`: the log, the tally, the policy
+    /// write-back), and only while it is still on its card. Approve is
+    /// checked again against `GateNotice.buttons`, so a risky request is
+    /// never approved from outside its card even if a notification somehow
+    /// offered it.
+    @discardableResult
+    func answerFromNotification(sessionID: String, requestID: String,
+                                decision: PermissionDecision) -> Bool {
+        guard decision == .allowOnce || decision == .deny,
+              let session = state.sessions[sessionID],
+              let request = session.pendingPermission, request.id == requestID else {
+            Log.session.info("a notification's answer found its request gone")
+            return false
+        }
+        if decision == .allowOnce, !GateNotice.buttons(for: request).contains(.approve) { return false }
+        resolve(session, decision)
+        return true
     }
 
     /// The card a click was aimed at, if it is still the one waiting — with the
@@ -674,8 +884,7 @@ final class AppModel {
     func submitQuickPrompt(_ text: String) async -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
-        let service = jumpService
-        let opened = await goToTerminal { await service.openTerminalRunningClaude(prompt: trimmed) }
+        let opened = await goToTerminal { await self.openClaude(prompt: trimmed) }
         if opened { UsageCounts.shared.record(.used(.quickPrompt)) }
         return opened
     }
@@ -686,14 +895,18 @@ final class AppModel {
     /// "Open a new one" button under a closed terminal called that with "" and
     /// did nothing at all.
     func startClaudeSession() {
-        let service = jumpService
-        Task { await goToTerminal { await service.openTerminalRunningClaude() } }
+        Task { await goToTerminal { await self.openClaude(prompt: nil) } }
     }
 
-    /// Lifetime counts for the trial's last-day card. Optional because the
-    /// model is built before it in `AppDelegate` and because tests do not need
-    /// one — a missing tally counts nothing rather than crashing.
-    @ObservationIgnored var tally: UsageTallyStore?
+    /// A new Claude in the folder and terminal picked under the quick prompt.
+    private func openClaude(prompt: String?) async -> TerminalTrouble? {
+        let place = quickPlace
+        let terminal = place.terminal
+        return await jumpService.openTerminalRunningClaude(prompt: prompt, folder: place.folder,
+                                                           isWorkspace: place.isWorkspace, terminal: terminal,
+                                                           appPath: place.appPath(for: terminal))
+    }
+
     @ObservationIgnored private let policyStore = PolicyStore()
     @ObservationIgnored private let gateLogStore = GateLogStore()
     /// Every gate outcome, human or automatic. Read by Settings to suggest
@@ -759,12 +972,15 @@ final class AppModel {
     /// `atQuestion` is the step the card was showing, for an ask with several
     /// questions: dismissing on question three used to leave an account of
     /// question one. Only the card knows it — see `AgentEvent.questionStep`.
-    func resolve(_ session: AgentSession, _ decision: PermissionDecision, atQuestion step: Int? = nil) {
+    func resolve(_ session: AgentSession, _ decision: PermissionDecision, atQuestion step: Int? = nil,
+                 rule chosenRule: String? = nil) {
         // Below the guard — see `answer`. The id that addresses the gate was
         // being fetched on the very next line and thrown away. The demo's
         // expiry is below it too: a click on a replaced card must not cancel
         // the timer of the card that replaced it.
         guard let (session, request) = liveGate(clickedIn: session) else { return }
+        // Any answer ends an Always still waiting to be saved.
+        pendingAlways[request.id] = nil
         let isDemo = demoIDs.contains(session.id)
         if isDemo { demoGateExpiry?.cancel() }
         switch decision {
@@ -789,7 +1005,7 @@ final class AppModel {
             // next — "allow this kind of thing from now on" — and it stands
             // even if this particular gate had already ended; waiting would
             // mean the queue this Always was meant to settle never sees it.
-            let rule = RuleGeneralizer.recommended(for: request).text
+            let rule = chosenRule ?? RuleGeneralizer.recommended(for: request, projectRoot: session.cwd).text
             do {
                 try policyStore.appendAllowRule(rule, projectRoot: session.cwd)
             } catch {
@@ -797,12 +1013,11 @@ final class AppModel {
                 Log.policy.error("failed to persist policy rule '\(rule, privacy: .private)' — \(error.localizedDescription, privacy: .private)")
             }
         }
-        // The log and the tally are records of something that HAPPENED, so
-        // they wait to hear that it did. The card can be answered a moment
-        // after its gate ended some other way — its `ask_timeout`, its hook
-        // going away, a rule settling it — and the bridge then delivers
-        // nothing, while the log said the agent had been told and the trial
-        // card counted it as work done for you.
+        // The log is a record of something that HAPPENED, so it waits to
+        // hear that it did. The card can be answered a moment after its gate
+        // ended some other way — its `ask_timeout`, its hook going away, a
+        // rule settling it — and the bridge then delivers nothing, while the
+        // log said the agent had been told.
         //
         // The demo gate has no bridge and never had one; it is the one case
         // where nothing to deliver to is not a failure.
@@ -815,9 +1030,6 @@ final class AppModel {
                                        decision: decision, questionStep: step)
                 return
             }
-            // Approvals only. A deny is work YOU did, and the trial card's
-            // argument is about work done for you — see `UsageTally`.
-            if decision == .allowOnce || decision == .alwaysAllow { self.tally?.recordApproval() }
             // Which answer, and whether the risk floor marked it; never the
             // command. Not the practice card's.
             let counted: UsageEvent.Answer? = switch decision {
@@ -894,6 +1106,9 @@ final class AppModel {
         }
         state = SessionState()
         liveness = LivenessTracker()
+        for timers in gateTimers.values { timers.forEach { $0.cancel() } }
+        gateTimers = [:]
+        withdrawEndedNotices()
         persistNow()
         onStateChange?()
     }

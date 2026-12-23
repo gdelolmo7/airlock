@@ -88,9 +88,9 @@ struct IslandPreview: View {
             .padding(.top, NotchScreen.notched.islandMetrics.foreignTopInset)
             .padding(.horizontal, 12)
             .frame(width: width, height: Self.openHeight, alignment: .top)
-            .background(appearance.surface.background)
+            .background(appearance.shownSurface.background)
             .clipShape(shape)
-            .environment(\.colorScheme, appearance.surface.colorScheme)
+            .environment(\.colorScheme, appearance.shownSurface.colorScheme)
     }
 }
 

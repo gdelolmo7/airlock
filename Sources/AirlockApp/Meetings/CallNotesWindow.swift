@@ -166,15 +166,60 @@ final class CallNotesLibrary {
         var lit: Bool
     }
 
-    private(set) var calls: [Call] = []
+    /// One call in the list: what the meetings index holds of it, none of
+    /// its words (review CALL-14). The call being looked at is read whole
+    /// (`selected`).
+    typealias Row = CallListing
+
+    /// Every call, newest first, as the index lists them.
+    private(set) var rows: [Row] = []
+    /// The call being looked at, read whole from its folder; nil until it
+    /// is, and while another call is chosen.
+    private(set) var opened: Call?
     /// False until the first read finishes, so an empty list is not shown
     /// as "no calls" for the moment it takes to look.
     private(set) var loaded = false
-    var selection: String?
+    var selection: String? {
+        didSet { if selection != oldValue { openSelected() } }
+    }
     var tab: Tab = .notes
     private(set) var spotlight: Spotlight?
     /// What the search field above the list says. Empty lists every call.
-    var search = ""
+    var search = "" {
+        didSet { if search != oldValue { searchChanged() } }
+    }
+    /// The order of the list (review CALL-12).
+    var sort: Sort = .newest {
+        didSet { if sort != oldValue { openSelected() } }
+    }
+
+    enum Sort: String, CaseIterable, Identifiable {
+        case newest, oldest, longest
+        var id: String { rawValue }
+
+        var label: String {
+            switch self {
+            case .newest: String(localized: "Newest first")
+            case .oldest: String(localized: "Oldest first")
+            case .longest: String(localized: "Longest first")
+            }
+        }
+    }
+
+    /// What the search found in each call it found, by folder name; nil
+    /// while nothing is searched, and until the first look at a new search
+    /// ends (the list stays as it was meanwhile).
+    private(set) var found: [String: CallSearch.Found]?
+    /// Which of the chosen call's found moments the transcript is on (⌘G).
+    private(set) var foundAt = 0
+    /// The call "Move to Trash" is being asked about; nil while nothing is.
+    var deleting: String?
+    /// Why the last delete didn't happen, for the alert; nil when it did.
+    var deleteProblem: String?
+    /// Where a deleted call goes: through the notes model, which may still
+    /// hold the call it just took (`MeetingNotesModel.deleteCall`). Nil
+    /// moves the folder to the Trash itself.
+    @ObservationIgnored var deleteCall: (@MainActor (URL) throws -> MeetingStore.Removal)?
     /// Bumped by ⌘F while the calls show; the search field takes the cursor.
     var searchRequest = 0
     /// Nil draws no button.
@@ -232,6 +277,9 @@ final class CallNotesLibrary {
         /// "Try again" on a locked part a paid plan hasn't opened: asks the
         /// server now rather than at the next hourly look.
         var openLocked: @MainActor () async -> Void = {}
+        /// "Try Pro notes on this call, free": this Mac's one free try of
+        /// Pro's notes (`FreeNotesTry`).
+        var freeTry: @MainActor (Call) async -> FreeNotesTry.Outcome = { _ in .failed }
     }
 
     /// Whether the server is being asked to open a call's locked part now.
@@ -287,6 +335,24 @@ final class CallNotesLibrary {
         }
     }
 
+    /// "Try Pro notes on this call, free": the call's notes written once,
+    /// as Pro writes them, and the page read again once they are. Anything
+    /// that didn't work is said on the card, for that call only.
+    func tryFree(_ call: Call) {
+        guard let offering, redoing == nil else { return }
+        redoing = call.id
+        redone = nil
+        editing = nil
+        Task { @MainActor [weak self] in
+            let outcome = await offering.freeTry(call)
+            guard let self else { return }
+            redoing = nil
+            if let said = FreeNotesTry.said(outcome) { redone = Redone(call: call.id, said: said) }
+            if outcome == .written { undoPages[call.id] = nil }
+            reload(selecting: nil)
+        }
+    }
+
     /// "Try again", on notes still waiting for the online notes service:
     /// asked now, not at the next try the wait has planned.
     func tryAgain(_ call: Call) {
@@ -339,6 +405,8 @@ final class CallNotesLibrary {
             case .tooShort: return String(localized: "Too little was said on this call for notes.")
             case .tooLong: return String(localized: "This call is too long to send for notes online.")
             case .notSubscribed: return String(localized: "Your plan writes notes on your Mac.")
+            case .paymentLate:
+                return String(localized: "Airlock couldn't confirm your Pro subscription. Check it in Settings › Plans.")
             case .hiddenSwitchOff, .noToken, .noServer, .notEligible:
                 return String(localized: "Online notes aren't available on this Mac right now.")
             }
@@ -367,8 +435,11 @@ final class CallNotesLibrary {
     }
 
     /// Whether `call` is the one being written down now.
-    func isLive(_ call: Call) -> Bool {
-        guard let live, live.call.folder?.lastPathComponent == call.id, let record = live.call.record else {
+    func isLive(_ call: Call) -> Bool { isLive(id: call.id) }
+    func isLive(_ row: Row) -> Bool { isLive(id: row.id) }
+
+    func isLive(id: String) -> Bool {
+        guard let live, live.call.folder?.lastPathComponent == id, let record = live.call.record else {
             return false
         }
         return CallLive.stage(of: record, paused: false, outcome: live.call.outcome).isLive
@@ -392,8 +463,11 @@ final class CallNotesLibrary {
     var reading: RecordingImporter.Reading? { recordings?.reading() }
 
     /// Whether `call` is the meeting the recording being read makes.
-    func isRead(_ call: Call) -> Bool {
-        reading?.folder?.lastPathComponent == call.id
+    func isRead(_ call: Call) -> Bool { isRead(id: call.id) }
+    func isRead(_ row: Row) -> Bool { isRead(id: row.id) }
+
+    func isRead(id: String) -> Bool {
+        reading?.folder?.lastPathComponent == id
     }
 
     /// A name in the transcript, clicked: the call, and its place in
@@ -403,21 +477,57 @@ final class CallNotesLibrary {
         let entry: Int
     }
 
-    /// The calls the list shows: every one, or those the search finds.
-    var shown: [Call] {
-        let query = search
-        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return calls }
-        return calls.filter { Self.matches(query, $0) }
+    /// The calls the list shows, in the order chosen: every one, or those
+    /// the search finds.
+    var shown: [Row] {
+        let ordered = Self.ordered(rows, by: sort)
+        guard isSearching, let found else { return ordered }
+        return ordered.filter { found[$0.id] != nil }
+    }
+
+    /// Whether something is typed in the search field.
+    var isSearching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// `rows` in `sort`'s order. Newest first is the order they are read in.
+    static func ordered(_ rows: [Row], by sort: Sort) -> [Row] {
+        switch sort {
+        case .newest: rows
+        case .oldest: rows.reversed()
+        case .longest: rows.enumerated().sorted {
+            $0.element.seconds != $1.element.seconds ? $0.element.seconds > $1.element.seconds : $0.offset < $1.offset
+        }.map(\.element)
+        }
     }
 
     /// The call chosen in the list, else the first the list shows.
-    var selected: Call? {
+    var selectedID: String? {
         let shown = shown
-        return shown.first { $0.id == selection } ?? shown.first
+        return (shown.first { $0.id == selection } ?? shown.first)?.id
+    }
+
+    /// The chosen call, read whole. Nil for the moment it takes to read.
+    var selected: Call? {
+        guard let id = selectedID else { return nil }
+        if let previews { return previews[id] }
+        return opened?.id == id ? opened : nil
+    }
+
+    /// What the search found in the chosen call; nil while not searching.
+    var foundInSelected: CallSearch.Found? {
+        guard isSearching, let id = selectedID else { return nil }
+        return found?[id]
     }
 
     @ObservationIgnored private let store: MeetingStore
     @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private var opening: Task<Void, Never>?
+    @ObservationIgnored private var searching: Task<Void, Never>?
+    /// What each call is searched by, read once per search session and
+    /// read again only for a call whose files changed; dropped when the
+    /// search is cleared.
+    @ObservationIgnored private var documents: [String: Searched] = [:]
+    /// The gallery's calls, whole, read from no disk; nil in the app.
+    @ObservationIgnored private var previews: [String: Call]?
     @ObservationIgnored private var spotlights = 0
     @ObservationIgnored private var fading: Task<Void, Never>?
     @ObservationIgnored private var copiedEnds: Task<Void, Never>?
@@ -448,7 +558,8 @@ final class CallNotesLibrary {
          naming: Bool = false, renamingAt entry: Int? = nil,
          reading: RecordingImporter.Reading? = nil, dropping: Dropping? = nil, copied: Bool = false,
          live: Bool = false, hearing: [CallLive.Hearing] = [], offers: CallNotesOffers? = nil,
-         redone: String? = nil, soundsLike: [Int: VoiceBook.Match] = [:], plan previewPlan: PlanSnapshot = .free) {
+         redone: String? = nil, soundsLike: [Int: VoiceBook.Match] = [:], plan previewPlan: PlanSnapshot = .free,
+         sort: Sort = .newest) {
         store = MeetingStore(root: URL(fileURLWithPath: "/var/empty"))
         previewSoundsLike = soundsLike
         if let offers {
@@ -456,9 +567,12 @@ final class CallNotesLibrary {
                                 redo: { _ in .written }, plan: { previewPlan })
         }
         if let redone, let call = calls.first { self.redone = Redone(call: call.id, said: redone) }
-        self.calls = calls
+        rows = calls.map(Row.init)
+        self.sort = sort
+        previews = Dictionary(calls.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         self.tab = tab
         self.search = search
+        if !search.isEmpty { searchChanged() }
         takeNotes = TakeNotes(state: { hand }, press: {})
         recordings = Recordings(reading: { reading }, takes: { _ in true }, add: {}, drop: { _ in }, stop: {})
         self.dropping = dropping
@@ -509,11 +623,13 @@ final class CallNotesLibrary {
         }
     }
 
-    /// Reads every call again, off the main thread. `folder` names the
-    /// call to show; nil keeps the one showing. With `time`, it opens on the
-    /// transcript at that moment instead of the notes.
+    /// Reads the list again, off the main thread, from the meetings index
+    /// (only calls whose files changed are read), and the chosen call
+    /// whole. `folder` names the call to show; nil keeps the one showing.
+    /// With `time`, it opens on the transcript at that moment instead of
+    /// the notes.
     func reload(selecting folder: String?, saidAt time: TimeInterval? = nil, reduceMotion: Bool = false) {
-        guard store.root.path != "/var/empty" else { return }
+        guard previews == nil, store.root.path != "/var/empty" else { return }
         if let folder {
             selection = folder
             tab = time == nil ? .notes : .transcript
@@ -523,26 +639,206 @@ final class CallNotesLibrary {
         let store = store
         loading?.cancel()
         loading = Task { [weak self] in
-            let found = await Task.detached(priority: .userInitiated) {
-                store.calls().map { found in
-                    Call(folder: found.folder, record: found.record, page: store.notesPage(in: found.folder),
-                         written: store.writtenNotes(in: found.folder).map { MeetingNaming.apply(found.record, to: $0) })
-                }
-            }.value
+            let found = await Task.detached(priority: .userInitiated) { store.listings() }.value
             guard !Task.isCancelled, let self else { return }
-            if found != calls { calls = found }
+            if found != rows { rows = found }
             loaded = true
             if pendingNewest {
                 pendingNewest = false
                 // Unless a call was picked in the sidebar while it read.
-                if selection == nil { selection = calls.first?.id }
+                if selection == nil { selection = shown.first?.id }
             }
-            if let moment = pendingMoment {
-                pendingMoment = nil
-                if let call = calls.first(where: { $0.id == moment.call }) {
-                    showSaid(at: moment.time, in: call, reduceMotion: moment.reduceMotion)
-                }
+            // Files may have changed under the call being looked at.
+            openSelected(again: true)
+            if isSearching { searchChanged(at: .zero) }
+            await opening?.value
+        }
+    }
+
+    /// Reads the chosen call whole, off the main thread, unless it already
+    /// is (`again` reads it anyway). A moment waiting for it is lit once it
+    /// is in.
+    func openSelected(again: Bool = false) {
+        guard previews == nil else {
+            landPendingMoment()
+            return
+        }
+        guard let id = selectedID else {
+            opening?.cancel()
+            opened = nil
+            return
+        }
+        guard again || opened?.id != id else {
+            landPendingMoment()
+            return
+        }
+        let store = store
+        let folder = store.root.appendingPathComponent(id, isDirectory: true)
+        opening?.cancel()
+        opening = Task { [weak self] in
+            let call = await Task.detached(priority: .userInitiated) { () -> Call? in
+                guard let record = store.keptRecord(in: folder) else { return nil }
+                return Call(folder: folder, record: record, page: store.notesPage(in: folder),
+                            written: store.writtenNotes(in: folder).map { MeetingNaming.apply(record, to: $0) })
+            }.value
+            guard !Task.isCancelled, let self, selectedID == id else { return }
+            if call != opened { opened = call }
+            landPendingMoment()
+        }
+    }
+
+    /// A moment asked for before its call was read, lit now that it is.
+    private func landPendingMoment() {
+        guard let moment = pendingMoment, let call = selected, call.id == moment.call else { return }
+        pendingMoment = nil
+        showSaid(at: moment.time, in: call, reduceMotion: moment.reduceMotion)
+    }
+
+    /// A call picked in the list. While searching, it opens on the
+    /// transcript at the first place the words were said, lit.
+    func choose(_ id: String, reduceMotion: Bool) {
+        foundAt = 0
+        if isSearching, let first = found?[id]?.moments.first {
+            pendingMoment = (id, first, reduceMotion)
+        }
+        selection = id
+        landPendingMoment()
+    }
+
+    /// ⌘G and ⇧⌘G: the next (or the last) place in the chosen call the
+    /// searched words were said, lit in the transcript.
+    func jump(by step: Int, reduceMotion: Bool) {
+        guard let moments = foundInSelected?.moments, !moments.isEmpty, let call = selected else { return }
+        foundAt = ((foundAt + step) % moments.count + moments.count) % moments.count
+        showSaid(at: moments[foundAt], in: call, reduceMotion: reduceMotion)
+    }
+
+    // MARK: Searching inside calls
+
+    /// One call's words as searched, and the files they were read from.
+    struct Searched: Sendable {
+        let stamp: String
+        let document: CallSearch.Document
+    }
+
+    /// How long typing must pause before the calls are searched.
+    static let searchPause: Duration = .milliseconds(150)
+
+    /// The search changed: every call is searched again, off the main
+    /// thread, once typing pauses. The words of each call are read once
+    /// and kept while something is searched. The gallery searches at once.
+    private func searchChanged(at pause: Duration = searchPause) {
+        searching?.cancel()
+        foundAt = 0
+        guard isSearching else {
+            found = nil
+            documents = [:]
+            openSelected()
+            return
+        }
+        let query = search
+        if let previews {
+            found = rows.reduce(into: [:]) { found, row in
+                guard let call = previews[row.id] else { return }
+                found[row.id] = CallSearch.find(query, in: CallSearch.Document(record: call.record, page: call.page))
             }
+            return
+        }
+        let rows = rows
+        let store = store
+        let known = documents
+        searching = Task { [weak self] in
+            if pause > .zero { try? await Task.sleep(for: pause) }
+            guard !Task.isCancelled else { return }
+            let looked = await Task.detached(priority: .userInitiated) {
+                Self.look(for: query, in: rows, store: store, known: known)
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            documents = looked.documents
+            found = looked.found
+            openSelected()
+        }
+    }
+
+    /// Searches every call in `rows` for `query`, reading the words of any
+    /// call `known` doesn't hold as it is now.
+    nonisolated private static func look(for query: String, in rows: [Row], store: MeetingStore,
+                                         known: [String: Searched])
+        -> (found: [String: CallSearch.Found], documents: [String: Searched]) {
+        var found: [String: CallSearch.Found] = [:]
+        var documents: [String: Searched] = [:]
+        for row in rows {
+            let searched: Searched
+            if let kept = known[row.id], kept.stamp == row.stamp {
+                searched = kept
+            } else {
+                let folder = store.root.appendingPathComponent(row.id, isDirectory: true)
+                guard let record = store.loadRecord(in: folder) else { continue }
+                searched = Searched(stamp: row.stamp,
+                                    document: CallSearch.Document(record: record, page: store.notesPage(in: folder)))
+            }
+            documents[row.id] = searched
+            if let hit = CallSearch.find(query, in: searched.document) { found[row.id] = hit }
+        }
+        return (found, documents)
+    }
+
+    // MARK: Deleting a call
+
+    /// The folder of the call named `id`.
+    func folder(of id: String) -> URL {
+        store.root.appendingPathComponent(id, isDirectory: true)
+    }
+
+    /// Whether `id`'s call can be moved to the Trash now: not while it is
+    /// being written down, read from a recording, or its notes written again.
+    func canDelete(_ id: String) -> Bool {
+        !isLive(id: id) && !isRead(id: id) && redoing != id
+    }
+
+    /// "Move to Trash…": asks first (`deleting`).
+    func askToDelete(_ id: String?) {
+        guard let id, canDelete(id) else { return }
+        deleting = id
+    }
+
+    /// The call's folder to the Trash, where Finder can put it back, and
+    /// the list moves on to the call below it (or above, at the end). Its
+    /// minutes are not given back: what a plan counts is kept by the notes,
+    /// never read from the folders.
+    func delete(_ id: String) {
+        deleting = nil
+        guard canDelete(id), rows.contains(where: { $0.id == id }) else { return }
+        let order = shown.map(\.id)
+        let next = order.firstIndex(of: id).flatMap { index in
+            index + 1 < order.count ? order[index + 1] : (index > 0 ? order[index - 1] : nil)
+        }
+        if previews == nil {
+            let folder = store.root.appendingPathComponent(id, isDirectory: true)
+            do {
+                let went = try (deleteCall ?? { [store] in try store.trash($0) })(folder)
+                AccessibilityNotification.Announcement(went == .trashed
+                    ? String(localized: "Moved to the Trash") : String(localized: "Call deleted")).post()
+            } catch {
+                deleteProblem = String(localized: "That call couldn't be moved to the Trash.")
+                return
+            }
+        }
+        rows.removeAll { $0.id == id }
+        previews?[id] = nil
+        found?[id] = nil
+        documents[id] = nil
+        undoPages[id] = nil
+        if opened?.id == id { opened = nil }
+        if naming == id { naming = nil }
+        if editing.map({ Self.call(of: $0) == id }) == true { editing = nil }
+        selection = next
+        reload(selecting: nil)
+    }
+
+    private static func call(of editing: Editing) -> String {
+        switch editing {
+        case .line(let call, _), .adding(let call, _), .title(let call): call
         }
     }
 
@@ -561,10 +857,12 @@ final class CallNotesLibrary {
         reload(selecting: nil)
     }
 
-    /// Waits for the read in flight. For tests, which have no window to
-    /// watch it land in.
+    /// Waits for the reads and the search in flight. For tests, which have
+    /// no window to watch them land in.
     func settled() async {
         await loading?.value
+        await searching?.value
+        await opening?.value
     }
 
     /// Whether `record`'s voices can be named: once the call is over, and
@@ -584,12 +882,9 @@ final class CallNotesLibrary {
         record.replaceNames(with: names)
         guard Self.sorted(record.names) != Self.sorted(call.record.names) else { return }
         let preview = store.root.path == "/var/empty"
-        if let index = calls.firstIndex(where: { $0.id == call.id }) {
-            // The gallery has no files to read again: its page is named here.
-            let page = preview ? call.page.map { MeetingNaming.apply(record, to: $0) } : call.page
-            calls[index] = Call(folder: call.folder, record: record, page: page,
-                                written: call.written)
-        }
+        // The gallery has no files to read again: its page is named here.
+        let page = preview ? call.page.map { MeetingNaming.apply(record, to: $0) } : call.page
+        update(Call(folder: call.folder, record: record, page: page, written: call.written))
         guard !preview else { return }
         if isLive(call), let live {
             // The notes model keeps the call being written: names go through
@@ -609,16 +904,16 @@ final class CallNotesLibrary {
     /// again from the files.
     func check(_ call: Call, _ answer: WordAnswer) {
         let preview = store.root.path == "/var/empty"
-        if let index = calls.firstIndex(where: { $0.id == call.id }), let page = call.page {
+        if let page = call.page {
             var record = call.record
             if answer.use {
                 let forms = MeetingWordCheck.forms(answer.heard, listed: answer.listed, best: answer.best)
                 MeetingWordCheck.use(answer.best, for: forms, in: &record)
             }
-            calls[index] = Call(folder: call.folder, record: record, page: MeetingWordCheck.answer(
+            update(Call(folder: call.folder, record: record, page: MeetingWordCheck.answer(
                 page, best: answer.best, heard: answer.heard, use: answer.use, listed: answer.listed),
                 written: call.written.map { MeetingWordCheck.answer(
-                    $0, best: answer.best, heard: answer.heard, use: answer.use, listed: answer.listed) })
+                    $0, best: answer.best, heard: answer.heard, use: answer.use, listed: answer.listed) }))
         }
         guard !preview else { return }
         if let checkWord {
@@ -662,6 +957,89 @@ final class CallNotesLibrary {
         let file = call.folder.appendingPathComponent(name)
         let target = FileManager.default.fileExists(atPath: file.path) ? file : call.folder
         NSWorkspace.shared.activateFileViewerSelecting([target])
+    }
+
+    // MARK: Sharing (release F, row F1)
+
+    /// Whether Share takes the transcript along, by call, as the person
+    /// chose it in the menu. Kept while the app runs.
+    private(set) var transcriptChoice: [String: Bool] = [:]
+    /// The call whose notes Copy for Slack just put on the clipboard: its
+    /// Share says "Copied" for a moment.
+    private(set) var copiedForSlack: String?
+    @ObservationIgnored private var slackCopyEnds: Task<Void, Never>?
+
+    /// Whether Share takes the transcript for `id`'s call: the person's
+    /// choice, else only where it is all there is (a Free call).
+    func sharesTranscript(id: String) -> Bool {
+        if let chosen = transcriptChoice[id] { return chosen }
+        if let call = whole(id) {
+            return CallNotesExport.includesTranscriptByDefault(record: call.record, page: call.page)
+        }
+        guard let row = rows.first(where: { $0.id == id }) else { return true }
+        return CallNotesExport.includesTranscriptByDefault(record: row.record, page: nil)
+    }
+
+    func setSharesTranscript(_ on: Bool, id: String) {
+        transcriptChoice[id] = on
+    }
+
+    /// Whether `id`'s call can be shared now: its page is written, and it
+    /// is not being written down or read from a recording.
+    func canShare(id: String) -> Bool {
+        guard !isLive(id: id), !isRead(id: id) else { return false }
+        if let call = whole(id) { return call.page != nil }
+        return rows.first { $0.id == id }?.hasNotes ?? false
+    }
+
+    /// `id`'s call as the window holds it whole, without reading anything.
+    private func whole(_ id: String) -> Call? {
+        if let previews { return previews[id] }
+        return opened?.id == id ? opened : nil
+    }
+
+    /// `id`'s call shared `way`: what its page shows on this plan, read
+    /// from its folder first when the list's right-click names one that
+    /// isn't open.
+    func share(id: String, as way: CallNotesShare) {
+        guard canShare(id: id) else { return }
+        let transcript = sharesTranscript(id: id)
+        let onPro = offering?.plan().limits.writesNotesOnline == true
+        if let call = whole(id) {
+            share(current(call), as: way, transcript: transcript, onPro: onPro)
+            return
+        }
+        guard store.root.path != "/var/empty" else { return }
+        let store = store
+        let folder = store.root.appendingPathComponent(id, isDirectory: true)
+        Task { [weak self] in
+            let call = await Task.detached(priority: .userInitiated) { () -> Call? in
+                guard let record = store.keptRecord(in: folder) else { return nil }
+                return Call(folder: folder, record: record, page: store.notesPage(in: folder))
+            }.value
+            guard let self, let call, call.page != nil else { return }
+            share(call, as: way, transcript: transcript, onPro: onPro)
+        }
+    }
+
+    private func share(_ call: Call, as way: CallNotesShare, transcript: Bool, onPro: Bool) {
+        let content = CallNotesExport.content(of: call.record, page: call.page, includeTranscript: transcript,
+                                              onPro: onPro)
+        switch way {
+        case .markdown: CallNotesSharing.saveMarkdown(content, record: call.record)
+        case .pdf: CallNotesSharing.savePDF(content, record: call.record)
+        case .email: CallNotesSharing.email(content)
+        case .slack:
+            CallNotesSharing.copyForSlack(content)
+            copiedForSlack = call.id
+            AccessibilityNotification.Announcement(String(localized: "Copied for Slack")).post()
+            slackCopyEnds?.cancel()
+            slackCopyEnds = Task { [weak self] in
+                try? await Task.sleep(for: MeetingNotesBanner.flashFor)
+                guard !Task.isCancelled, let self, copiedForSlack == call.id else { return }
+                copiedForSlack = nil
+            }
+        }
     }
 
     // MARK: Editing the notes
@@ -742,11 +1120,9 @@ final class CallNotesLibrary {
         var record = call.record
         record.givenTitle = title.isEmpty ? nil : title
         let heading = MeetingFiles.title(of: record, inFile: true)
-        if let index = calls.firstIndex(where: { $0.id == call.id }) {
-            calls[index] = Call(folder: call.folder, record: record,
-                                page: call.page.map { MeetingPageEdit.retitled($0, as: heading) },
-                                written: call.written.map { MeetingPageEdit.retitled($0, as: heading) })
-        }
+        update(Call(folder: call.folder, record: record,
+                    page: call.page.map { MeetingPageEdit.retitled($0, as: heading) },
+                    written: call.written.map { MeetingPageEdit.retitled($0, as: heading) }))
         guard store.root.path != "/var/empty" else { return }
         try? store.saveGivenTitle(title, in: call.folder)
         reload(selecting: nil)
@@ -764,11 +1140,22 @@ final class CallNotesLibrary {
 
     /// Shown at once, and written to the notes file: the file is the notes.
     private func save(_ call: Call, page: String) {
-        guard let index = calls.firstIndex(where: { $0.id == call.id }) else { return }
-        let now = calls[index]
-        calls[index] = Call(folder: now.folder, record: now.record, page: page, written: now.written)
+        let now = (opened?.id == call.id ? opened : previews?[call.id]) ?? call
+        update(Call(folder: now.folder, record: now.record, page: page, written: now.written))
         guard store.root.path != "/var/empty" else { return }
         try? store.saveEditedNotes(page, in: call.folder)
+    }
+
+    /// `call` changed here: shown at once, on its page and its row (its
+    /// name, its to-dos), before the files are read again.
+    private func update(_ call: Call) {
+        if opened?.id == call.id { opened = call }
+        if previews?[call.id] != nil { previews?[call.id] = call }
+        guard let index = rows.firstIndex(where: { $0.id == call.id }) else { return }
+        var row = Row(call)
+        row.bytes = rows[index].bytes
+        row.stamp = rows[index].stamp
+        rows[index] = row
     }
 
     /// The newest earlier version of `call`'s notes kept in its folder.
@@ -816,20 +1203,13 @@ final class CallNotesLibrary {
         .joined(separator: "\n\n")
     }
 
-    /// Whether the search finds `call`: in its name, its notes page, what
-    /// was said and what the person typed (`CallsCard.matches`).
-    static func matches(_ query: String, _ call: Call) -> Bool {
-        CallsCard.matches(query, in: [MeetingFiles.title(of: call.record), call.page ?? ""]
-            + call.record.segments.map(\.text) + call.record.jots.map(\.text))
-    }
-
     /// The calls the list shows, by the day each began, in the order given
     /// (newest first): "Today", "Yesterday", "Fri 9 Oct". Each day once, so
     /// its start (`day`) names it in the list: two days can share a
     /// heading, a year apart, and two calls of one day can come apart.
-    static func days(_ calls: [Call], now: Date = Date(),
-                     calendar: Calendar = .current) -> [(day: Date, heading: String, calls: [Call])] {
-        var days: [(start: Date, calls: [Call])] = []
+    static func days(_ calls: [Row], now: Date = Date(),
+                     calendar: Calendar = .current) -> [(day: Date, heading: String, calls: [Row])] {
+        var days: [(start: Date, calls: [Row])] = []
         for call in calls {
             let start = calendar.startOfDay(for: call.record.startedAt)
             if let index = days.firstIndex(where: { $0.start == start }) {
@@ -839,6 +1219,14 @@ final class CallNotesLibrary {
             }
         }
         return days.map { ($0.start, CallsCard.dayHeading($0.start, now: now, calendar: calendar), $0.calls) }
+    }
+
+    /// The list's sections in `sort`'s order: by day for newest and oldest
+    /// first, and one list under "Longest first", whose rows say their day.
+    static func sections(_ rows: [Row], sort: Sort, now: Date = Date(),
+                         calendar: Calendar = .current) -> [(day: Date, heading: String, calls: [Row])] {
+        guard sort == .longest else { return days(rows, now: now, calendar: calendar) }
+        return rows.isEmpty ? [] : [(.distantPast, Sort.longest.label, rows)]
     }
 
     /// "Today 14:30", "Yesterday 09:05", "Mon 6 Oct 14:30" — and how long.
@@ -852,6 +1240,13 @@ final class CallNotesLibrary {
     /// worded by the same rule (`CallsCard.header`).
     static func header(_ record: MeetingRecord, now: Date = Date()) -> String {
         CallsCard.header(startedAt: record.startedAt, endedAt: record.endedAt, now: now)
+    }
+}
+
+extension CallListing {
+    /// A call held whole, as the list draws it.
+    init(_ call: CallNotesLibrary.Call) {
+        self.init(folder: call.id, record: call.record, page: call.page)
     }
 }
 
@@ -871,11 +1266,45 @@ struct CallNotesView: View {
             .background(SettingsLook.ground)
             .onDrop(of: [.fileURL], delegate: CallNotesDrop(library: library, reduceMotion: reduceMotion))
             .overlay {
-                if let id = library.naming, let call = library.calls.first(where: { $0.id == id }) {
+                if let id = library.naming, let call = library.selected, call.id == id {
                     CallNotesWhosWho(call: call, soundsLike: library.previewSoundsLike)
                         .transition(.opacity)
                 }
             }
+            .confirmationDialog(deletingTitle, isPresented: askingToDelete, titleVisibility: .visible,
+                                presenting: library.deleting) { id in
+                Button("Move to Trash", role: .destructive) {
+                    withAnimation(Motion.swap.animation(reduceMotion: reduceMotion)) { library.delete(id) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("Its notes and transcript go to the Trash. You can put them back from there in Finder.")
+            }
+            .alert(library.deleteProblem ?? "", isPresented: Binding(
+                get: { library.deleteProblem != nil }, set: { if !$0 { library.deleteProblem = nil } })) {
+                Button("OK", role: .cancel) {}
+            }
+            .background {
+                // ⌘G and ⇧⌘G step through the places the search found in
+                // the call showing (review CALL-13).
+                Button("Next match") { library.jump(by: 1, reduceMotion: reduceMotion) }
+                    .keyboardShortcut("g")
+                    .hidden()
+                Button("Previous match") { library.jump(by: -1, reduceMotion: reduceMotion) }
+                    .keyboardShortcut("g", modifiers: [.command, .shift])
+                    .hidden()
+            }
+            .task(id: library.selectedID) { library.openSelected() }
+    }
+
+    private var askingToDelete: Binding<Bool> {
+        Binding(get: { library.deleting != nil }, set: { if !$0 { library.deleting = nil } })
+    }
+
+    /// "Move “Budget review” to the Trash?"
+    private var deletingTitle: String {
+        let title = library.deleting.flatMap { id in library.rows.first { $0.id == id }?.title } ?? ""
+        return String(localized: "Move “\(title)” to the Trash?")
     }
 
     private var calls: some View {
@@ -884,7 +1313,10 @@ struct CallNotesView: View {
             Group {
                 if let call = library.selected {
                     CallNotesDetail(call: library.current(call), live: library.isLive(call))
-                } else if library.loaded, !library.calls.isEmpty {
+                } else if library.selectedID != nil {
+                    // Being read: a moment, not worth a word.
+                    Color.clear
+                } else if library.loaded, !library.rows.isEmpty {
                     CallNotesEmpty(title: "No calls found",
                                    detail: "No call's name, notes or transcript has those words.")
                 } else if library.loaded {
@@ -912,21 +1344,35 @@ private struct CallNotesSidebar: View {
     @Environment(CallNotesLibrary.self) private var library
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var highlight
+    @FocusState private var listFocused: Bool
 
     static let width: CGFloat = 226
 
     var body: some View {
         @Bindable var library = library
+        // Once a drawing, not once a row: it reads the whole list.
+        let selectedID = library.selectedID
         VStack(spacing: 0) {
-            CallNotesSearchField(text: $library.search, focusRequest: library.searchRequest)
+            HStack(spacing: 6) {
+                CallNotesSearchField(text: $library.search, focusRequest: library.searchRequest)
+                CallNotesSortMenu(sort: $library.sort)
+            }
                 .padding(.horizontal, 10)
                 // Its middle level with the Settings search to its left
                 // (`LookSidebar`: 10 above a 26-point field).
                 .padding(.top, 9)
                 .padding(.bottom, 4)
+            if let found = library.foundInSelected, !found.moments.isEmpty {
+                CallNotesFoundSteps(at: library.foundAt, of: found.moments.count) { step in
+                    library.jump(by: step, reduceMotion: reduceMotion)
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 2)
+            }
+            ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(CallNotesLibrary.days(library.shown), id: \.day) { day in
+                    ForEach(CallNotesLibrary.sections(library.shown, sort: library.sort), id: \.day) { day in
                         Text(day.heading)
                             .font(Theme.chrome(10.5, .semibold))
                             .foregroundStyle(Theme.textTertiary)
@@ -935,20 +1381,57 @@ private struct CallNotesSidebar: View {
                             .padding(.bottom, 5)
                             .accessibilityAddTraits(.isHeader)
                         ForEach(day.calls) { call in
-                            CallNotesListRow(call: call, isSelected: call.id == library.selected?.id,
+                            CallNotesListRow(call: call, isSelected: call.id == selectedID,
                                              live: library.isLive(call), highlight: highlight,
-                                             reading: library.isRead(call) ? library.reading?.progress : nil) {
+                                             reading: library.isRead(call) ? library.reading?.progress : nil,
+                                             says: library.sort == .longest ? .day : .time,
+                                             found: library.isSearching ? library.found?[call.id] : nil,
+                                             query: library.search) {
                                 withAnimation(Motion.swap.animation(reduceMotion: reduceMotion)) {
-                                    library.selection = call.id
+                                    library.choose(call.id, reduceMotion: reduceMotion)
                                 }
                             }
+                            .contextMenu {
+                                Menu("Share") { CallNotesShareItems(id: call.id) }
+                                    .disabled(!library.canShare(id: call.id))
+                                Button("Show in Finder") {
+                                    NSWorkspace.shared.activateFileViewerSelecting([library.folder(of: call.id)])
+                                }
+                                if library.canDelete(call.id) {
+                                    Divider()
+                                    Button("Move to Trash\u{2026}") { library.askToDelete(call.id) }
+                                }
+                            }
+                            .id(call.id)
                         }
                     }
                 }
                 .padding(.horizontal, 10)
                 .padding(.bottom, 12)
+                .padding(.top, 2)
+                // One stop for Tab, and the arrows move from call to call
+                // (review A11Y-06): a hundred calls were a hundred Tab stops
+                // with macOS "Keyboard navigation" on, and none with it off.
+                .focusable()
+                .focused($listFocused)
+                .keyboardFocusRing(listFocused, cornerRadius: 10, inset: -4)
+                // Delete on the list asks to move the chosen call to the
+                // Trash (review CALL-12).
+                .onDeleteCommand { library.askToDelete(library.selectedID) }
+                .onMoveCommand { direction in
+                    guard direction == .up || direction == .down else { return }
+                    // In the order drawn: by day, as the list shows them.
+                    let ids = CallNotesLibrary.sections(library.shown, sort: library.sort).flatMap(\.calls).map(\.id)
+                    guard let next = ListCursor.step(ids, from: library.selectedID, down: direction == .down),
+                          next != library.selectedID else { return }
+                    withAnimation(Motion.swap.animation(reduceMotion: reduceMotion)) {
+                        library.selection = next
+                    }
+                    withAnimation(MotionEffect.pointer) { proxy.scrollTo(next) }
+                }
             }
             .scrollIndicators(.never)
+            }
             VStack(spacing: 8) {
                 if let takeNotes = library.takeNotes {
                     CallNotesTakeNotes(takeNotes: takeNotes)
@@ -1008,9 +1491,14 @@ private struct CallNotesSearchField: View {
 }
 
 /// One call in the list: its app's tile, its name over when it began and
-/// how long it lasted, and the to-dos still open on its notes.
+/// how long it lasted, and the to-dos still open on its notes. While
+/// searching, where the words were found and how many times.
 private struct CallNotesListRow: View {
-    let call: CallNotesLibrary.Call
+    /// What the line under the name begins with: the time, under a day's
+    /// heading, or the day too, in a list with no day headings.
+    enum Says { case time, day }
+
+    let call: CallNotesLibrary.Row
     let isSelected: Bool
     /// Being written down now: "Live" beside when it began.
     let live: Bool
@@ -1018,15 +1506,20 @@ private struct CallNotesListRow: View {
     /// How far along the recording this meeting is read from is; nil
     /// unless it is being read.
     let reading: RecordingImport.Progress?
+    var says: Says = .time
+    /// What the search found in this call; nil while not searching.
+    var found: CallSearch.Found?
+    var query = ""
     let select: () -> Void
 
     @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         // The meeting's own name when the calendar gave one, as the header
         // and the folder have it.
-        let title = MeetingFiles.title(of: call.record)
-        let todos = CallsCard.openTodos(in: call.page)
+        let title = call.title
+        let todos = call.todos
         Button(action: select) {
             HStack(spacing: 9) {
                 CallAppTile(kind: CallGlyph.kind(for: call.record), size: 26)
@@ -1043,14 +1536,34 @@ private struct CallNotesListRow: View {
                             .lineLimit(1)
                         if live { CallLiveChip() }
                     }
+                    if let snippet {
+                        Text(snippet)
+                            .font(Theme.chrome(11))
+                            .foregroundStyle(Theme.textTertiary)
+                            .lineLimit(2)
+                            .padding(.top, 2)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let reading {
                     RecordingProgressRing(fraction: reading.fraction, size: 17)
+                } else if let found {
+                    Text("\(found.count)")
+                        .font(Theme.chrome(10.5, .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.textSecondary)
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 18, minHeight: 18)
+                        .background(Capsule().fill(Theme.wash(0.08, high: 0.2)))
+                        .help(CallNotesListRow.foundLine(found.count))
+                        .accessibilityLabel(CallNotesListRow.foundLine(found.count))
                 } else if todos > 0 {
                     Text("\(todos)")
                         .font(Theme.chrome(10.5, .bold))
                         .monospacedDigit()
+                        // A to-do ticked counts down with a roll (motion item 9).
+                        .rollingDigits(Double(todos))
+                        .animation(MotionEffect.reading(reduceMotion: reduceMotion), value: todos)
                         .foregroundStyle(CallsLook.todoText)
                         .padding(.horizontal, 5)
                         .frame(minWidth: 18, minHeight: 18)
@@ -1073,6 +1586,8 @@ private struct CallNotesListRow: View {
             }
         }
         .buttonStyle(.plain)
+        // The list is the Tab stop, not each call (see `CallNotesSidebar`).
+        .focusable(false)
         .onHover { inside in
             withAnimation(MotionEffect.pointer) { hovered = inside }
         }
@@ -1082,11 +1597,98 @@ private struct CallNotesListRow: View {
     }
 
     /// "10:02 · 14 min": the day is the heading above. A recording being
-    /// read is as long as the recording.
+    /// read is as long as the recording. "Mon 6 Oct 10:02 · 14 min" in a
+    /// list with no day headings.
     private var subline: String {
-        let start = CallsCard.time(call.record.startedAt)
-        guard let end = call.record.shownEnd else { return String(localized: "\(start) · now") }
-        return "\(start) · \(CallsCard.length(from: call.record.startedAt, to: end))"
+        let record = call.record
+        if says == .day, !live { return CallsCard.when(startedAt: record.startedAt, endedAt: call.shownEnd) }
+        let start = CallsCard.time(record.startedAt)
+        guard let end = record.shownEnd else { return String(localized: "\(start) · now") }
+        return "\(start) · \(CallsCard.length(from: record.startedAt, to: end))"
+    }
+
+    /// "10:14  …we cut the budget by ten…": where the search found the
+    /// words, said or typed with the time it was, or in the notes.
+    private var snippet: String? {
+        guard let line = found?.best else { return nil }
+        let piece = CallSearch.snippet(of: line.text, for: query, width: 48)
+        if let moment = line.place.moment {
+            return "\(CallsCard.time(moment, into: call.record.startedAt))  \(piece)"
+        }
+        return String(localized: "Notes: \(piece)")
+    }
+
+    /// "Found in 1 place", "Found in 3 places".
+    static func foundLine(_ count: Int) -> String {
+        count == 1 ? String(localized: "Found in 1 place") : String(localized: "Found in \(count) places")
+    }
+}
+
+/// The order of the list, beside the search field: newest first, oldest
+/// first, or longest first.
+private struct CallNotesSortMenu: View {
+    @Binding var sort: CallNotesLibrary.Sort
+
+    var body: some View {
+        Menu {
+            Picker("Sort calls", selection: $sort) {
+                ForEach(CallNotesLibrary.Sort.allCases) { sort in
+                    Text(sort.label).tag(sort)
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(sort == .newest ? Theme.textTertiary : Theme.textPrimary)
+                .frame(width: 28, height: 28)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.wash(0.06, high: 0.18)))
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .clickable()
+        .help(String(localized: "Sort calls: \(sort.label)"))
+        .accessibilityLabel(String(localized: "Sort calls"))
+        .accessibilityValue(sort.label)
+    }
+}
+
+/// "2 of 7 in the transcript" under the search field, with the arrows ⇧⌘G and
+/// ⌘G also press: the places the search found in the call showing.
+private struct CallNotesFoundSteps: View {
+    let at: Int
+    let of: Int
+    let step: (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("\(at + 1) of \(of) in the transcript")
+                .font(Theme.chrome(11))
+                .foregroundStyle(Theme.textSecondary)
+                .monospacedDigit()
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            arrow("chevron.up", String(localized: "Previous place (⇧⌘G)")) { step(-1) }
+            arrow("chevron.down", String(localized: "Next place (⌘G)")) { step(1) }
+        }
+        .frame(height: 22)
+    }
+
+    private func arrow(_ symbol: String, _ help: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Theme.textSecondary)
+                .frame(width: 20, height: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .help(help)
+        .accessibilityLabel(help)
     }
 }
 
@@ -1329,7 +1931,7 @@ private struct CallNotesHeader: View {
 
     /// Name people (once the call is over and has voices), Undo and "Back to
     /// what Airlock wrote" once the notes were changed here, Copy, Show in
-    /// Finder.
+    /// Finder, Move to Trash.
     private func tools(compact: Bool, nameCompact: Bool = false) -> some View {
         HStack(spacing: 8) {
             if library.tab == .notes, library.canEdit(call) {
@@ -1358,10 +1960,18 @@ private struct CallNotesHeader: View {
             }
             CallNotesTool(String(localized: "Copy"), symbol: "doc.on.doc", compact: compact,
                           confirmation: String(localized: "Copied"), confirmed: library.justCopied(call)) { library.copy(call) }
+            CallNotesShareMenu(id: call.id, compact: compact)
             if live, let open = library.live?.openWindow {
                 CallNotesTool(String(localized: "Open in a window"), symbol: "sidebar.right", tone: .live, compact: compact) { open() }
             }
             CallNotesTool(String(localized: "Show in Finder"), symbol: "folder", compact: compact) { library.reveal(call) }
+            // The icon alone at every width: the words are in its tooltip,
+            // and it asks before anything goes (review CALL-12).
+            if library.canDelete(call.id) {
+                CallNotesTool(String(localized: "Move to Trash"), symbol: "trash", compact: true) {
+                    library.askToDelete(call.id)
+                }
+            }
         }
         .fixedSize()
     }
@@ -1588,6 +2198,89 @@ private struct CallNotesTool: View {
     }
 }
 
+/// What Share offers for a call, in the header's menu and in the list's
+/// right-click menu: the four ways, and whether the transcript goes too.
+/// A real menu, so the keyboard (Tab, Space, the arrows) and VoiceOver
+/// reach every item.
+struct CallNotesShareItems: View {
+    @Environment(CallNotesLibrary.self) private var library
+    let id: String
+
+    var body: some View {
+        Button("Save as Markdown…") { library.share(id: id, as: .markdown) }
+        Button("Save as PDF…") { library.share(id: id, as: .pdf) }
+        Button("Copy for Slack") { library.share(id: id, as: .slack) }
+        Button("Email…") { library.share(id: id, as: .email) }
+        Divider()
+        Toggle("Include the transcript", isOn: Binding(
+            get: { library.sharesTranscript(id: id) },
+            set: { library.setSharesTranscript($0, id: id) }))
+    }
+}
+
+/// Share, on the tabs' line beside Copy: drawn like the buttons there, and
+/// saying "Copied" for a moment after Copy for Slack.
+private struct CallNotesShareMenu: View {
+    @Environment(CallNotesLibrary.self) private var library
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let id: String
+    /// The icon alone, the word in its tooltip: for a narrow window.
+    let compact: Bool
+
+    private static let height: CGFloat = 28
+
+    var body: some View {
+        let copied = library.copiedForSlack == id
+        let can = library.canShare(id: id)
+        let title = String(localized: "Share")
+        let confirmation = String(localized: "Copied")
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        Menu {
+            CallNotesShareItems(id: id)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: copied ? "checkmark" : "square.and.arrow.up")
+                    .font(.system(size: 11, weight: copied ? .bold : .medium))
+                    .foregroundStyle(copied ? Theme.done : Theme.textSecondary)
+                    .contentTransition(.symbolEffect(.replace))
+                if !compact {
+                    // Sized for the longer word, so nothing beside it moves.
+                    ZStack(alignment: .leading) {
+                        Text(confirmation).hidden()
+                        Text(title).hidden()
+                        Text(copied ? confirmation : title)
+                            .foregroundStyle(copied ? Theme.textPrimary : CallsLook.quietText)
+                    }
+                    .font(Theme.chrome(11.5, .medium))
+                    .lineLimit(1)
+                }
+            }
+            .padding(.leading, 9)
+            .padding(.trailing, compact ? 9 : 11)
+            .frame(height: Self.height)
+            .background(shape.fill(Theme.wash(0.06, high: 0.18)))
+            .overlay(shape.strokeBorder(Theme.wash(0.06, high: 0.18), lineWidth: 1))
+            .contentShape(shape)
+            .fixedSize()
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        // A menu's press is the menu opening; the hover is the shared
+        // button style's (`hoverFeedback`, as Settings' menus have it).
+        .hoverFeedback()
+        .opacity(can ? 1 : 0.45)
+        .clickable()
+        .disabled(!can)
+        .help(compact ? title : String(localized: "Save these notes as a file, copy them for Slack or email them"))
+        .accessibilityLabel(copied ? confirmation : title)
+        .accessibilityHint(String(localized: "Save these notes as a file, copy them for Slack or email them"))
+        .animation(Motion.confirm.animation(reduceMotion: reduceMotion), value: copied)
+        .padding(.bottom, 8)
+    }
+}
+
 /// Notes | Transcript, each with its icon, the one showing underlined in
 /// blue on the header's bottom line.
 private struct CallNotesTabs: View {
@@ -1597,12 +2290,15 @@ private struct CallNotesTabs: View {
 
     var body: some View {
         HStack(spacing: 22) {
-            item("Notes", "list.bullet", .notes)
-            item("Transcript", "text.quote", .transcript)
+            item("Notes", "list.bullet", .notes, key: "1")
+            item("Transcript", "text.quote", .transcript, key: "2")
         }
     }
 
-    private func item(_ title: LocalizedStringKey, _ symbol: String, _ value: CallNotesLibrary.Tab) -> some View {
+    /// ⌘1 and ⌘2, since this reads as a tab bar and a tab bar on the Mac
+    /// answers them (review A11Y-06). The tooltip says so.
+    private func item(_ title: LocalizedStringKey, _ symbol: String, _ value: CallNotesLibrary.Tab,
+                      key: Character) -> some View {
         let on = tab == value
         return Button {
             withAnimation(Motion.swap.animation(reduceMotion: reduceMotion)) { tab = value }
@@ -1629,6 +2325,8 @@ private struct CallNotesTabs: View {
         }
         .buttonStyle(.plain)
         .clickable()
+        .keyboardShortcut(KeyEquivalent(key), modifiers: .command)
+        .help(Text(verbatim: "⌘\(key)"))
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
@@ -2708,11 +3406,16 @@ private struct CallNotesNoticeBanner: View {
                         warning: true)
         case .waitingForService(let text), .waitingForNetwork(let text):
             return Look(symbol: "wifi.slash", text: AttributedString(MeetingNotesShown.afterNoNotesYet(text)))
+        case .waitingForPayment(let text):
+            return Look(symbol: "creditcard", text: AttributedString(MeetingNotesShown.afterNoNotesYet(text)),
+                        warning: true)
         case .improvedOnline(let text):
             return Look(symbol: "wifi.slash", text: AttributedString(MeetingNotesShown.line(text)))
         case .gaveUp(let text):
             return Look(symbol: "exclamationmark.triangle", text: AttributedString(MeetingNotesShown.line(text)),
                         warning: true)
+        case .freeTry(let text):
+            return Look(symbol: "gift", text: AttributedString(MeetingNotesShown.line(text)))
         case .noModel:
             return nil
         }
@@ -2725,6 +3428,12 @@ private struct CallNotesNoticeBanner: View {
             EmptyView()
         case .waitingForAllowance:
             CallNotesOfferButton("Read the transcript") { library.tab = .transcript }
+        case .waitingForPayment:
+            // The page with "Check my plan now"; the notes follow by
+            // themselves once the licence is good again.
+            if let offering = library.offering {
+                CallNotesOfferButton("See my plan") { offering.showPlans() }
+            }
         case .waitingForService, .gaveUp:
             if library.offering != nil {
                 if library.redoing == call.id {
@@ -2754,6 +3463,11 @@ private struct CallNotesNoticeBanner: View {
                 } else {
                     seePlan("See Pro")
                 }
+            }
+        case .freeTry:
+            // Somebody who has Pro since is sold nothing.
+            if library.offering?.plan().limits.writesNotesOnline == false {
+                seePlan("Get Pro")
             }
         case .waitingForNetwork, .improvedOnline, .noModel:
             EmptyView()
@@ -2808,8 +3522,8 @@ private struct CallNotesNoticeBanner: View {
 }
 
 /// The card that stands in for notes nothing was to write: on Free, what
-/// Pro does; turn Apple Intelligence on; or, on a Mac that can't run it,
-/// what Pro does there.
+/// Pro does, and on Pro, that this call has none yet; turn Apple
+/// Intelligence on; or, on a Mac that can't run it, what Pro does there.
 private struct CallNotesNoModel: View {
     @Environment(CallNotesLibrary.self) private var library
     let call: CallNotesLibrary.Call
@@ -2853,8 +3567,15 @@ private struct CallNotesNoModel: View {
         .padding(.horizontal, 24)
     }
 
+    /// A call kept on Free, looked at on a plan that writes notes online:
+    /// nothing is "on Pro" for somebody who is on it.
+    private var onPro: Bool {
+        empty == .notesOnPro && library.offering?.plan().limits.writesNotesOnline == true
+    }
+
     private var title: String {
         switch empty {
+        case .notesOnPro where onPro: String(localized: "No notes yet for this call")
         case .notesOnPro: String(localized: "Notes and to-dos are on Pro")
         case .turnOnAppleIntelligence: String(localized: "Turn on Apple Intelligence to get notes and to-dos")
         case .cantWriteNotes: String(localized: "This Mac can't write notes itself")
@@ -2863,6 +3584,10 @@ private struct CallNotesNoModel: View {
 
     private var detail: String {
         switch empty {
+        case .notesOnPro where onPro && offers.redo == .rewritesOnline:
+            String(localized: "Airlock kept this call's transcript and gave it a title. Its notes and to-dos can be written online now, and count toward this month's notes.")
+        case .notesOnPro where onPro:
+            String(localized: "Airlock kept this call's transcript and gave it a title.")
         case .notesOnPro:
             String(localized: "Airlock kept this call's transcript and gave it a title. Pro writes the notes and to-dos online, with the best model we've tested, on any Mac.")
         case .turnOnAppleIntelligence:
@@ -2899,7 +3624,68 @@ private struct CallNotesNoModel: View {
             if offers.redo == .rewritesOnline {
                 CallNotesRedoButton(call: call, offers: offers, title: String(localized: "Write the notes online"))
             }
+            if empty == .notesOnPro, !onPro {
+                CallNotesFreeTry(call: call, offered: offers.freeTry)
+            }
         }
+    }
+}
+
+/// "Try Pro notes on this call, free", under the "Notes and to-dos are on
+/// Pro" card while this Mac has never had its one free try (`FreeNotesTry`),
+/// with what it sends said under it; then what came of it, which stays
+/// after the offer has gone ("This Mac has already used its free try…").
+private struct CallNotesFreeTry: View {
+    @Environment(CallNotesLibrary.self) private var library
+    let call: CallNotesLibrary.Call
+    let offered: Bool
+
+    var body: some View {
+        let busy = library.redoing == call.id
+        VStack(spacing: 8) {
+            if offered || busy {
+                Button {
+                    library.tryFree(call)
+                } label: {
+                    HStack(spacing: 7) {
+                        if busy {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 11, weight: .semibold))
+                                .accessibilityHidden(true)
+                        }
+                        Text(busy ? String(localized: "Writing the notes…")
+                                  : String(localized: "Try Pro notes on this call, free"))
+                            .font(Theme.chrome(12.5, .semibold))
+                    }
+                    .foregroundStyle(PlanTag.pro)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(Capsule().fill(PlanTag.pro.opacity(0.1)))
+                    .overlay(Capsule().strokeBorder(PlanTag.pro.opacity(0.45), lineWidth: 1))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.airlock)
+                .clickable()
+                .disabled(library.redoing != nil)
+                Text("You can do this once, on one call. Its transcript is sent to be written online and isn't kept.")
+                    .font(Theme.chrome(11))
+                    .foregroundStyle(Theme.textTertiary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 420)
+            }
+            if let redone = library.redone, redone.call == call.id {
+                Text(redone.said)
+                    .font(Theme.chrome(11.5))
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 420)
+            }
+        }
+        .padding(.top, 6)
     }
 }
 
@@ -3012,6 +3798,9 @@ private struct CallNotesItem: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             marker
+                // A to-do ticked settles, the one "done" a person does by
+                // hand many times a day (motion item 10).
+                .confirmSettle(when: checked == true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(Self.inline(text))
                     .font(Theme.chrome(13.5))
@@ -3126,6 +3915,14 @@ private struct CallNotesEditableLine<Content: View>: View {
     @ViewBuilder var content: Content
     @Environment(CallNotesLibrary.self) private var library: CallNotesLibrary?
     @State private var hovered = false
+    /// A line takes keyboard focus on its own (review A11Y-11): Tab walks
+    /// the lines, the pencil and the bin show on the one with focus as they
+    /// do under the pointer, Return edits it and Delete takes it off (⌘Z
+    /// puts it back). The two buttons were there at opacity 0 before, so
+    /// somebody Tabbing landed on things they could not see.
+    @FocusState private var focused: Bool
+
+    private var showsTools: Bool { hovered || focused }
 
     var body: some View {
         if look.kind != .words, let library, let call, let lines = line.lines,
@@ -3149,11 +3946,22 @@ private struct CallNotesEditableLine<Content: View>: View {
                         }
                     }
                     .padding(.top, look.kind == .summary ? 0 : 4)
-                    .opacity(hovered ? 1 : 0)
-                    .accessibilityHidden(!hovered)
+                    .opacity(showsTools ? 1 : 0)
+                    .accessibilityHidden(!showsTools)
                 }
                 .onHover { inside in
                     withAnimation(MotionEffect.pointer) { hovered = inside }
+                }
+                .focusable()
+                .focused($focused)
+                .keyboardFocusRing(focused, cornerRadius: 7, inset: 3)
+                .onKeyPress(.return) {
+                    library.editing = .line(call: call.id, lines: lines)
+                    return .handled
+                }
+                .onKeyPress(keys: [.delete, .deleteForward]) { _ in
+                    library.delete(call, lines: lines)
+                    return .handled
                 }
                 .accessibilityAction(named: "Edit this line") {
                     library.editing = .line(call: call.id, lines: lines)
@@ -3181,9 +3989,12 @@ private struct CallNotesLineTool: View {
                 .frame(width: 22, height: 22)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(Color.white.opacity(hovered ? 0.08 : 0)))
-                .contentShape(Rectangle())
+                .hitArea(drawn: CGSize(width: 22, height: 22))
         }
         .buttonStyle(.plain)
+        // The line is the Tab stop, with Return and Delete (see
+        // `CallNotesEditableLine`); two more stops a line would triple Tab.
+        .focusable(false)
         .onHover { hovered = $0 }
         .clickable()
         .help(help)

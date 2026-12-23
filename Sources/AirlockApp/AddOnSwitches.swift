@@ -64,8 +64,9 @@ struct AddOnSwitches {
     }
 
     /// The run-once seed for a new Mac: it switches on what a new Mac starts
-    /// with but whose model defaults to off (This Mac and dictation), for a
-    /// fresh install only. Called at launch after the identity migration (so an old
+    /// with but whose model defaults to off (This Mac and dictation), and off
+    /// what it starts without but whose model defaults to on (the window
+    /// layout keys), for a fresh install only. Called at launch after the identity migration (so an old
     /// install's preferences are already in place and count as evidence) and
     /// before any model is built, because the models read their switch once,
     /// at construction.
@@ -84,6 +85,21 @@ struct AddOnSwitches {
             // Dashboard, and dictation, which a new Mac starts with like every
             // other add-on. Setup then walks dictation's three permissions on
             // its Permissions step, as it always has once dictation is on.
-            baseOnKeys: [SystemStatsWidgetModel.enabledKey, DictationModel.enabledKey])
+            baseOnKeys: baseOnKeys,
+            // Shortcuts are asked for, not taken (the owner's call,
+            // 2026-12-21): the window keys are about seventeen ⌃⌥ chords
+            // another window tool may already hold, so a new Mac starts
+            // without them and setup's keys step offers them. Window layouts
+            // themselves (the drag to the notch, the green button) stay on.
+            // Anybody who updates keeps the keys they have.
+            baseOffKeys: baseOffKeys)
     }
+
+    /// Switches a new Mac starts with on although their model says off.
+    /// Reset writes them too, so a reset Mac starts like a new one.
+    static let baseOnKeys = [SystemStatsWidgetModel.enabledKey, DictationModel.enabledKey]
+
+    /// Switches a new Mac starts with off although their model says on.
+    /// Reset writes them too.
+    static let baseOffKeys = [WindowLayoutModel.shortcutsKey]
 }

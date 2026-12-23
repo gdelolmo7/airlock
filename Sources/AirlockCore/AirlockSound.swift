@@ -54,7 +54,9 @@ extension Moment {
     /// did, or saw, a moment ago. Touch covers some of those (`tick`).
     public var sound: AirlockSound? {
         switch self {
-        case .gateArrived: .needsYou
+        // The last minute plays the same Needs you, once: the one sound that
+        // already means "come back to this".
+        case .gateArrived, .gateLastMinute: .needsYou
         case .agentFinished: .done
         case .approved: .approved
         case .agentFailed: .wentWrong

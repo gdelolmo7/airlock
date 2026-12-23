@@ -43,7 +43,7 @@ public enum TrayDropKind: Equatable, Sendable {
 
     /// What anything unrecognised is told, whatever it was.
     public static let unknownExplanation =
-        String(localized: "That isn't a file, so the Shelf can't hold it. Drag the file from Finder instead.")
+        String(localized: "That isn't a file, so the shelf can't hold it. Drag the file from Finder instead.")
 
     /// Every drag flavour the notch listens for, and the ONE place the list is
     /// written down. Both drop surfaces read it: the AppKit catcher over the

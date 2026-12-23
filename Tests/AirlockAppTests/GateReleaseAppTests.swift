@@ -106,14 +106,18 @@ final class GateReleaseAppTests: XCTestCase {
     func testASupersededSessionLetsItsAgentGo() async throws {
         let (model, path) = try await startedModel()
         let start = Date()
-        await self.start("old", path: path, tty: "/dev/ttys004", pid: 4242, at: start)
-        let blocked = hook("old", "npm test", path: path, tty: "/dev/ttys004", pid: 4242,
+        // The agent must really be a parent of the process that connects, or
+        // the bridge does not believe it (`AgentBinding`): this test's own
+        // parent stands in for the agent process.
+        let agent = getppid()
+        await self.start("old", path: path, tty: "/dev/ttys004", pid: agent, at: start)
+        let blocked = hook("old", "npm test", path: path, tty: "/dev/ttys004", pid: agent,
                            at: start.addingTimeInterval(1))
         await waitForCard(model, in: "old")
 
         // Same terminal, same agent process, newer: the reducer supersedes the
         // old conversation and drops its card.
-        await self.start("new", path: path, tty: "/dev/ttys004", pid: 4242,
+        await self.start("new", path: path, tty: "/dev/ttys004", pid: agent,
                          at: start.addingTimeInterval(2))
 
         let reply = await blocked.value

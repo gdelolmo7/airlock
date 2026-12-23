@@ -38,10 +38,19 @@ public struct ClipboardItem: Identifiable, Equatable, Sendable, Codable {
     public var copyCount: Int
     public internal(set) var sourceBundleID: String?
     public internal(set) var sourceAppName: String?
+    /// The formatting the copying app offered beside the text (RTF, HTML),
+    /// in a file next to the saved pictures (`ClipboardStore.writeFormats`).
+    /// Nil for plain text, pictures and files, and for every row saved
+    /// before formatting was kept (review WID-11): picking one of those
+    /// used to paste a bold heading or a block of spreadsheet cells as bare
+    /// words. Not inline, for the reason picture bytes are not: a web page's
+    /// HTML is often far bigger than its words.
+    public internal(set) var formatsFile: String?
 
     public init(id: UUID = UUID(), payload: Payload, fingerprint: String, copiedAt: Date,
                 pinned: Bool = false, copyCount: Int = 1,
-                sourceBundleID: String? = nil, sourceAppName: String? = nil) {
+                sourceBundleID: String? = nil, sourceAppName: String? = nil,
+                formatsFile: String? = nil) {
         self.id = id
         self.payload = payload
         self.fingerprint = fingerprint
@@ -50,6 +59,7 @@ public struct ClipboardItem: Identifiable, Equatable, Sendable, Codable {
         self.copyCount = copyCount
         self.sourceBundleID = sourceBundleID
         self.sourceAppName = sourceAppName
+        self.formatsFile = formatsFile
     }
 
     /// The fingerprint for copied text: the same words with different spaces
@@ -95,6 +105,10 @@ public struct ClipboardItem: Identifiable, Equatable, Sendable, Codable {
         if case .image(let file, _, _) = payload { return file }
         return nil
     }
+
+    /// Whether picking it can paste formatting, so "as plain text" means
+    /// something different from picking it.
+    public var hasFormatting: Bool { formatsFile != nil }
 
     /// One line for the row. Collapses whitespace because copied code and copied
     /// prose both arrive full of newlines, and a row that grows to fit them

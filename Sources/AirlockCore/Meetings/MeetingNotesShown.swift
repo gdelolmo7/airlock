@@ -76,6 +76,7 @@ public enum MeetingNotesShown {
             String(localized: "Nothing was heard on this call, so there is nothing to summarise.")
         case "Nothing was heard yet.": String(localized: "Nothing was heard yet.")
         case "No summary this time.": String(localized: "No summary this time.")
+        case MeetingFiles.notesWillAppear: String(localized: "Notes will appear here.")
         case MeetingFiles.turnOnAppleIntelligence:
             String(localized: "Turn on Apple Intelligence to get notes and to-dos.")
         case "Airlock writes call notes with Apple Intelligence, which is switched off.":
@@ -85,10 +86,17 @@ public enum MeetingNotesShown {
         case MeetingFiles.notesOnPro, MeetingFiles.earlierNotesOnPlus: String(localized: "Notes and to-dos are on Pro.")
         case MeetingFiles.notesOnProDetail, MeetingFiles.earlierNotesOnPlusDetail:
             String(localized: "Airlock kept the transcript and gave the call a title. Pro writes notes and to-dos online, on any Mac.")
+        case MeetingFiles.notesPausedForPayment:
+            String(localized: "Call notes are paused until your payment goes through.")
+        case MeetingFiles.notesPausedForPaymentDetail:
+            String(localized: "Airlock kept the transcript and gave the call a title.")
+        case MeetingFiles.callTooLong: String(localized: "This call is too long for online notes.")
+        case MeetingFiles.callTooLongDetail:
+            String(localized: "They take calls of up to about 5 hours. Airlock kept the whole transcript and gave the call a title.")
         case MeetingFiles.notesOnlineOff:
             String(localized: "Notes are written online, and that's switched off in Settings.")
-        case MeetingFiles.notesOnlineOffDetail:
-            String(localized: "Switch on Write notes online in Settings › Voice to get notes and to-dos.")
+        case MeetingFiles.notesOnlineOffDetail, MeetingFiles.earlierNotesOnlineOffDetail:
+            String(localized: "Switch on Write notes online in Settings › Meeting notes to get notes and to-dos.")
         case "Your transcripts are always kept, on every plan.":
             String(localized: "Your transcripts are always kept, on every plan.")
         case MeetingFiles.offlineLine:
@@ -97,8 +105,12 @@ public enum MeetingNotesShown {
             String(localized: "No notes yet. They'll be written online once you're back online.")
         case MeetingFiles.noNotesFailedLine:
             String(localized: "No notes yet. The online notes service didn't answer, so Airlock will try again later.")
+        case MeetingFiles.noNotesPaymentLine:
+            String(localized: "No notes yet. Airlock couldn't confirm your Pro subscription, so these will be written once it can.")
         case MeetingFiles.noNotesGaveUpLine:
             String(localized: "No notes. The online notes service couldn't write them, and Airlock has stopped trying.")
+        case MeetingFiles.freeTryLine:
+            String(localized: "These notes were your one free try of Pro notes. Pro writes them for every call.")
         default: nil
         }
     }
@@ -151,18 +163,29 @@ public enum MeetingNotesShown {
         }
     }
 
-    /// "These notes cover the first 60 minutes of a 72-minute call."
+    /// "These notes cover the first 60 minutes of a 72-minute call.", or
+    /// "The transcript covers…" on a page without notes.
     private static func cover(_ text: String) -> String? {
-        guard text.hasPrefix(MeetingFiles.coverLead), text.hasSuffix(".") else { return nil }
-        let rest = String(text.dropFirst(MeetingFiles.coverLead.count).dropLast())
-        if rest == "minute" { return String(localized: "These notes cover the first minute.") }
+        let transcript = text.hasPrefix(MeetingFiles.transcriptCoverLead)
+        let lead = transcript ? MeetingFiles.transcriptCoverLead : MeetingFiles.coverLead
+        guard text.hasPrefix(lead), text.hasSuffix(".") else { return nil }
+        let rest = String(text.dropFirst(lead.count).dropLast())
+        if rest == "minute" {
+            return transcript ? String(localized: "The transcript covers the first minute.")
+                : String(localized: "These notes cover the first minute.")
+        }
         let parts = rest.components(separatedBy: " minutes")
         guard parts.count == 2, let minutes = Int(parts[0]) else { return nil }
-        if parts[1].isEmpty { return String(localized: "These notes cover the first \(minutes) minutes.") }
+        if parts[1].isEmpty {
+            return transcript ? String(localized: "The transcript covers the first \(minutes) minutes.")
+                : String(localized: "These notes cover the first \(minutes) minutes.")
+        }
         let call = parts[1]
         guard call.hasPrefix(" of a "), call.hasSuffix("-minute call"),
               let length = Int(call.dropFirst(6).dropLast(12)) else { return nil }
-        return String(localized: "These notes cover the first \(minutes) minutes of a \(length)-minute call.")
+        return transcript
+            ? String(localized: "The transcript covers the first \(minutes) minutes of a \(length)-minute call.")
+            : String(localized: "These notes cover the first \(minutes) minutes of a \(length)-minute call.")
     }
 
     /// "This month's online notes are used up, so these were written on your

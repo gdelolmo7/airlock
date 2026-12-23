@@ -46,10 +46,12 @@ struct ClipsEntryView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.widgetRenderingMode) private var mode
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         let look = DeskLook.make(surface: entry.clips.surface ?? .black,
-                                 faded: mode != .fullColor, fadedDark: scheme == .dark)
+                                 faded: mode != .fullColor, fadedDark: scheme == .dark,
+                                 increaseContrast: contrast == .increased)
         let size: ClipsView.Size = switch family {
         case .systemSmall: .small
         case .systemLarge: .large

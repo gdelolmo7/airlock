@@ -25,6 +25,9 @@ struct DictationPane: View {
     /// Call notes: on unless switched off here. Their other rows show only
     /// while they are on.
     @AppStorage(MeetingNotesModel.enabledKey) private var callNotesOn = MeetingNotesModel.onByDefault
+    /// "Always": notes start by themselves on every call. Turned on by
+    /// "Always" on a call; this is where it is turned off (review CALL-20).
+    @AppStorage(MeetingNotesModel.autoStartKey) private var everyCall = false
     @AppStorage(CallLanguage.primaryKey) private var callLocale = ""
     @AppStorage(CallLanguage.secondaryKey) private var callSecondaryLocale = ""
     /// On unless turned off. The voice model downloads by itself while
@@ -38,6 +41,9 @@ struct DictationPane: View {
     /// "Write notes online", three ways: nil until touched, which counts
     /// as on (`CloudNotesSetting.isOn`).
     @AppStorage(CloudNotesService.settingKey) private var notesOnline: Bool?
+    /// The sound when notes start listening: on until turned off.
+    @AppStorage(CallNotesCues.soundKey) private var notesStartSound = true
+    @Bindable private var cues = CallNotesCues.shared
     @Environment(DictationModel.self) private var dictation
     /// Optional so the state gallery can draw the page without the window.
     @Environment(SettingsModel.self) private var settings: SettingsModel?
@@ -45,6 +51,11 @@ struct DictationPane: View {
     @Environment(LicenseModel.self) private var license: LicenseModel?
 
     @State private var editingCleanup = false
+    /// A Claude key is saved (`OwnKeyStore`): read when the page opens and
+    /// when one is saved or removed, never in the state gallery.
+    @State private var ownKeySaved = false
+    /// What the meetings folder holds, once read; nil until then.
+    @State private var pastCallsFolder: PastCallsFolder?
     @State private var moreOptions: Bool
     /// Whether Allow has been pressed here for Input Monitoring, and for
     /// Accessibility. Allow opens the list in System Settings
@@ -110,11 +121,13 @@ struct DictationPane: View {
                   anchorsInMoreOptions: Self.anchorsInMoreOptions, showsMissing: false) {
             keyRows
             languageRow
+            speechModelLine
             LookGroupLabel("While you talk")
             tidyRow
             LookToggleRow("Pause music while I talk", isOn: Bindable(dictation).pausesMusic)
                 .settingsAnchor(.pauseMusic)
             LookToggleRow("Tap the key to start and stop", isOn: Bindable(dictation).tapToLock)
+                .settingsAnchor(.tapToLock)
             LookToggleRow("Play a sound at the start and the end", isOn: Bindable(dictation).playsSounds)
             LookGroupLabel("Words")
             WordsReference(preview: knownWords)
@@ -145,7 +158,18 @@ struct DictationPane: View {
                   subtitle: String(localized: "Offers to take notes when a call starts. ") + notesPlace.settingsLine,
                   learnMore: SettingsPane.callNotes.learnMore, moreOptions: $moreOptions) {
             callLanguageRow
+                .task {
+                    guard knownWords == nil else { return }
+                    ownKeySaved = OwnKeyStore.hasKey
+                }
+                .onReceive(NotificationCenter.default.publisher(for: OwnKeyStore.changed)) { _ in
+                    guard knownWords == nil else { return }
+                    ownKeySaved = OwnKeyStore.hasKey
+                }
             pastCallsRow
+            LookToggleRow(CallNotesPanel.everyCallTitle, subtitle: CallNotesPanel.everyCallDetail,
+                          isOn: $everyCall)
+            startAndStopRows
             LookGroupLabel("Notes")
             if offersNotesOnline { notesOnlineRow } else if showsNotesOnlineTag { notesOnlineTagRow }
             WordsReference(preview: knownWords)
@@ -197,6 +221,22 @@ struct DictationPane: View {
         .disabled(!dictation.isEnabled)
     }
 
+    /// Under the language while its model isn't here yet: how far the
+    /// download is, or that it didn't finish, with Try again (review WID-12).
+    @ViewBuilder private var speechModelLine: some View {
+        switch dictation.readiness.blocker {
+        case .speechModelDownloading(let locale, let percent)?:
+            let notice = DictationHoldNotice.speechModelDownloading(locale: locale, percent: percent)
+            ProblemCard(icon: notice.icon, sentence: notice.sentence, tone: .note)
+        case .speechModelDidNotDownload(let locale)?:
+            let notice = DictationHoldNotice.speechModelDidNotDownload(locale: locale)
+            ProblemCard(icon: notice.icon, sentence: notice.sentence,
+                        button: notice.fix?.button, action: { dictation.retrySpeechModel() })
+        default:
+            EmptyView()
+        }
+    }
+
     /// Beside dictation's language because it is the same question asked of
     /// calls, and calls are often in another language. Asked rather than
     /// guessed: the recogniser transcribes in whatever language it is given.
@@ -232,16 +272,49 @@ struct DictationPane: View {
     private var notesPlace: NotesPlace {
         NotesPlace.of(online: .init(exists: cloudNotesOn, settingOn: CloudNotesSetting.isOn(notesOnline), blocked: false),
                       plan: license?.entitlement.limits ?? PlanSnapshot.free.limits,
-                      availability: dictation.cleanupAvailability)
+                      availability: dictation.cleanupAvailability, ownKey: ownKeySaved)
     }
 
     /// The way back to calls already over. Here because this is where call
     /// notes are set up, and the island only offers a call as it ends.
+    /// It says how many calls are kept, how much room they take, that they
+    /// stay until deleted and in which folder, with a way to it (review
+    /// CALL-15): nothing removes old calls by itself.
     private var pastCallsRow: some View {
-        LookRow("Past calls", subtitle: String(localized: "Every call's notes and transcript, on this Mac")) {
-            LookButton("Open past calls") { settings?.onOpenPastCalls?() }
+        let folder = pastCallsFolder ?? settings?.pastCallsFolderShown
+        return LookRow("Past calls", subtitle: folder?.line
+                    ?? String(localized: "Every call's transcript, and its notes when it has them, on this Mac")) {
+            HStack(spacing: 8) {
+                if folder != nil, let show = settings?.onShowCallsFolder {
+                    LookButton("Show in Finder") { show() }
+                }
+                LookButton("Open past calls") { settings?.onOpenPastCalls?() }
+            }
         }
         .settingsAnchor(.pastCalls)
+        .task {
+            guard let read = settings?.pastCallsFolder else { return }
+            pastCallsFolder = await read()
+        }
+    }
+
+    /// Heard as well as seen, and stopped from the keyboard (`CallNotesCues`):
+    /// somebody on a call may not be looking at the notch when notes start.
+    @ViewBuilder private var startAndStopRows: some View {
+        LookToggleRow("Play a sound when notes start",
+                      subtitle: String(localized: "A short, quiet sound when Airlock starts listening, at your Mac's alert volume"),
+                      isOn: $notesStartSound)
+            .settingsAnchor(.notesStartSound)
+        LookToggleRow("Shortcut to stop notes",
+                      subtitle: String(localized: "Skips the countdown, or stops notes being taken, from any app. Held only while notes start or listen"),
+                      isOn: $cues.stopKeyEnabled)
+            .settingsAnchor(.notesStopKey)
+        if cues.stopKeyEnabled {
+            HotkeyRecorder("Stops notes", binding: $cues.stopKey, conflict: { _ in nil })
+            if let error = cues.stopKeyError {
+                ProblemCard(sentence: error, tone: .stopped)
+            }
+        }
     }
 
     /// On a plan that writes notes on the Mac only: the row is there with
@@ -323,6 +396,7 @@ struct DictationPane: View {
                               VoiceMemory.shared.forgetEveryone()
                           }
                       }))
+            .settingsAnchor(.rememberVoices)
         if remembersVoices, case let .downloading(fraction) = download {
             LookRow("Getting the voice-print model ready",
                     subtitle: String(localized: "\(Int(fraction * 100))% of about 8 MB, downloaded once from useairlock.app")) {

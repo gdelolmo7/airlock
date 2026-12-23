@@ -218,6 +218,20 @@ public enum AudioOutputMenu {
     }
 }
 
+/// Whether an output picked in the list was refused (review WID-17).
+///
+/// macOS can accept the request and still not move: AirPods out of range or
+/// taken by an iPhone stay listed, and the output quietly stays where it was.
+/// Refused means exactly that, the output still being the one it left, so a
+/// move somewhere else meanwhile (the person, a plugged-in display) is never
+/// reported as this pick failing.
+public enum OutputSwitch {
+    public static func wasRefused(picked: String, before: String?, now: String?) -> Bool {
+        guard now != picked else { return false }
+        return now == before
+    }
+}
+
 /// What muting the system output takes beyond flipping the mute property.
 ///
 /// Pure, because the case that matters is invisible in normal use: most devices

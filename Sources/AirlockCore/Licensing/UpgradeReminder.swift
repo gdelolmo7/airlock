@@ -70,9 +70,6 @@ public enum UpgradeReminder: Equatable, Sendable {
         return rest.isEmpty ? last : String(localized: "\(rest.joined(separator: ", ")) and \(last)")
     }
 
-    /// Under the recap's lines.
-    public static let recapClosing = String(localized: "Pro would have kept all of it.")
-
     /// Beside the buttons, where "Not now" means something: the week's card
     /// never comes back anyway.
     public var notNowHint: String? {
@@ -90,15 +87,37 @@ public struct FreeMonth: Codable, Equatable, Sendable {
     public let month: Date
     /// Calls whose notes stopped at Free's limit.
     public var callsStopped: Int
+    /// For each of those calls whose rest was kept sealed on the Mac
+    /// (`CallLock`), the day it goes. Nil in months counted before it.
+    public var keptUntil: [Date]?
 
-    public init(month: Date, callsStopped: Int = 0) {
+    public init(month: Date, callsStopped: Int = 0, keptUntil: [Date]? = nil) {
         self.month = month
         self.callsStopped = callsStopped
+        self.keptUntil = keptUntil
     }
 
     /// Whether there is anything to say. A month that let nothing go gets no
     /// recap: "0 calls stopped" is an argument for staying on Free.
     public var isWorthShowing: Bool { callsStopped > 0 }
+
+    /// Under the recap's lines (review PLAN-15). The recap shows in the
+    /// month after, and a kept rest lasts a week from the call's start, so
+    /// most of what it counts is gone by then: it says which, if any, Pro
+    /// can still open, and otherwise only what Pro does next time.
+    public func closing(now: Date, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
+        let open = (keptUntil ?? []).filter { $0 > now }.sorted()
+        guard let first = open.first else { return String(localized: "Next time, Pro keeps the whole call.") }
+        var style = Date.FormatStyle(locale: locale, timeZone: timeZone)
+        style = style.weekday(.wide).day().month(.wide)
+        let day = first.formatted(style)
+        if open.count > 1 {
+            return String(localized: "Pro can still open the rest of \(open.count) of them. The first goes on \(day).")
+        }
+        return callsStopped == 1
+            ? String(localized: "Pro can still open the rest of it, until \(day).")
+            : String(localized: "Pro can still open the rest of one of them, until \(day).")
+    }
 
     /// "Your October on Free". The month in the Mac's language, like the
     /// sentence around it.
@@ -116,8 +135,8 @@ public struct FreeMonth: Codable, Equatable, Sendable {
         let minutes = PlanLimits.freeNotesListenMinutes
         if callsStopped > 0 {
             lines.append((callsStopped, callsStopped == 1
-                          ? String(localized: "call had notes stop at \(minutes) minutes")
-                          : String(localized: "calls had notes stop at \(minutes) minutes")))
+                          ? String(localized: "call went past Free's \(minutes) minutes")
+                          : String(localized: "calls went past Free's \(minutes) minutes")))
         }
         return lines
     }
@@ -180,9 +199,13 @@ public struct UpgradeReminders: Codable, Equatable, Sendable {
 
     // MARK: - What happened
 
-    /// A call's notes stopped at Free's limit.
-    public mutating func notesStopped(now: Date, calendar: Calendar = .current) {
-        tally(now, calendar) { $0.callsStopped += 1 }
+    /// A call's notes stopped at Free's limit. `keptUntil` is when its rest,
+    /// kept sealed on the Mac, goes; nil when nothing was kept.
+    public mutating func notesStopped(now: Date, keptUntil: Date? = nil, calendar: Calendar = .current) {
+        tally(now, calendar) { month in
+            month.callsStopped += 1
+            if let keptUntil { month.keptUntil = (month.keptUntil ?? []) + [keptUntil] }
+        }
     }
 
     /// The panel opened on Free. Only the first time counts.

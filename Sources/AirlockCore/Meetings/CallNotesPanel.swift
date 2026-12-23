@@ -15,6 +15,24 @@ public enum CallNotesPanel {
     /// paste into: a reminder to say it out loud.
     public static let roomHeadsUp = String(localized: "Let everyone in the room know you're taking notes. No audio is kept.")
 
+    /// "Take notes of every call" in Settings, which "Always" turns on. It
+    /// was only ever turned on, with no way back but a Terminal command
+    /// (review CALL-20).
+    public static let everyCallTitle = String(localized: "Take notes of every call")
+
+    /// Under the switch: what it does, and that the people on the call
+    /// should be told.
+    public static var everyCallDetail: String {
+        String(localized: "Notes start by themselves after a \(Int(MeetingNotesFlow.countdown))-second countdown. Tell the people you talk to; in some places you must.")
+    }
+
+    /// In the notes card for the heads-up's minute while "Always" is on,
+    /// beside a button that turns it off: the way back, where it was chosen.
+    /// `page` is the Settings page's name.
+    public static func everyCallLine(page: String) -> String {
+        String(localized: "Notes start on every call. Turn this off here or in Settings › \(page).")
+    }
+
     /// Said once notes stop because the Mac went to sleep
     /// (`MeetingNotesFlow.endedBySleep`), so they don't seem to have
     /// stopped by themselves.
@@ -178,8 +196,12 @@ public enum CallNotesPanel {
     /// was ever going to write them. Said under the line, at the moment the
     /// call is saved, so Free's end of a call never looks like notes.
     public enum SavedWhy: Equatable, Sendable {
-        /// The plan has none written: Free, or a payment that is late.
+        /// The plan has none written: Free. (A Pro call whose payment can't
+        /// be confirmed waits for its notes: `.later`.)
         case plan
+        /// Pro, with a payment that is late: notes wait for it, and nothing
+        /// is sold to somebody already on Pro.
+        case paymentLate
         /// "Write notes online" is switched off in Settings: the person's
         /// own choice, so nothing here asks them to pay.
         case setting
@@ -187,13 +209,18 @@ public enum CallNotesPanel {
         /// was asked and couldn't, or couldn't be asked. Its page has the
         /// way to try again.
         case notWritten
+        /// Too long to send for notes online, now or later
+        /// (`CloudNotes.promptLimit`): said with how long is the most.
+        case tooLong
 
         /// The panel's sentence.
         public var line: String {
             switch self {
             case .plan: String(localized: "Notes and to-dos are on Pro.")
+            case .paymentLate: String(localized: "Call notes are paused until your payment goes through.")
             case .setting: String(localized: "No notes: Write notes online is switched off in Settings.")
             case .notWritten: String(localized: "The notes couldn't be written online this time.")
+            case .tooLong: String(localized: "This call is too long for online notes: about 5 hours is the most.")
             }
         }
 
@@ -209,8 +236,9 @@ public enum CallNotesPanel {
         guard ready == .saved, let writer, writer.place == .mac, writer.noNotesYet == nil,
               !writer.waitsForOnline, writer.plan?.limits.writesNotesOnMac != true else { return nil }
         switch writer.why {
-        case .plan: return .plan
+        case .plan: return writer.plan?.paymentLate == true ? .paymentLate : .plan
         case .setting: return .setting
+        case .tooLong: return writer.plan?.limits.writesNotesOnline == true ? .tooLong : nil
         case .serviceDown, .other, .offline, .allowanceUsed:
             return writer.plan?.limits.writesNotesOnline == true ? .notWritten : nil
         case nil: return nil

@@ -80,12 +80,45 @@ public struct ClipboardStore: Sendable {
 
     /// Returns the file name to store on the item.
     public func writeImage(_ data: Data, extension ext: String = "png") throws -> String {
+        let name = Self.newFileName(extension: ext)
+        try writeFile(data, named: name)
+        return name
+    }
+
+    /// A name for a file not written yet. Picked before the work starts, so
+    /// the sweep can be told to leave it alone while a big picture is still
+    /// being saved off the main thread (`pruneOrphanedImages`).
+    public static func newFileName(extension ext: String) -> String {
+        "\(UUID().uuidString).\(ext)"
+    }
+
+    /// Writes `data` into the pictures folder under `name`, readable by this
+    /// account only. Safe from any thread: it touches nothing but the file.
+    public func writeFile(_ data: Data, named name: String) throws {
         try makeDirectories()
-        let name = "\(UUID().uuidString).\(ext)"
         let url = imagesURL.appendingPathComponent(name)
         try data.write(to: url, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    // MARK: - Formatting
+
+    /// Keeps a copy's formatting (pasteboard type → bytes) beside the
+    /// pictures, as one small property list, and returns its file name.
+    public func writeFormats(_ formats: [String: Data]) throws -> String {
+        let data = try PropertyListSerialization.data(fromPropertyList: formats, format: .binary, options: 0)
+        let name = Self.newFileName(extension: "formats")
+        try writeFile(data, named: name)
         return name
+    }
+
+    /// The formatting kept for a row, or nothing when its file is gone or
+    /// unreadable: the words still paste, which is what they did before.
+    public func readFormats(_ file: String) -> [String: Data] {
+        guard let data = try? Data(contentsOf: imageURL(for: file)),
+              let read = try? PropertyListSerialization.propertyList(from: data, format: nil)
+        else { return [:] }
+        return (read as? [String: Data]) ?? [:]
     }
 
     /// Byte size of every stored image, by file name.

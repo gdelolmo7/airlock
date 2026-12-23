@@ -25,7 +25,8 @@ enum ClaudeUsageReader {
             if !signIn.hasExpired(at: now), let fresh = await ask(signIn, now: now) { snapshot = fresh }
             guard let snapshot else { continue }
             let label = AccountUsage.label(signIn: signIn, profile: profile)
-            accounts.append(AccountUsage(id: id, name: label.name, plan: label.plan, snapshot: snapshot))
+            accounts.append(AccountUsage(id: id, name: label.name, plan: label.plan, email: label.email,
+                                         snapshot: snapshot))
         }
         return accounts.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }

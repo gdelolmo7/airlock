@@ -76,6 +76,18 @@ final class AgentsWidgetModel {
         }
     }
 
+    /// Whether a waiting request is also said as a Mac notification when
+    /// nobody is looking at its card (`GateNotice`). On by default: it is the
+    /// one way to learn of a blocked agent away from the screen the island is
+    /// on. Turning it on asks macOS for permission if it never has been.
+    var notifiesOnRequest: Bool = Defaults.bool("agents.notifyOnRequest", default: true) {
+        didSet {
+            guard notifiesOnRequest != oldValue else { return }
+            Defaults.set(notifiesOnRequest, "agents.notifyOnRequest")
+            if notifiesOnRequest { Notifications.askIfNeverAsked() }
+        }
+    }
+
     /// Airlock's own first, then names from `/System/Library/Sounds`,
     /// filtered to the ones that read as "come back to this" rather than as
     /// an error or a success — `Basso` and `Funk` are macOS's error sounds and
@@ -131,6 +143,9 @@ final class AgentsWidgetModel {
     /// the app delegate, which owns both. Nil here means nothing to check.
     @ObservationIgnored var usage: UsageConnectionModel?
     @ObservationIgnored var wantsUsage: @MainActor () -> Bool = { false }
+    /// Whether the figures may be asked of Anthropic with Claude Code's
+    /// saved sign-in, or come from the status line only. Set by the app.
+    @ObservationIgnored var readsClaudeSignIn: @MainActor () -> Bool = { false }
     /// Whether a Claude account is answering directly, so the status line is
     /// not what the figures depend on. Set by the notch controller.
     @ObservationIgnored var accountsAnswer: @MainActor () -> Bool = { false }
@@ -210,7 +225,7 @@ final class AgentsWidgetModel {
         }
         do {
             let staged = try HookBinaryStager.stage(from: source)
-            for integration in registry.all where integration.installer.connectionStatus() == .notInstalled {
+            for integration in registry.all where Self.wantsConnecting(integration.installer.connectionStatus()) {
                 try integration.installer.install(hookBinaryPath: staged.path)
                 UsageCounts.shared.record(.agentConnection(integration.kind, connected: true, inSetup: false))
             }
@@ -222,6 +237,14 @@ final class AgentsWidgetModel {
         // which is the whole point of the derived default.
         reload()
         if installError == nil { onHooksInstalled?() }
+    }
+
+    /// Not connected, or only partly: one click adds what is missing.
+    private static func wantsConnecting(_ status: HookInstallStatus) -> Bool {
+        switch status {
+        case .notInstalled, .partlyInstalled: return true
+        case .installed, .conflict: return false
+        }
     }
 
     /// What the card says when connecting failed. Static so the state gallery

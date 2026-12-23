@@ -135,7 +135,7 @@ final class SystemControlsModel {
             case .dark: return String(localized: "Dark")
             case .capture: return String(localized: "Screenshot")
             case .record: return String(localized: "Record")
-            case .sleepDisplay: return String(localized: "Sleep")
+            case .sleepDisplay: return String(localized: "Sleep display")
             }
         }
 
@@ -354,9 +354,19 @@ final class SystemControlsModel {
 
     /// Takes and lets go of the two holds. IOKit itself in the app.
     @ObservationIgnored private let power: PowerAssertions
+    /// Where the switch's hold is written down for the next launch
+    /// (`KeepAwakeTimer.SavedHold`). A parameter so a test keeps its own.
+    @ObservationIgnored private let defaults: UserDefaults
+    /// What was last written there, so a refresh writes nothing new.
+    @ObservationIgnored private var savedHold: KeepAwakeTimer.SavedHold?
 
-    init(power: PowerAssertions = .system) {
+    static let savedHoldKey = "keepAwake.savedHold"
+
+    init(power: PowerAssertions = .system, defaults: UserDefaults = .standard) {
         self.power = power
+        self.defaults = defaults
+        self.savedHold = defaults.data(forKey: Self.savedHoldKey)
+            .flatMap { try? JSONDecoder().decode(KeepAwakeTimer.SavedHold.self, from: $0) }
     }
 
     deinit {
@@ -370,6 +380,8 @@ final class SystemControlsModel {
     }
 
     func start() {
+        // Before `refresh`, which writes down what is held now: nothing yet.
+        resumeSavedHold()
         refresh()
         startWatchingPath()
         applyHotkey()
@@ -435,6 +447,7 @@ final class SystemControlsModel {
         isWiFiOn = CWWiFiClient.shared().interface()?.powerOn() ?? false
         isAwake = wakeAssertion != nil
         isDark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        rememberHold()
     }
 
     /// The switch's half of `refresh`. The keep-awake paths change nothing
@@ -442,6 +455,63 @@ final class SystemControlsModel {
     /// drivable from a test with no running application.
     private func syncAwake() {
         isAwake = wakeAssertion != nil
+        rememberHold()
+    }
+
+    // MARK: Keep awake across a restart
+
+    /// Writes down the switch's hold, or that there is none, for the next
+    /// launch. Only the switch's: an agent's hold is taken again by itself
+    /// when the agent is seen working.
+    private func rememberHold(now: Date = Date()) {
+        let hold = wakeAssertion == nil ? nil
+            : KeepAwakeTimer.SavedHold(until: awakeUntil, since: awakeSince ?? savedHold?.since ?? now)
+        guard hold != savedHold else { return }
+        savedHold = hold
+        if let hold, let data = try? JSONEncoder().encode(hold) {
+            defaults.set(data, forKey: Self.savedHoldKey)
+        } else {
+            defaults.removeObject(forKey: Self.savedHoldKey)
+        }
+    }
+
+    /// Picks up the hold the last run left, at launch (review WID-18).
+    ///
+    /// An update's relaunch, a crash or a quit used to end it without a word.
+    /// Now a hold whose end is still ahead is taken again with that end, one
+    /// with no end is taken again, and one whose end passed meanwhile gets
+    /// the same quiet line a hold that ends while Airlock runs gets. The
+    /// battery cutoff is asked first, as for a press.
+    func resumeSavedHold(now: Date = Date()) {
+        guard wakeAssertion == nil else { return }
+        switch KeepAwakeTimer.resume(savedHold, now: now) {
+        case .nothing:
+            return
+        case .ended:
+            ControlDiagnostics.log(.awake, "saved hold ended while Airlock was closed")
+            savedHold = nil
+            defaults.removeObject(forKey: Self.savedHoldKey)
+            failure = Problem(sentence: KeepAwakeTimer.endedMessage, isNote: true)
+            stoppedNotice = KeepAwakeTimer.endedMessage
+            stoppedNoticeSeenAt = nil
+        case .hold(let until, let since):
+            let battery = Self.batteryReading()
+            if let refusal = KeepAwakePolicy.refusal(cutoff: keepAwakeCutoff,
+                                                     percentage: battery.percentage,
+                                                     onBattery: battery.onBattery) {
+                failure = Problem(sentence: refusal)
+                syncAwake()
+                return
+            }
+            holdAwake()
+            ControlDiagnostics.log(.awake, "saved hold taken again"
+                + (wakeAssertion == nil ? " — refused" : ""))
+            if wakeAssertion != nil, let until {
+                setAwakeEnd(until, now: now, since: since)
+            }
+            syncAwake()
+            watchBattery()
+        }
     }
 
     /// The panel is showing the rail. The battery cutoff's line and the
@@ -616,6 +686,8 @@ final class SystemControlsModel {
             ControlDiagnostics.log(.awake, "ends in \(Int(end.timeIntervalSince(now)))s")
         }
         armAwakeDeadline(now: now)
+        // "+30 min" moves the end without touching the hold.
+        rememberHold(now: now)
     }
 
     private func clearAwakeEnd() {
@@ -891,7 +963,7 @@ final class SystemControlsModel {
     /// question mark over both. Crosshair region straight to a file instead,
     /// which is ⇧⌘4 and is one press.
     private func capture() {
-        run(.capture, Self.screencapture, ["-i", desktopFile(name: "Screenshot", ext: "png")],
+        run(.capture, Self.screencapture, ["-i", desktopFile(Self.fileName(.screenshot, at: Date()), ext: "png")],
             failure: Self.screenshotDidNotStart,
             needsScreenRecording: Self.screenshotNeedsPermission)
     }
@@ -914,25 +986,42 @@ final class SystemControlsModel {
     /// on launch, and this one arrives the first time you press the button that
     /// needs it.
     private func record() {
-        run(.record, Self.screencapture, ["-v", desktopFile(name: "Recording", ext: "mov")],
+        run(.record, Self.screencapture, ["-v", desktopFile(Self.fileName(.recording, at: Date()), ext: "mov")],
             failure: Self.recorderDidNotStart,
             needsScreenRecording: Self.recordingNeedsPermission)
     }
 
     /// `~/Desktop/Screenshot 2026-08-18 at 16.42.10.png` — near enough to what
     /// ⇧⌘4 produces that the two land in the same place under the same name.
-    private func desktopFile(name: String, ext: String) -> String {
-        let stamp = Self.fileStamp.string(from: Date())
+    private func desktopFile(_ name: String, ext: String) -> String {
         let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser
-        return desktop.appendingPathComponent("\(name) \(stamp).\(ext)").path
+        return desktop.appendingPathComponent("\(name).\(ext)").path
     }
 
-    private static let fileStamp: DateFormatter = {
+    enum CaptureKind { case screenshot, recording }
+
+    /// "Screenshot 2026-08-18 at 16.42.10", in the app's language, as macOS
+    /// names its own ("Captura de pantalla 2026-08-18 a las 16.42.10"). The
+    /// digits are always the same, whatever the Mac's calendar.
+    static func fileName(_ kind: CaptureKind, at date: Date) -> String {
+        let day = fileDay.string(from: date), time = fileTime.string(from: date)
+        switch kind {
+        case .screenshot: return String(localized: "Screenshot \(day) at \(time)")
+        case .recording: return String(localized: "Recording \(day) at \(time)")
+        }
+    }
+
+    private static let fileDay = fixedFormatter("yyyy-MM-dd")
+    private static let fileTime = fixedFormatter("HH.mm.ss")
+
+    private static func fixedFormatter(_ format: String) -> DateFormatter {
         let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = format
         return formatter
-    }()
+    }
 
     /// `/usr/sbin`, and it matters — see `capture`.
     private static let screencapture = "/usr/sbin/screencapture"

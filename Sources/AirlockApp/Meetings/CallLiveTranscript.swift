@@ -195,6 +195,9 @@ struct LiveTranscriptActions {
     var canName: @MainActor (Int) -> Bool = { _ in true }
     /// The call's voices named as these say.
     var name: @MainActor ([MeetingVoiceName]) -> Void = { _ in }
+    /// Whether notes are written once the call ends, or only the
+    /// transcript is saved (`NotesPlace.writesNotes`).
+    var writesNotes: @MainActor () -> Bool = { true }
 }
 
 /// A narrow window beside the call that shows the transcript as it is
@@ -1008,7 +1011,8 @@ private struct LiveTranscriptOutcome: View {
     private var title: String {
         switch stage {
         case .ready: String(localized: "Your notes are ready")
-        case .writing: String(localized: "Writing your notes…")
+        case .writing: actions.writesNotes() ? String(localized: "Writing your notes…")
+            : String(localized: "Saving the transcript…")
         case .tooLittleSaid: CallNotesPanel.tooLittleSaid
         case .later, .saved: CallNotesPanel.callSaved
         case .tooShort: String(localized: "Too short to keep")
@@ -1349,7 +1353,7 @@ private struct NewLinesPill: View {
                     .font(Theme.chrome(13, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .monospacedDigit()
-                    .contentTransition(.numericText())
+                    .rollingDigits()
             }
             .padding(.horizontal, 14)
             .frame(height: 32)

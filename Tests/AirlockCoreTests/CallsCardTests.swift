@@ -413,7 +413,7 @@ final class CallsCardTests: XCTestCase {
 
     func testTheEmptyTabSaysWhereCallsWillShow() {
         XCTAssertEqual(CallsCard.emptyTitle, "No calls yet")
-        XCTAssertEqual(CallsCard.emptyLine, "Notes from your calls will show here.")
+        XCTAssertEqual(CallsCard.emptyLine, "Your calls will show here.")
         XCTAssertEqual(CallsCard.emptyRoomLine, "For a meeting in the room, press Take notes.")
         XCTAssertEqual(CallsCard.title, "Calls")
         XCTAssertEqual(CallsCard.allCalls, "All calls")

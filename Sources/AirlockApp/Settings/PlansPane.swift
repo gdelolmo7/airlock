@@ -20,6 +20,8 @@ struct PlansPane: View {
     /// Optional so the state gallery can draw the page without the window.
     @Environment(SettingsModel.self) private var settings: SettingsModel?
     @State private var draft = ""
+    /// "Copy" beside the subscription's address was pressed.
+    @State private var copiedEmail = false
     /// Remove asks first: the key it throws away is in an email somebody may
     /// not be able to find.
     @State private var confirmingRemove: Bool
@@ -29,28 +31,49 @@ struct PlansPane: View {
     /// "Switch to Free" pressed on a key issued by hand: asked in place,
     /// under the row, before the key comes off.
     @State private var goingFree: Bool
+    /// "Move it to this Mac" pressed: asked in place, under the problem,
+    /// before the other Mac loses its key.
+    @State private var confirmingMove: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// This month's online notes (`CloudNotesService.notesUse`): the
+    /// state gallery passes its own, so it never reads this Mac's.
+    private let notesUse: @MainActor () -> (reading: NotesMeter?, allowanceUntil: Date?)
 
     /// The arguments are the state gallery's, to draw a moment that takes
     /// clicks to reach.
     init(confirmingRemove: Bool = false, enteringKey: Bool = false, moreOptions: Bool = false,
-         goingFree: Bool = false) {
+         goingFree: Bool = false, confirmingMove: Bool = false,
+         notesUse: @escaping @MainActor () -> (reading: NotesMeter?, allowanceUntil: Date?)
+            = { CloudNotesService.notesUse() }) {
         _confirmingRemove = State(initialValue: confirmingRemove)
         _enteringKey = State(initialValue: enteringKey)
         _moreOptions = State(initialValue: moreOptions)
         _goingFree = State(initialValue: goingFree)
+        self.notesUse = notesUse
+        _confirmingMove = State(initialValue: confirmingMove)
     }
 
     static let subtitle = String(localized: "What you are on, and what Pro adds. Nothing you made is ever removed.")
 
+    /// How far the big card stands in from the edges of the box around it.
+    static let cardInset: CGFloat = 12
+
     var body: some View {
         @Bindable var license = license
+        let use = notesUse()
         let page = PlansPage(entitlement: license.entitlement, stored: license.storedLicense,
-                             period: license.plansPeriod, canAskServer: license.hasServer)
+                             period: license.plansPeriod, canAskServer: license.hasServer,
+                             subscribedBefore: license.hasSubscribedBefore,
+                             notesUse: use.reading, allowanceUntil: use.allowanceUntil)
         return LookPage(String(localized: "Plans"), subtitle: Self.subtitle, moreOptions: $moreOptions) {
             LookGroupLabel("Your plan")
+            // The big card and the switch over it sit inside the "Your plan"
+            // box, inset like its rows, never on its border (review PLAN-24).
             VStack(alignment: .leading, spacing: SettingsLook.rowSpacing) {
                 if page.hero.isYours {
-                    PlanHero(hero: page.hero, current: page.current, press: press)
+                    PlanHero(hero: page.hero, current: page.current, allowance: page.allowance, press: press)
+                        .padding(.horizontal, Self.cardInset)
                 } else {
                     CurrentPlanRow(current: page.current)
                 }
@@ -60,13 +83,22 @@ struct PlansPane: View {
                         PeriodSwitch(period: $license.plansPeriod)
                     }
                     .padding(.top, 6)
+                    .padding(.trailing, Self.cardInset)
                 }
                 if !page.hero.isYours {
-                    PlanHero(hero: page.hero, current: page.current, press: press)
+                    PlanHero(hero: page.hero, current: page.current, allowance: nil, press: press)
+                        .padding(.horizontal, Self.cardInset)
                 }
             }
+            // A key accepted: the offer card becomes "yours" as one change
+            // rather than a different page (motion item 6).
+            .animation(Motion.swap.animation(reduceMotion: reduceMotion), value: page.hero.isYours)
             .settingsAnchor(.plans)
-            underTheCards(aside: page.hero.offer == nil ? nil : String(localized: "Paying opens in your browser."))
+            // Part of the card above it: no hairline between them.
+            underTheCards(aside: page.checkoutAside)
+                .containerValue(\.lookAttached, true)
+            if license.pendingLifetimeCode != nil { lifetimeQuestion }
+            subscriptionDetails(SubscriptionDetails(entitlement: license.entitlement))
             if let heading = page.stepsDownHeading, !page.stepsDown.isEmpty {
                 stepsDown(page, heading: heading)
             }
@@ -75,10 +107,20 @@ struct PlansPane: View {
             if !page.stepsDown.contains(where: { $0.button == .removeKey }) {
                 LookGroupLabel("Key and billing")
                     .padding(.top, 6)
-                keyRows
+                keyRows(returning: page.returning)
             }
             if let problem = license.activationError ?? license.rejection.map(Self.message(for:)) {
-                ProblemCard(sentence: problem)
+                if license.canMoveHere {
+                    ProblemCard(sentence: problem, button: String(localized: "Move it to this Mac")) {
+                        confirmingMove = true
+                    }
+                    if confirmingMove { moveQuestion }
+                } else {
+                    ProblemCard(sentence: problem)
+                }
+            }
+            if let note = license.releaseNote {
+                releaseLine(note)
             }
             if page.canCheckNow { checkRow }
         } more: {
@@ -110,10 +152,12 @@ struct PlansPane: View {
         switch button {
         case .get(let plan):
             buy(plan, license.plansPeriod)
-        case .cancel:
+        case .cancel, .keep:
             NSWorkspace.shared.open(PlanCatalog.manageURL)
         case .removeKey:
             goingFree = true
+        case .enterKey:
+            enteringKey = true
         }
     }
 
@@ -138,32 +182,24 @@ struct PlansPane: View {
     private func underTheCards(aside: String?) -> some View {
         switch license.purchase.stage {
         case .idle:
-            HStack(alignment: .firstTextBaseline) {
-                Button {
-                    NotesComparisonWindowController.shared.show(plan: license.entitlement.plan,
-                                                                showPlans: { [license] in license.showPlans(from: "comparison") })
-                } label: {
-                    HStack(spacing: 3) {
-                        Text("See what each plan writes")
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9, weight: .bold))
-                    }
-                    .font(Theme.chrome(11.5, .semibold))
-                    .foregroundStyle(PlanTag.pro)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .clickable()
+            plainUnderTheCards(aside: aside)
+        case .lapsed:
+            // The checkout was left long ago: the plain offer again, and
+            // one quiet way in for somebody who did pay.
+            plainUnderTheCards(aside: aside)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Paid already? Your key is in your purchase email.")
+                    .font(Theme.chrome(11))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
-                if let aside {
-                    Text(aside)
-                        .font(Theme.chrome(11))
-                        .foregroundStyle(Theme.textTertiary)
-                        .multilineTextAlignment(.trailing)
+                LookButton("Enter a key") {
+                    enteringKey = true
+                    license.purchase.cancel()
                 }
             }
-            .padding(.horizontal, 4)
-            .padding(.top, 2)
+            .padding(.horizontal, Self.cardInset + 4)
+            .padding(.bottom, 10)
         case .waiting:
             flowBox(title: "Finish paying in your browser",
                     detail: "\(flowPlan). Lemon Squeezy charges you and sends the receipt. Your key is emailed to you as well, in case this page doesn't fill itself in.",
@@ -188,11 +224,47 @@ struct PlansPane: View {
             }
         case .activated:
             flowBox(title: "You're on \(license.entitlement.plan.label)",
-                    detail: "Your key is on this Mac, and everything works offline from here.",
-                    waiting: false) {
+                    // What paying changed. That the key works offline is
+                    // in the privacy note below, about the licence check.
+                    detail: license.entitlement.plan == .lifetime
+                        ? "Your key is on this Mac, and Lemon Squeezy has emailed your receipt. From your next call, notes and to-dos are written on this Mac."
+                        : "Your key is on this Mac, and Lemon Squeezy has emailed your receipt. From your next call, notes and to-dos are written online.",
+                    waiting: false, done: true) {
                 LookButton("Done") { license.purchase.cancel() }
             }
         }
+    }
+
+    /// "See what each plan writes", and where paying happens when the page
+    /// offers a plan.
+    private func plainUnderTheCards(aside: String?) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Button {
+                NotesComparisonWindowController.shared.show(plan: license.entitlement.plan,
+                                                            showPlans: { [license] in license.showPlans(from: "comparison") })
+            } label: {
+                HStack(spacing: 3) {
+                    Text("See what each plan writes")
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .bold))
+                }
+                .font(Theme.chrome(11.5, .semibold))
+                .foregroundStyle(PlanTag.pro)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .clickable()
+            Spacer(minLength: 8)
+            if let aside {
+                Text(aside)
+                    .font(Theme.chrome(11))
+                    .foregroundStyle(Theme.textTertiary)
+                    .multilineTextAlignment(.trailing)
+            }
+        }
+        .padding(.horizontal, Self.cardInset + 4)
+        .padding(.top, 2)
+        .padding(.bottom, 10)
     }
 
     /// "Pro, €71.99 a year": what they left to pay for.
@@ -201,11 +273,21 @@ struct PlansPane: View {
     }
 
     private func flowBox<Buttons: View>(title: LocalizedStringKey, detail: LocalizedStringKey, waiting: Bool,
+                                        done: Bool = false,
                                         @ViewBuilder buttons: () -> Buttons) -> some View {
         let row = buttons()
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 if waiting { WaitingDots(tint: Theme.textSecondary) }
+                // The key landed: the waiting dots' place takes a tick that
+                // settles in (motion item 6, "a licence key accepted").
+                if done {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.done)
+                        .accessibilityHidden(true)
+                        .confirmsArrival()
+                }
                 Text(title)
                     .font(Theme.chrome(12, .semibold))
                     .foregroundStyle(Theme.textPrimary)
@@ -220,6 +302,79 @@ struct PlansPane: View {
             }
         }
         .lookRowBox()
+    }
+
+    // MARK: - Your subscription
+
+    /// The address the subscription is under, with a copy button, and
+    /// yearly for somebody paying monthly (`SubscriptionDetails`). Both
+    /// lead to the shop's subscription page, which asks for that address.
+    @ViewBuilder
+    private func subscriptionDetails(_ details: SubscriptionDetails) -> some View {
+        if let email = details.email, let line = details.emailLine {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(line)
+                        .font(Theme.chrome(12))
+                        .foregroundStyle(Theme.textPrimary)
+                        .textSelection(.enabled)
+                    if let note = details.emailNote {
+                        Text(note)
+                            .font(Theme.chrome(11))
+                            .foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 8)
+                LookButton(copiedEmail ? "Copied" : "Copy") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(email, forType: .string)
+                    copiedEmail = true
+                }
+            }
+            .lookRowBox()
+        }
+        if let yearly = details.yearly {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(yearly.title)
+                        .font(Theme.chrome(12))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text(yearly.detail)
+                        .font(Theme.chrome(11))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                LookButton(yearly.button) { NSWorkspace.shared.open(PlanCatalog.manageURL) }
+            }
+            .lookRowBox()
+        }
+    }
+
+    /// A lifetime code arrived over a subscription's key: asked here, in
+    /// place, before the code replaces it (`LifetimeOverSubscription`).
+    private var lifetimeQuestion: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(LifetimeOverSubscription.question)
+                .font(Theme.chrome(12))
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { lifetimeButtons }
+                VStack(alignment: .leading, spacing: 8) { lifetimeButtons }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .lookRowBox()
+    }
+
+    @ViewBuilder
+    private var lifetimeButtons: some View {
+        LookButton("Keep Pro", prominent: true) { license.keepSubscription() }
+            .keyboardShortcut(.cancelAction)
+        LookButton("Use the lifetime code") { Task { await license.useLifetimeCode() } }
+        LookButton("Cancel subscription") { NSWorkspace.shared.open(PlanCatalog.manageURL) }
     }
 
     // MARK: - Change or cancel
@@ -247,7 +402,8 @@ struct PlansPane: View {
                     .font(Theme.chrome(11))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, Self.cardInset + 4)
+                    .padding(.bottom, 10)
             }
         }
     }
@@ -277,7 +433,7 @@ struct PlansPane: View {
     // MARK: - Key and billing
 
     @ViewBuilder
-    private var keyRows: some View {
+    private func keyRows(returning: Bool) -> some View {
         if license.entitlement.license != nil {
             // A licence is in, overdue included: nothing to paste.
             LookRow("Your key is on this Mac", subtitle: String(localized: "Removing it doesn't touch your subscription")) {
@@ -291,6 +447,13 @@ struct PlansPane: View {
             keyField
                 .settingsAnchor(.licenceKey)
             if confirmingRemove { removeQuestion }
+        } else if returning {
+            // Subscribed here before: their key, not a second subscription.
+            LookRow("Subscribed already? Paste your key",
+                    subtitle: String(localized: "It is in your purchase email. Your subscription carries on, on this Mac.")) {
+                LookButton("Enter a key") { enteringKey = true }
+            }
+            .settingsAnchor(.licenceKey)
         } else {
             LookRow("Have a key?", subtitle: String(localized: "It is in your purchase email.")) {
                 LookButton("Enter a key") { enteringKey = true }
@@ -359,10 +522,13 @@ struct PlansPane: View {
         .settingsAnchor(.checkPlan)
     }
 
-    /// Remove, asked about in place rather than in a pop-up.
+    /// Remove, asked about in place rather than in a pop-up. A key the shop
+    /// sold also frees its seat, so it can go on another Mac.
     private var removeQuestion: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Remove the key from this Mac? Your subscription isn't affected, and you can paste the key again at any time.")
+            Text(license.storedLicense?.ref != nil && license.hasServer
+                 ? String(localized: "Remove the key from this Mac? Its seat is freed, so you can paste the key on another Mac. Your subscription isn't affected.")
+                 : String(localized: "Remove the key from this Mac? Your subscription isn't affected, and you can paste the key again at any time."))
                 .font(Theme.chrome(12))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -380,6 +546,49 @@ struct PlansPane: View {
         .lookRowBox()
     }
 
+    /// "Move it to this Mac", asked in place: what happens to the other Mac,
+    /// and the limit, before anything changes.
+    private var moveQuestion: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Move your key to this Mac? The other Mac goes back to Free the next time it checks, and keeps everything made on it. A key can move 3 times in 30 days.")
+                .font(Theme.chrome(12))
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                LookButton(license.isMoving ? "Moving…" : "Move it here", prominent: true) {
+                    Task {
+                        if await license.moveHere() {
+                            draft = ""
+                            enteringKey = false
+                        }
+                        confirmingMove = false
+                    }
+                }
+                .disabled(license.isMoving)
+                LookButton("Not now") { confirmingMove = false }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(license.isMoving)
+                if license.isMoving {
+                    WaitingIndicator(words: String(localized: "Moving your key…"))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .lookRowBox()
+    }
+
+    /// What Remove did about the seat.
+    private func releaseLine(_ note: LicenseModel.ReleaseNote) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if note == .freeing { WaitingDots(tint: Theme.textSecondary) }
+            Text(note.sentence)
+                .font(Theme.chrome(11))
+                .foregroundStyle(note == .freed || note == .freeing ? Theme.textSecondary : Theme.needs)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 4)
+    }
+
     private func activate() {
         Task {
             if await license.apply(draft) {
@@ -394,16 +603,15 @@ struct PlansPane: View {
     @ViewBuilder
     private var moreNotes: some View {
         switch license.entitlement {
-        case .trialing:
-            // What happens AFTERWARDS: the question somebody counting days
-            // is asking.
-            LookGroupLabel("Your trial")
-            LookNote("Your trial started before Airlock had plans, so it runs to its end with everything Pro has. Afterwards you're on Free: Airlock keeps working, and nothing you made is deleted. No card, and nothing to cancel.")
         case .overdue(let licence) where licence.ref != nil:
-            // No invented payment link: the shop's subscription page is
-            // where a card is changed.
+            // What is known: the Mac couldn't reach the licence server. No
+            // invented payment link: the shop's subscription page is where a
+            // card is changed.
+            LookGroupLabel("Your subscription")
+            LookNote("Airlock checks your subscription with the licence server around each renewal, and couldn't reach it lately: you may be offline, a network may block it, or this Mac's clock may be wrong. Press Check now once you're online. If your card changed, update it under Manage subscription. Not sure? Write to hello@useairlock.app.")
+        case .licensed(let licence) where licence.status == .pastDue, .grace(let licence) where licence.status == .pastDue:
             LookGroupLabel("Your payment")
-            LookNote("Airlock hasn't been able to confirm your last payment. Update your card under Manage subscription; this clears itself the next time Airlock reaches the licence server. Not sure how? Write to hello@useairlock.app.")
+            LookNote("The shop couldn't take your last payment and will try the card again. Update it under Manage subscription. Airlock keeps working meanwhile.")
         default:
             EmptyView()
         }
@@ -411,7 +619,7 @@ struct PlansPane: View {
         LookNote(Self.pitch)
         if license.entitlement.license != nil {
             LookGroupLabel("Your key")
-            LookNote("Remove takes the key off this Mac only; the subscription itself is untouched. One key covers one Mac; to move it, write to hello@useairlock.app.")
+            LookNote("One key covers one Mac. To move it, paste the key on the new Mac and choose Move it to this Mac, or press Remove here first. Either way the subscription itself is untouched. A key can move 3 times in 30 days; more than that, write to hello@useairlock.app.")
         }
         LookGroupLabel("Privacy")
         LookNote(Self.privacy)
@@ -430,7 +638,7 @@ struct PlansPane: View {
         case .otherMachine:
             // Not an accusation: one key covers one Mac, and the way out is
             // stated rather than left to support.
-            return String(localized: "This key is already set up on another Mac. One key covers one Mac. To move it here, write to hello@useairlock.app, or subscribe again for this Mac.")
+            return String(localized: "This key is already set up on another Mac. One key covers one Mac. To move it here, paste the licence key from your purchase email instead, and choose Move it to this Mac.")
         case .malformed:
             return String(localized: "That doesn't look like a licence key. Copy the whole line from your purchase email.")
         case .signature:
@@ -449,9 +657,7 @@ private struct CurrentPlanRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
-            // An old trial is the one state titled other than its plan
-            // ("Pro trial"), and it is counting down.
-            Image(systemName: current.title == current.plan.label ? "checkmark.seal.fill" : "clock")
+            Image(systemName: "checkmark.seal.fill")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.textSecondary)
                 .frame(width: 18)
@@ -519,8 +725,11 @@ private struct PeriodSwitch: View {
 /// Pro on offer, or the plan somebody pays for. One look for both, so the
 /// card somebody bought is the card they find afterwards.
 private struct PlanHero: View {
+    @Environment(LicenseModel.self) private var license
     let hero: PlansPage.Hero
     let current: PlansPage.Current
+    /// A Pro subscriber's online notes this month, under what the plan adds.
+    let allowance: PlansPage.Allowance?
     let press: (PlansPage.Button) -> Void
 
     var body: some View {
@@ -542,6 +751,10 @@ private struct PlanHero: View {
                 FeatureTile(feature: feature, tint: tint, ink: PlanTag.text(hero.plan))
             }
             .padding(.top, 14)
+            if let allowance {
+                AllowanceMeter(allowance: allowance, tint: tint)
+                    .padding(.top, 14)
+            }
             Rectangle()
                 .fill(tint.opacity(0.20))
                 .frame(height: 1)
@@ -581,8 +794,15 @@ private struct PlanHero: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                OfferButton(button: offer.button, width: 120, tall: true) {
-                    press(offer.button)
+                VStack(alignment: .trailing, spacing: 6) {
+                    OfferButton(button: offer.button, width: 120, tall: true) {
+                        press(offer.button)
+                    }
+                    // Subscribed before: a new checkout is still there,
+                    // smaller, for somebody who wants a second one.
+                    if let secondary = offer.secondary {
+                        LookButton(secondary.title) { press(secondary) }
+                    }
                 }
             }
         } else {
@@ -597,12 +817,20 @@ private struct PlanHero: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // Couldn't check: asking again is the likeliest fix, so it
+                // comes first; the card is second.
+                if current.checksFirst {
+                    LookButton(license.isCheckingPlan ? "Checking…" : "Check now", prominent: true) {
+                        Task { await license.checkPlanNow() }
+                    }
+                    .disabled(license.isCheckingPlan)
+                }
                 if current.manages { ManageButton() }
             }
         }
     }
 
-    /// "€3.99 a month · renews on 15 November". A payment that didn't go
+    /// "€7.99 a month · renews on 15 November". A payment that didn't go
     /// through is said in amber, and never as a lock.
     @ViewBuilder
     private var status: some View {
@@ -627,6 +855,40 @@ private struct PlanHero: View {
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// "Online notes this month: 62% used · back on 1 January" over a thin bar,
+/// and what the plan gives under it. With nothing known of this month yet,
+/// only what the plan gives.
+private struct AllowanceMeter: View {
+    let allowance: PlansPage.Allowance
+    let tint: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let used = allowance.used, let line = allowance.usedLine {
+                Text(line)
+                    .font(Theme.chrome(11.5, .medium))
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(tint.opacity(0.18))
+                        Capsule().fill(used >= 1 ? Theme.needs : tint)
+                            .frame(width: max(used > 0 ? 4 : 0, proxy.size.width * used))
+                    }
+                }
+                .frame(height: 5)
+                .accessibilityHidden(true)
+            }
+            Text(allowance.promise)
+                .font(Theme.chrome(10.5))
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -775,8 +1037,9 @@ private struct StepDownRow: View {
     private var symbol: String {
         switch step.button {
         case .cancel: "calendar"
-        case .removeKey: "key"
+        case .removeKey, .enterKey: "key"
         case .get: "crown"
+        case .keep: "arrow.uturn.backward"
         }
     }
 }

@@ -166,9 +166,9 @@ final class UpgradeReminderTests: XCTestCase {
         }
         XCTAssertEqual(month.title(timeZone: calendar.timeZone), "Your October on Free")
         XCTAssertEqual(month.lines.map(\.count), [2])
-        XCTAssertEqual(month.lines.map(\.label), ["calls had notes stop at 60 minutes"])
+        XCTAssertEqual(month.lines.map(\.label), ["calls went past Free's 60 minutes"])
         XCTAssertEqual(FreeMonth(month: day(10, 1, 0), callsStopped: 1).lines.map(\.label),
-                       ["call had notes stop at 60 minutes"])
+                       ["call went past Free's 60 minutes"])
         reminders.shown(.monthlyRecap(month), now: day(11, 1, 9))
         reminders.answered()
         XCTAssertNil(due(reminders, at: day(11, 2, 9)), "once a month")
@@ -313,7 +313,38 @@ final class UpgradeReminderTests: XCTestCase {
         XCTAssertEqual(october.notNowHint, "“Not now” hides this for 14 days")
         XCTAssertNil(UpgradeReminder.firstWeek(uses: [.callNotes]).notNowHint, "it never comes back anyway")
         XCTAssertNil(october.message, "the recap is its lines")
-        XCTAssertEqual(UpgradeReminder.recapClosing, "Pro would have kept all of it.")
+    }
+
+    /// The recap shows the month after, and a kept rest lasts a week, so it
+    /// says what Pro can still open, if anything (review PLAN-15).
+    func testTheRecapSaysWhatProCanStillOpen() {
+        let gb = Locale(identifier: "en_GB")
+        let tz = calendar.timeZone
+        func closing(_ month: FreeMonth, at now: Date) -> String {
+            month.closing(now: now, locale: gb, timeZone: tz)
+        }
+        let nov1 = day(11, 1, 11)
+        XCTAssertEqual(closing(FreeMonth(month: day(10, 1), callsStopped: 3), at: nov1),
+                       "Next time, Pro keeps the whole call.", "nothing kept, or months counted before")
+        XCTAssertEqual(closing(FreeMonth(month: day(10, 1), callsStopped: 3, keptUntil: [day(10, 10), day(10, 20)]),
+                               at: nov1),
+                       "Next time, Pro keeps the whole call.", "all gone by now")
+        XCTAssertEqual(closing(FreeMonth(month: day(10, 1), callsStopped: 1, keptUntil: [day(11, 3)]), at: nov1),
+                       "Pro can still open the rest of it, until Tuesday 3 November.")
+        XCTAssertEqual(closing(FreeMonth(month: day(10, 1), callsStopped: 3,
+                                         keptUntil: [day(10, 10), day(11, 4)]), at: nov1),
+                       "Pro can still open the rest of one of them, until Wednesday 4 November.")
+        XCTAssertEqual(closing(FreeMonth(month: day(10, 1), callsStopped: 3,
+                                         keptUntil: [day(11, 6), day(11, 3)]), at: nov1),
+                       "Pro can still open the rest of 2 of them. The first goes on Tuesday 3 November.")
+    }
+
+    func testAKeptRestIsCountedWithItsMonth() {
+        var reminders = UpgradeReminders()
+        reminders.notesStopped(now: day(10, 28), keptUntil: day(11, 4), calendar: calendar)
+        reminders.notesStopped(now: day(10, 29), calendar: calendar)
+        XCTAssertEqual(reminders.thisMonth?.callsStopped, 2)
+        XCTAssertEqual(reminders.thisMonth?.keptUntil, [day(11, 4)])
     }
 
     func testKeptAcrossALaunch() throws {

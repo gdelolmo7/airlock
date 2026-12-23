@@ -439,10 +439,11 @@ final class GateQueueBridgeTests: XCTestCase {
         try store.add("Bash(npm publish*)", kind: .deny, projectRoot: cwd)
 
         // What the app does on "Always": write the rule the card showed, THEN
-        // tell the bridge.
+        // tell the bridge. "Wider" picked on the card: the default for
+        // `npm test` is the exact command, and `npm *` is offered beside it.
         let requested = await recorder.requests()
         let card = try XCTUnwrap(requested.first)
-        let rule = RuleGeneralizer.recommended(for: card).text
+        let rule = try XCTUnwrap(RuleGeneralizer.candidates(for: card).last).text
         XCTAssertEqual(rule, "Bash(npm *)")
         try store.appendAllowRule(rule, projectRoot: cwd)
         await rig.bridge.resolve(sessionID: "q", requestID: ids[0], decision: .alwaysAllow)

@@ -14,11 +14,14 @@ import CoreGraphics
 /// where anybody looks for it.
 ///
 /// **Order is not arbitrary.** macOS shows one TCC dialog at a time, so the two
-/// that genuinely wait for an answer go first and are awaited. The two that
-/// return before the user has decided go last, and Accessibility goes last of
-/// all because its dialog is the only one that navigates away to System
-/// Settings — anything queued behind it would be answered in a window the user
-/// has already left.
+/// that genuinely wait for an answer go first and are awaited. Input
+/// Monitoring returns before the user has decided, so it goes last.
+///
+/// **Accessibility is not in it** (the owner's call, 2026-12-16: offered,
+/// never pushed). Its macOS dialog reads like a security alarm, dictation
+/// works without it, and setup never asks for it. The page's brightest button
+/// raised it anyway for anyone who had not granted it. It is asked for only
+/// from its own row on the Permissions page, and where a feature needs it.
 ///
 /// **This does not violate "never asks on launch".** That rule is about
 /// unprompted prompts; this is a button, pressed deliberately, by somebody who
@@ -45,7 +48,7 @@ enum PermissionSweep {
     /// the very prompt the row is describing. It asks on first use and says so.
     static func steps(dictation: DictationModel,
                       calendar: CalendarWidgetModel) -> [Step] {
-        var steps: [Step] = [
+        [
             // Waits for the answer.
             Step(name: String(localized: "Microphone"),
                  isSatisfied: { AVAudioApplication.shared.recordPermission == .granted },
@@ -63,11 +66,6 @@ enum PermissionSweep {
                  },
                  ask: { dictation.requestInputMonitoring() }),
         ]
-        // Last: its dialog offers System Settings and takes focus away.
-        steps.append(Step(name: String(localized: "Accessibility"),
-                          isSatisfied: { TypeService.isTrusted },
-                          ask: { PasteService.requestTrust() }))
-        return steps
     }
 
     /// Run the sweep. Returns the names of everything still missing afterwards,
@@ -77,11 +75,11 @@ enum PermissionSweep {
                     calendar: CalendarWidgetModel) async -> [String] {
         for step in steps(dictation: dictation, calendar: calendar) where !step.isSatisfied() {
             await step.ask()
-            // A beat between asks. The last two return before the user has
-            // answered, so without it their dialogs can land on screen together
-            // — two permission requests at once reads as an app grabbing for
-            // everything, which is the impression this button most needs to
-            // avoid.
+            // A beat between asks. Input Monitoring returns before the user
+            // has answered, so without it a dialog can land on screen beside
+            // another — two permission requests at once reads as an app
+            // grabbing for everything, which is the impression this button
+            // most needs to avoid.
             try? await Task.sleep(for: .milliseconds(400))
         }
         return steps(dictation: dictation, calendar: calendar)

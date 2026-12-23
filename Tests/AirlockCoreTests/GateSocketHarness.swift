@@ -32,14 +32,26 @@ enum GateSocket {
         }
     }
 
-    static func rig(policyYAML: String = "", holdLimit: TimeInterval = BridgeServer.longestHold) throws -> Rig {
+    /// `claudeSettings` puts a Claude settings file in a home of the rig's
+    /// own and has the bridge read it, as the app reads the real one; nil
+    /// reads no agent settings at all.
+    static func rig(policyYAML: String = "", holdLimit: TimeInterval = BridgeServer.longestHold,
+                    claudeSettings: String? = nil) throws -> Rig {
         let scratch = TestScratch("an-gates")
         let project = scratch.folder("project")
         let globalPolicy = scratch.file("policy.yaml")
         try policyYAML.write(to: globalPolicy, atomically: true, encoding: .utf8)
+        var agentSettings: AgentSettingsLocations?
+        if let claudeSettings {
+            let home = scratch.folder("home")
+            let folder = scratch.folder("home/.claude")
+            try claudeSettings.write(to: folder.appendingPathComponent("settings.json"), atomically: true, encoding: .utf8)
+            agentSettings = AgentSettingsLocations(home: home, managedFolder: nil)
+        }
         let path = scratch.socket()
         let bridge = BridgeServer(registry: .shared, path: path,
                                   policy: PolicyEngine(store: PolicyStore(globalFileURL: globalPolicy)),
+                                  agentSettings: agentSettings,
                                   holdLimit: holdLimit)
         return Rig(bridge: bridge, path: path, globalPolicy: globalPolicy, project: project, scratch: scratch)
     }
@@ -69,11 +81,13 @@ enum GateSocket {
     }
 
     /// A hook that sends its gate and goes away without waiting for a reply.
+    /// (The client now waits a beat for an acknowledgement even when it wants
+    /// no directive; a held gate never gets one, so the beat is kept short.)
     static func dyingHook(_ payload: HookPayload, path: String) async {
         _ = await Task.detached {
             try? UnixSocketClient.send(path: path,
                                        envelopes: [.hello(protocolVersion: 1), .hookPayload(payload)],
-                                       awaitDirective: false, timeout: 2)
+                                       awaitDirective: false, timeout: 0.2)
         }.value
     }
 

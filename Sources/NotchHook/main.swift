@@ -14,12 +14,16 @@ func argument(_ name: String) -> String? {
     return args[i + 1]
 }
 
-/// One `ps` snapshot yields both enrichments: our controlling TTY (inherited
-/// from the agent even though our stdio is piped) and the agent's PID, found
-/// by walking our parent chain for a process the integration recognizes.
+/// One reading of our own parent chain yields all three enrichments: our
+/// controlling TTY (inherited from the agent even though our stdio is piped),
+/// the agent's PID, found by walking the chain for a process the integration
+/// recognizes, and the app hosting it. Read from the kernel for just those few
+/// processes (`ProcessSnapshot.lineage`), not by running `ps` over every
+/// process on the Mac, which cost about a tenth of a second on every event
+/// (AGT-23).
 func processEnrichment(integration: (any AgentIntegration)?) -> (tty: String?, agentPID: Int32?, hostApp: String?) {
-    guard let snapshot = ProcessSnapshot.capture() else { return (nil, nil, nil) }
     let selfPID = Int32(ProcessInfo.processInfo.processIdentifier)
+    guard let snapshot = ProcessSnapshot.lineage(of: selfPID) else { return (nil, nil, nil) }
     let tty = snapshot.entry(selfPID)?.tty
     let agent = integration.flatMap { integration in
         snapshot.ancestor(of: selfPID) { integration.matchesProcess(command: $0.command) }
@@ -27,17 +31,10 @@ func processEnrichment(integration: (any AgentIntegration)?) -> (tty: String?, a
     return (tty ?? agent?.tty, agent?.pid, HostApp.name(above: selfPID, in: snapshot))
 }
 
-/// A terminal names itself; an app that hosts agents itself does not, so it
-/// is read from the processes above us (`HostApp`).
+/// Where the session lives: tmux when inside it, else iTerm or Terminal by
+/// name, else the app above us in the process tree (`TerminalDetection`).
 func detectTerminal(tty: String?, hostApp: String?) -> TerminalInfo {
-    let env = ProcessInfo.processInfo.environment
-    let app = env["TERM_PROGRAM"] ?? hostApp ?? HostApp.unknown
-    return TerminalInfo(
-        app: app,
-        tty: tty ?? env["TTY"],
-        sessionID: env["ITERM_SESSION_ID"] ?? env["TMUX_PANE"],
-        windowTitle: nil
-    )
+    TerminalDetection.detect(environment: ProcessInfo.processInfo.environment, tty: tty, hostApp: hostApp)
 }
 
 // Every stdin and stdout call below is the throwing kind. The legacy
@@ -68,6 +65,11 @@ do {
     // printed. No stdin at all is still an empty payload, as it always was.
     let payload = try FileHandle.standardInput.readToEnd() ?? Data()
 
+    // No app listening: nothing to tell, so nothing to look up either. The
+    // agent goes straight on, as it does when the connect below fails.
+    let socketPath = SocketPath.default()
+    guard FileManager.default.fileExists(atPath: socketPath) else { exit(0) }
+
     let integration = AgentRegistry.shared.integration(source: source)
     let wantsDirective = integration?.isBlocking(eventName: eventName) ?? false
 
@@ -87,12 +89,14 @@ do {
     )
 
     let directive = try UnixSocketClient.send(
-        path: SocketPath.default(),
+        path: socketPath,
         envelopes: [.hello(protocolVersion: BridgeEnvelope.protocolVersion), .hookPayload(hookPayload)],
         awaitDirective: wantsDirective,
-        // 24h for a permission gate; a short beat otherwise so a non-blocking
-        // hook returns almost instantly.
-        timeout: wantsDirective ? HookDirective.blockingWait : 2
+        // 24h for a permission gate. Otherwise a short beat for the app's
+        // acknowledgement: the app checks who connected while we are still
+        // running (`PeerRequirement`), so we stay until it has, and never
+        // longer than this if it is slow.
+        timeout: wantsDirective ? HookDirective.blockingWait : 1
     )
 
     if let directive, let output = integration?.directiveOutput(for: directive, eventName: eventName, payload: payload) {

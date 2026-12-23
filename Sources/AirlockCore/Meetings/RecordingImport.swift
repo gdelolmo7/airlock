@@ -23,6 +23,39 @@ public enum RecordingImport {
         "flac", "opus", "ogg", "oga", "amr", "3gp",
     ]
 
+    /// What the "Add a recording" file picker says, and its button.
+    public struct Picker: Equatable, Sendable {
+        public let message: String
+        public let prompt: String
+    }
+
+    /// The picker follows where this Mac's notes would go, as the line under
+    /// "Take notes" does (`NotesPlace.offerLine`). It used to say "nothing
+    /// leaves your Mac" on every plan, and on Pro the recording's words go
+    /// online to write the notes (review CALL-01). With the person's own
+    /// Anthropic key saved they go there first, on every plan. Where nothing
+    /// writes notes (Free), the button says what comes back: a transcript.
+    public static func picker(place: NotesPlace, ownKey: Bool) -> Picker {
+        // `place` says so too once it knows of the key (`NotesPlace.ownKey`).
+        if ownKey || place == .ownKey {
+            return Picker(message: String(localized: "Pick a recording to get notes from. The file stays where it is. Its words go from this Mac to Anthropic with your own key to write the notes; no audio leaves your Mac."),
+                          prompt: String(localized: "Get Notes"))
+        }
+        switch place {
+        case .ownKey:
+            return picker(place: .online, ownKey: true)
+        case .online:
+            return Picker(message: String(localized: "Pick a recording to get notes from. The file stays where it is. Its words go online to write the notes, and nothing said is kept there; no audio leaves your Mac."),
+                          prompt: String(localized: "Get Notes"))
+        case .mac:
+            return Picker(message: String(localized: "Pick a recording to get notes from. The file stays where it is, and nothing leaves your Mac."),
+                          prompt: String(localized: "Get Notes"))
+        case .needsAppleIntelligence, .transcriptOnly:
+            return Picker(message: String(localized: "Pick a recording to get its transcript. The file stays where it is, and nothing leaves your Mac."),
+                          prompt: String(localized: "Get Transcript"))
+        }
+    }
+
     /// Whether `url` names a sound file this takes, by its extension.
     public static func isSound(_ url: URL) -> Bool {
         soundExtensions.contains(url.pathExtension.lowercased())

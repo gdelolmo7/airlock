@@ -37,6 +37,23 @@ public enum ClipboardLimits {
         byteCount <= maximumImageBytes
     }
 
+    /// The most an unpacked bitmap (TIFF) may weigh before it is turned
+    /// into a PNG. Its size says little about the PNG's: a 6K screenshot is
+    /// an 80 MB TIFF and a 10 MB PNG, so the PNG is what `acceptsImage`
+    /// judges. Past this, though, the picture is refused unread rather than
+    /// decoded only to be thrown away (review WID-13).
+    public static let maximumUnpackedPictureBytes = 12 * maximumImageBytes
+
+    /// Whether a picture of `byteCount` bytes, in the form it came in, is
+    /// worth reading at all. Read BEFORE any decoding, as text's size is
+    /// read before hashing.
+    public static func acceptsPictureSource(byteCount: Int, keepsBytes: Bool, isTIFF: Bool) -> Bool {
+        // Kept as it came: its size now is its size saved. A JPEG becomes a
+        // PNG, which is larger, so past the cap as a JPEG is past it anyway.
+        if keepsBytes || !isTIFF { return acceptsImage(byteCount: byteCount) }
+        return byteCount <= maximumUnpackedPictureBytes
+    }
+
     /// Human-readable, for the skip reason shown in Settings.
     public static func describe(bytes: Int) -> String {
         let formatter = ByteCountFormatter()

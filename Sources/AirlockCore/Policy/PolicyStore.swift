@@ -58,6 +58,66 @@ public struct PolicyStore: Sendable {
             .appendingPathComponent(".airlock/policy.yaml")
     }
 
+    /// One of the files a project's rules are read from, in the order the
+    /// engine reads them: the Everywhere file, your own file for the project,
+    /// then the one the project carries in its own folder.
+    public enum RuleFile: Sendable, Equatable {
+        case everywhere(URL)
+        case yoursForProject(URL)
+        /// `<project>/.airlock/policy.yaml`: only its deny rules count.
+        case projectFolder(URL)
+
+        public var url: URL {
+            switch self {
+            case .everywhere(let url), .yoursForProject(let url), .projectFolder(let url): return url
+            }
+        }
+    }
+
+    /// Every file `load(projectRoot:)` reads, in its order.
+    public func ruleFiles(projectRoot: String?) -> [RuleFile] {
+        var files: [RuleFile] = [.everywhere(globalFileURL)]
+        guard let projectRoot else { return files }
+        files.append(.yoursForProject(projectFileURL(projectRoot: projectRoot)))
+        let repositoryFile = repositoryFileURL(projectRoot: projectRoot)
+        if repositoryFile.standardizedFileURL != globalFileURL.standardizedFileURL {
+            files.append(.projectFolder(repositoryFile))
+        }
+        return files
+    }
+
+    /// The file whose deny rule refuses this request: the first one in the
+    /// engine's order, so it names the same rule `PolicyEngine` reports. Nil
+    /// when nothing denies it.
+    public func denyingFile(for request: PermissionRequest, projectRoot: String?) -> RuleFile? {
+        ruleFiles(projectRoot: projectRoot).first { file in
+            load(fileAt: file.url).policy.deny.contains { $0.denies(request) }
+        }
+    }
+
+    /// What a project's own folder says, as the Rules pane shows it.
+    public struct ProjectFolderRules: Sendable, Equatable {
+        public var path: String
+        /// In force: they are merged in after everything else.
+        public var deny: [PolicyRule]
+        /// Written in the file and ignored, so the pane can say so rather
+        /// than leave somebody wondering why they don't run.
+        public var ignoredAllow: [PolicyRule]
+        /// The file didn't parse, so none of it is in force.
+        public var problems: [String]
+    }
+
+    /// The rules a project carries in its own folder, or nil when it carries
+    /// none (no file, or the folder is the one the Everywhere file is in).
+    public func projectFolderRules(projectRoot: String) -> ProjectFolderRules? {
+        guard let file = ruleFiles(projectRoot: projectRoot).last,
+              case .projectFolder(let url) = file,
+              FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let result = load(fileAt: url)
+        return ProjectFolderRules(path: url.path, deny: result.policy.deny,
+                                  ignoredAllow: result.policy.allow, problems: result.problems)
+    }
+
     // MARK: - Load
 
     public struct LoadResult: Sendable {
@@ -126,13 +186,19 @@ public struct PolicyStore: Sendable {
         try add(ruleText, kind: .allow, projectRoot: projectRoot)
     }
 
-    /// Add a rule to either list. Creates the file from its template if missing,
-    /// so the first rule you write from Settings lands in a documented file
-    /// rather than a bare fragment.
+    /// Add a rule to either list. Creates the file if missing, documented but
+    /// holding no rules, so the first rule you write lands in a file that
+    /// explains itself rather than a bare fragment.
+    ///
+    /// **Only the rule you added.** The new Everywhere file used to be the
+    /// starter file, so whoever added one rule — from Settings, or "Always" in
+    /// a session with no folder — also got `Read`, `Glob`, `Grep` and four
+    /// git rules running without asking, unseen. The starter rules are now
+    /// only what "Create starter rules" writes, and that button lists them.
     @discardableResult
     public func add(_ ruleText: String, kind: PolicyRuleKind, projectRoot: String? = nil) throws -> Bool {
         let url = projectRoot.map { projectFileURL(projectRoot: $0) } ?? globalFileURL
-        try ensureFile(at: url, template: projectRoot == nil ? Self.globalTemplate : Self.projectTemplate)
+        try ensureFile(at: url, template: projectRoot == nil ? Self.globalEmptyTemplate : Self.projectTemplate)
 
         var document = PolicyDocument(try String(contentsOf: url, encoding: .utf8))
         guard document.insert(ruleText, into: kind) else { return false }
@@ -218,6 +284,37 @@ public struct PolicyStore: Sendable {
       # - Bash(*production*)
 
     """
+
+    /// The Everywhere file with its explanations and none of the starter
+    /// rules: what adding the first rule creates. See `add`.
+    public static let globalEmptyTemplate = """
+    # Airlock policy
+    #
+    # The notch consults this file before interrupting you:
+    #   deny rules   → auto-denied (the agent is told which rule)
+    #   risk floor   → always asks, even if allowed (rm -rf, sudo, force push, …)
+    #   allow rules  → auto-approved silently
+    #   no match     → the notch asks you
+    #
+    # Rule syntax:  Tool            any use of the tool
+    #               Tool(pattern)   glob on the command (Bash) or file path
+    version: 1
+
+    # Auto-defer to the agent's own prompt after this many seconds (0 = never).
+    ask_timeout: 300
+
+    allow:
+
+    deny:
+
+    """
+
+    /// The allow rules "Create starter rules" adds to the Everywhere file,
+    /// read from the template itself so the list Settings shows cannot drift
+    /// from what is written.
+    public static var starterAllowRules: [String] {
+        ((try? PolicyParser.parse(globalTemplate))?.allow ?? []).map(\.text)
+    }
 
     public static let projectTemplate = """
     # Your Airlock rules for one project, merged over ~/.airlock/policy.yaml.

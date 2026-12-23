@@ -475,8 +475,11 @@ extension MeetingFiles {
         } else if notes != nil, let writer, writer.place == .mac, writer.why == .allowanceUsed {
             lines += ["_\(allowanceUsedMacLine(backOn: writer.backOn, locale: locale, timeZone: timeZone))_", ""]
         }
+        if notes != nil, writer?.freeTry == true {
+            lines += ["_\(freeTryLine)_", ""]
+        }
         if let listened = record.stoppedAtLimit {
-            lines += ["_\(coverLine(listened, of: record.endedAt?.timeIntervalSince(record.startedAt)))_", ""]
+            lines += ["_\(coverLine(listened, of: record.endedAt?.timeIntervalSince(record.startedAt), transcript: notes == nil))_", ""]
         }
         if let writtenFrom { lines += ["_\(writtenFrom)_", ""] }
         // Why the person's own Claude key didn't write them, when it was
@@ -498,8 +501,13 @@ extension MeetingFiles {
                 lines += [MeetingNotes.tooLittle, ""]
             } else if let said = titleOnlyLines(writer) ?? noModelLines(noModel, writer: writer) {
                 lines += [said.headline, said.detail + " " + transcriptLine, ""]
+            } else if unavailableReason == nil,
+                      waitingLine(for: writer, locale: locale, timeZone: timeZone) != nil {
+                // Still to be written online: not "no summary this time"
+                // under a line that promises them.
+                lines += [notesWillAppear, transcriptLine, ""]
             } else {
-                lines += ["No summary this time\(unavailableReason.map { ": \($0)" } ?? ".")",
+                lines += ["\(noSummary)\(unavailableReason.map { ": \($0)" } ?? ".")",
                           transcriptLine, ""]
             }
         }
@@ -600,16 +608,41 @@ extension MeetingFiles {
     /// Under the date of notes a plan's limit stopped
     /// (`MeetingRecord.stoppedAtLimit`): "These notes cover the first 60
     /// minutes of a 72-minute call." The call's length only when it is known
-    /// and a whole minute longer.
-    public static func coverLine(_ listened: TimeInterval, of call: TimeInterval? = nil) -> String {
+    /// and a whole minute longer. On a page without notes (`transcript`),
+    /// as every Free page is since 2026-12-18, it is the transcript that
+    /// covers them: "The transcript covers the first 60 minutes…".
+    public static func coverLine(_ listened: TimeInterval, of call: TimeInterval? = nil,
+                                 transcript: Bool = false) -> String {
+        let lead = transcript ? transcriptCoverLead : coverLead
         let minutes = max(1, Int((listened / 60).rounded()))
         let first = minutes == 1 ? "minute" : "\(minutes) minutes"
-        guard let call, Int((call / 60).rounded()) > minutes else { return coverLead + first + "." }
-        return coverLead + first + " of a \(Int((call / 60).rounded()))-minute call."
+        guard let call, Int((call / 60).rounded()) > minutes else { return lead + first + "." }
+        return lead + first + " of a \(Int((call / 60).rounded()))-minute call."
     }
 
     /// How `coverLine` begins, which the window looks for.
     public static let coverLead = "These notes cover the first "
+    /// The same on a page without notes.
+    public static let transcriptCoverLead = "The transcript covers the first "
+    /// Whether a page's line is the cover line, either way.
+    public static func saysCover(_ text: String) -> Bool {
+        text.hasPrefix(coverLead) || text.hasPrefix(transcriptCoverLead)
+    }
+
+    /// `page` without its cover line, and the blank line after it: for a
+    /// call a paid plan opened whole (`MeetingRecord.unlock`), whose page
+    /// would otherwise go on saying it covers the first 60 minutes. Either
+    /// wording: a Free page says the transcript covers them.
+    public static func withoutCoverLine(_ page: String) -> String {
+        guard let start = page.range(of: "_\(coverLead)") ?? page.range(of: "_\(transcriptCoverLead)"),
+              start.lowerBound == page.startIndex || page[page.index(before: start.lowerBound)] == "\n",
+              let end = page.range(of: "_\n\n", range: start.upperBound..<page.endIndex)
+                ?? page.range(of: "_\n", range: start.upperBound..<page.endIndex)
+        else { return page }
+        var page = page
+        page.removeSubrange(start.lowerBound..<end.upperBound)
+        return page
+    }
 
     /// Said after the day online notes came back, on pages Plus wrote before
     /// Pro was the only plan. Never written now; kept so those pages still
@@ -640,7 +673,8 @@ extension MeetingFiles {
     public static let macCantWriteNotes = "This Mac can't write notes itself. Plus writes them online, on any Mac."
 
     /// The first line of a page without notes on a plan that has none
-    /// written: Free, and a paid plan whose payment is late.
+    /// written: Free. (Pro whose payment can't be confirmed waits for its
+    /// notes instead, `noNotesPaymentLine`.)
     public static let notesOnPro = "Notes and to-dos are on Pro."
     /// The line after it.
     public static let notesOnProDetail =
@@ -650,6 +684,12 @@ extension MeetingFiles {
     static let earlierNotesOnPlus = "Notes and to-dos are on Plus."
     static let earlierNotesOnPlusDetail =
         "Airlock kept the transcript and gave the call a title. Plus writes notes and to-dos online, on any Mac."
+    /// The first line of a page without notes on Pro whose payment is late
+    /// (`PlanSnapshot.paymentLate`): they are on Pro already, so it says
+    /// what stopped and until when, and sells nothing.
+    public static let notesPausedForPayment = "Call notes are paused until your payment goes through."
+    /// The line after it.
+    public static let notesPausedForPaymentDetail = "Airlock kept the transcript and gave the call a title."
     /// Whether a page's line is the one that says notes are on Pro, as
     /// written now or before Plus went.
     static func saysNotesOnPro(_ text: String) -> Bool {
@@ -660,20 +700,34 @@ extension MeetingFiles {
     /// is switched off in Settings.
     public static let notesOnlineOff = "Notes are written online, and that's switched off in Settings."
     /// The line after it.
-    public static let notesOnlineOffDetail = "Switch on Write notes online in Settings › Voice to get notes and to-dos."
+    public static let notesOnlineOffDetail = "Switch on Write notes online in Settings › Meeting notes to get notes and to-dos."
+    /// The same line on pages written while that page was called Voice:
+    /// shown naming the page as it is now (`MeetingNotesShown`).
+    static let earlierNotesOnlineOffDetail = "Switch on Write notes online in Settings › Voice to get notes and to-dos."
+
+    /// The first line of a page without notes because the call was too
+    /// long to send for notes online (`CloudNotes.promptLimit`, 390,000
+    /// characters: about 5 hours of talk, a little more when it is slow).
+    public static let callTooLong = "This call is too long for online notes."
+    /// The line after it.
+    public static let callTooLongDetail =
+        "They take calls of up to about 5 hours. Airlock kept the whole transcript and gave the call a title."
 
     /// What a page without notes says when nothing was going to write them:
-    /// a plan that has none, or "Write notes online" switched off. Nil
-    /// otherwise, and on Lifetime, whose Mac writes them
-    /// (`PlanLimits.writesNotesOnMac`): its page says why the Mac didn't.
+    /// a plan that has none, "Write notes online" switched off, or a call
+    /// too long to send. Nil otherwise, and on Lifetime, whose Mac writes
+    /// them (`PlanLimits.writesNotesOnMac`): its page says why the Mac didn't.
     public static func titleOnlyLines(_ writer: MeetingNotesWriter?) -> (headline: String, detail: String)? {
         guard let writer, writer.place == .mac, writer.noNotesYet == nil,
               writer.plan?.limits.writesNotesOnMac != true else { return nil }
         switch writer.why {
         case .plan:
+            if writer.plan?.paymentLate == true { return (notesPausedForPayment, notesPausedForPaymentDetail) }
             return (notesOnPro, notesOnProDetail)
         case .setting:
             return (notesOnlineOff, notesOnlineOffDetail)
+        case .tooLong:
+            return (callTooLong, callTooLongDetail)
         default:
             return nil
         }
@@ -696,6 +750,12 @@ extension MeetingFiles {
     public static let offlineLine =
         "Written on this Mac while offline. They'll be improved once you're back online."
 
+    /// Under the date of a Free call's page whose notes were its Mac's one
+    /// free try of Pro's notes (`FreeNotesTry`, `MeetingNotesWriter.freeTry`).
+    /// The window draws it as a notice with "Get Pro".
+    public static let freeTryLine =
+        "These notes were your one free try of Pro notes. Pro writes them for every call."
+
     /// How every line under the date of a page with no notes yet begins, on
     /// a Mac that can't write them (`MeetingNotesWriter.noNotesYet`).
     public static let noNotesYet = "No notes yet."
@@ -706,6 +766,12 @@ extension MeetingFiles {
     /// Writing them online didn't work; tried again (`CloudNotesRedo.retryWaits`).
     public static let noNotesFailedLine = noNotesYet
         + " The online notes service didn't answer, so Airlock will try again later."
+
+    /// Pro whose payment Airlock couldn't confirm (`Entitlement.overdue`):
+    /// written once it can. It says what the Mac knows, never that a
+    /// payment failed.
+    public static let noNotesPaymentLine = noNotesYet
+        + " Airlock couldn't confirm your Pro subscription, so these will be written once it can."
 
     /// Under the date once the tries are over and there are still no notes
     /// (`CloudNotesRedo.gaveUp`). The waiting line used to just go, which
@@ -720,7 +786,18 @@ extension MeetingFiles {
         guard let range = waitingLineRange(in: page) else { return page }
         var page = page
         page.replaceSubrange(range, with: "_\(noNotesGaveUpLine)_\n\n")
-        return page
+        return withoutPromise(page)
+    }
+
+    /// The body of a page without notes still to be written online.
+    public static let notesWillAppear = "Notes will appear here."
+    /// The body once nothing waits any more, and on pages from before.
+    public static let noSummary = "No summary this time"
+
+    /// `page` saying "No summary this time." where it said notes would
+    /// appear, once nothing waits for them.
+    private static func withoutPromise(_ page: String) -> String {
+        page.replacingOccurrences(of: "\n\(notesWillAppear)\n", with: "\n\(noSummary).\n")
     }
 
     /// How `noNotesAllowanceLine` begins: said in the same words as
@@ -749,6 +826,7 @@ extension MeetingFiles {
         case nil: return offlineLine
         case .offline: return noNotesOfflineLine
         case .failed: return noNotesFailedLine
+        case .paymentLate: return noNotesPaymentLine
         case .allowanceUsed:
             return noNotesAllowanceLine(until: writer.notBefore, locale: locale, timeZone: timeZone)
         }
@@ -761,9 +839,9 @@ extension MeetingFiles {
                                        locale: Locale = .current, timeZone: TimeZone = .current) -> String {
         guard let range = waitingLineRange(in: page) else { return page }
         var page = page
-        page.replaceSubrange(range, with: waitingLine(for: writer, locale: locale, timeZone: timeZone)
-                                .map { "_\($0)_\n\n" } ?? "")
-        return page
+        let waiting = waitingLine(for: writer, locale: locale, timeZone: timeZone)
+        page.replaceSubrange(range, with: waiting.map { "_\($0)_\n\n" } ?? "")
+        return waiting == nil ? withoutPromise(page) : page
     }
 
     /// `page` without its waiting line: for notes that will not be written

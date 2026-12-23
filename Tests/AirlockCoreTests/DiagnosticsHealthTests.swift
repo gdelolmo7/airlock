@@ -15,7 +15,7 @@ final class DiagnosticsHealthTests: XCTestCase {
         DiagnosticsReport(version: "1.4.0", macOS: "26.0", hardware: "Mac16,7",
                           hasNotch: true, displayCount: 1,
                           permissions: permissions, hooks: hooks,
-                          updater: updater, license: .trial(daysRemaining: 3),
+                          updater: updater, license: .free,
                           widgets: [], secureInput: .off)
     }
 

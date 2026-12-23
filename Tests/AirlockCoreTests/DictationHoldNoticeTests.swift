@@ -8,6 +8,8 @@ final class DictationHoldNoticeTests: XCTestCase {
         .microphoneDenied, .noSpeechModel(locale: "en_US"), .notBundled, .microphoneFailedToStart,
         .microphoneAllowed(key: "⌃ Control"), .nothingCaught(key: "⌃ Control"), .copiedNowhereToType,
         .copiedAfterKeyOrClick, .copiedNotSeenLanding, .reachedLimit(minutes: 5), .reachedLimit(minutes: 10), .tidyingFailed, .secureInput(holder: "1Password"), .secureInput(holder: nil),
+        .speechModelDownloading(locale: "ca_ES", percent: 40), .speechModelDownloading(locale: "ca_ES", percent: nil),
+        .speechModelDidNotDownload(locale: "ca_ES"),
     ]
 
     func testTheSentencesTheNotchShows() {
@@ -55,7 +57,7 @@ final class DictationHoldNoticeTests: XCTestCase {
     func testOnlyWhatStopsDictationIsAProblem() {
         let problems = Self.every.filter { $0.tone == .problem }
         XCTAssertEqual(problems, [.microphoneDenied, .noSpeechModel(locale: "en_US"), .notBundled,
-                                  .microphoneFailedToStart])
+                                  .microphoneFailedToStart, .speechModelDidNotDownload(locale: "ca_ES")])
     }
 
     /// Without a button it closes itself quickly; with one, later but still on
@@ -78,6 +80,28 @@ final class DictationHoldNoticeTests: XCTestCase {
                            + "Choose another language to dictate in.")
         // Nothing to name: a vaguer phrase rather than an empty gap.
         XCTAssertEqual(DictationHoldNotice.languageName("", displayLocale: english), "your language")
+    }
+
+    /// Review WID-12: "Getting Catalan ready: 40%", "Catalan didn't
+    /// download. Try again", and only then "not available on this Mac".
+    func testADownloadSaysItIsDownloading() {
+        let english = Locale(identifier: "en_GB")
+        XCTAssertEqual(DictationHoldNotice.downloadingSentence(locale: "ca_ES", percent: 40, displayLocale: english),
+                       "Getting Catalan (Spain) ready for dictation: 40%. It works once that's done.")
+        XCTAssertEqual(DictationHoldNotice.downloadingSentence(locale: "ca_ES", percent: nil, displayLocale: english),
+                       "Getting Catalan (Spain) ready for dictation. It works once that's done.")
+        XCTAssertEqual(DictationHoldNotice.didNotDownloadSentence(locale: "ca_ES", displayLocale: english),
+                       "Catalan (Spain) didn't download. Check that this Mac is online, then try again.")
+        // Still coming is news, with nothing to press; not coming is a problem
+        // with one button that fetches it again.
+        XCTAssertEqual(DictationHoldNotice.speechModelDownloading(locale: "ca_ES", percent: 40).tone, .note)
+        XCTAssertNil(DictationHoldNotice.speechModelDownloading(locale: "ca_ES", percent: 40).fix)
+        XCTAssertEqual(DictationHoldNotice.speechModelDidNotDownload(locale: "ca_ES").fix, .retryDownload)
+        XCTAssertEqual(DictationHoldNotice.Fix.retryDownload.button, "Try again")
+        XCTAssertEqual(DictationHoldNotice(.speechModelDownloading(locale: "ca_ES", percent: 7)),
+                       .speechModelDownloading(locale: "ca_ES", percent: 7))
+        XCTAssertEqual(DictationHoldNotice(.speechModelDidNotDownload(locale: "ca_ES")),
+                       .speechModelDidNotDownload(locale: "ca_ES"))
     }
 
     func testBlockersMapToNotices() {

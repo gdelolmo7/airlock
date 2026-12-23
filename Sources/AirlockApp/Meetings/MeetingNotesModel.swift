@@ -58,6 +58,9 @@ final class MeetingNotesModel {
     static let onByDefault = true
     /// Whether call notes are on, read the way every part of the app reads it.
     static var isOn: Bool { Defaults.bool(enabledKey, default: onByDefault) }
+    /// "Always" / "Take notes of every call" in Settings. Set true by
+    /// "Always", false by the Settings switch, "Not every call" on the
+    /// countdown, or "Turn off" in the notes card. Read at the moment of use.
     static let autoStartKey = "meetings.autoStart"
     /// Taking the speakers out of your side: on unless set to false.
     static let echoRemovalKey = "meetings.echoRemoval"
@@ -159,13 +162,20 @@ final class MeetingNotesModel {
     @ObservationIgnored private var stoppedGlanceUntil: Date?
     @ObservationIgnored private var stoppedGlanceEnds: Task<Void, Never>?
     /// The plan's limit stopped a call's notes: Free's reminders count it
-    /// (`UpgradeReminders.notesStopped`).
-    @ObservationIgnored var onNotesStopped: () -> Void = {}
+    /// (`UpgradeReminders.notesStopped`), with when its kept rest goes, if
+    /// one was kept.
+    @ObservationIgnored var onNotesStopped: (Date?) -> Void = { _ in }
     /// The call app's own mute, as last seen while notes are taken.
     private(set) var isMuted = false
     /// What the compact island says once the call is over, and when it began
     /// saying it: "Writing notes…", then "Notes ready" (`CompactIsland`).
-    private(set) var glance: CallNotesGlance?
+    /// Said to VoiceOver as it appears (review A11Y-03): "Call notes
+    /// ready, 2 to-dos" shows only in the island, for a few seconds.
+    private(set) var glance: CallNotesGlance? {
+        didSet {
+            if let glance, glance != oldValue, let line = SpokenMoments.glance(glance) { Spoken.say(line) }
+        }
+    }
     private(set) var glanceAt: Date?
 
     var isPaused: Bool { flow.pausedSince != nil }
@@ -197,11 +207,26 @@ final class MeetingNotesModel {
     var notesPlace: NotesPlace {
         if let previewNotesPlace { return previewNotesPlace }
         let service = CloudNotesService.shared
+        // A saved Claude key is asked first, on every plan (`OwnKeyNotesService`).
         return NotesPlace.of(online: service.offering, plan: service.plan().limits,
-                             availability: CleanupService().availability)
+                             availability: CleanupService().availability,
+                             ownKey: OwnKeyNotesService.shared.key() != nil)
     }
     /// What `notesPlace` says instead of asking, for the state gallery.
     @ObservationIgnored var previewNotesPlace: NotesPlace?
+
+    /// Under the offer, on Free: the 60 minutes and what happens past them
+    /// (`NotesPlace.limitLine`).
+    var limitLine: String? {
+        notesPlace.limitLine(plan: CloudNotesService.shared.plan().limits, locks: previewLocks ?? Self.locks)
+    }
+    /// Whether the rest of a call can be sealed, for the state gallery.
+    @ObservationIgnored private var previewLocks: Bool?
+
+    /// "56 min left on Free" beside the panel's timer, at `running`.
+    func minutesLeft(at running: TimeInterval = RunningTime.now()) -> Int? {
+        flow.minutesLeft(running: running, plan: CloudNotesService.shared.plan())
+    }
 
     /// Collapses the island when "Show" opens the notes window.
     @ObservationIgnored var onNavigateAway: (() -> Void)?
@@ -261,6 +286,10 @@ final class MeetingNotesModel {
     /// until the call is over and can no longer carry on. It holds the
     /// call's key, which is nowhere else on the Mac.
     @ObservationIgnored private var sealer: CallLock.Sealer?
+    /// The folder of a call the app quit during past its limit, kept at
+    /// launch so the notes can carry on into it if the call is still on
+    /// (`MeetingNotesFlow.restore`). Nil once taken up, or when there is none.
+    @ObservationIgnored private var resumable: URL?
     @ObservationIgnored private var mute: CallMuteWatcher?
     /// Made the first time it is asked for.
     @ObservationIgnored private var madeCallsPage: CallsPage?
@@ -385,6 +414,7 @@ final class MeetingNotesModel {
             self?.madeCallsPage?.refreshIfOpen()
             self?.recentCalls.refresh()
         }
+        recordings.notesPlace = { [weak self] in self?.notesPlace ?? .transcriptOnly(.none) }
     }
 
     /// A model standing in one state, for drawing it (the state gallery):
@@ -398,6 +428,7 @@ final class MeetingNotesModel {
          health: CallChannelHealth = CallChannelHealth(), saving: CallNotesSaving = CallNotesSaving()) {
         self.flow = flow
         self.saving = saving
+        previewLocks = locks
         self.startCheck = startCheck
         self.health = health
         self.record = record
@@ -447,11 +478,21 @@ final class MeetingNotesModel {
     /// At launch: finish the notes of any call the app quit or crashed during.
     func start() {
         watchSwitch()
+        let unfinished = store.unfinishedFolders()
         // The listening count from before the quit: notes started again soon
-        // after carry it on rather than starting a new one.
+        // after carry it on rather than starting a new one. A call the app
+        // quit during past its limit can carry on locked into its folder, if
+        // it is still on (`MeetingNotesFlow.restore`).
         if let data = UserDefaults.standard.data(forKey: Self.listeningKey),
            let kept = try? JSONDecoder().decode(NotesListening.self, from: data) {
-            flow.restore(kept)
+            resumable = unfinished.compactMap { folder in
+                store.loadRecord(in: folder).flatMap { record in
+                    record.endedAt == nil && record.recording == nil && record.droppedAt == nil
+                        && record.locked?.key != nil && record.bundleID == kept.bundleID
+                        ? (folder: folder, startedAt: record.startedAt) : nil
+                }
+            }.max { $0.startedAt < $1.startedAt }.map(\.folder)
+            flow.restore(kept, resumesLocked: resumable != nil)
         }
         // Notes the Mac wrote offline, written online later: the window and
         // the Calls tab show the new ones. On a Mac that can't write notes,
@@ -504,7 +545,6 @@ final class MeetingNotesModel {
         // Calls the app quit during get their end whether or not notes are
         // on now, so none is left off the Calls tab; only the writing up
         // waits for notes to be on.
-        let unfinished = store.unfinishedFolders()
         guard !unfinished.isEmpty else { return }
         log("launch: \(unfinished.count) unfinished call(s) to finish")
         for folder in unfinished {
@@ -529,6 +569,12 @@ final class MeetingNotesModel {
             var changed = MeetingKnownWords.forMeeting(record, typed: Self.typedWords()).respell(&record) > 0
             if record.endedAt == nil {
                 record.endedAt = record.lastHeard
+                changed = true
+            }
+            // Locked past the plan's limit: the page says how much its
+            // transcript covers, as it does for a call that ended in one go.
+            if let part = record.locked, record.stoppedAtLimit == nil {
+                record.stoppedAtLimit = part.from
                 changed = true
             }
             if changed { try? store.saveTranscript(record, in: folder) }
@@ -629,6 +675,15 @@ final class MeetingNotesModel {
         send(.decline)
     }
 
+    /// "Not every call" on the countdown: "Always" off, and this call's
+    /// notes skipped. The switch is also in Settings
+    /// (`CallNotesPanel.everyCallTitle`), and the notes card offers it.
+    func stopAlways() {
+        Defaults.set(false, Self.autoStartKey)
+        log("always: off")
+        skipCountdown()
+    }
+
     /// The countdown cut short.
     func startNow() {
         guard case .startingSoon = flow.phase else { return }
@@ -662,14 +717,17 @@ final class MeetingNotesModel {
         onNavigateAway?()
     }
 
-    /// The call "Welcome to Pro" offers to write again, read off the main
-    /// thread: the last one, when the notes window would offer the same redo
-    /// (`WelcomeCard.redoCall`). Nil when there is none.
-    func welcomeRedo(plan: PlanSnapshot) async -> (folder: URL, record: MeetingRecord)? {
+    /// What "Welcome to Pro" says about recent calls, read off the main
+    /// thread: the ones the notes window would offer to write online
+    /// (`WelcomeCard.redoCalls`), and how many the new plan opened
+    /// (`WelcomeCard.openedLine`).
+    func welcomeOffer(plan: PlanSnapshot) async -> (calls: [WelcomeCard.RedoCall], opened: String?) {
         let store = store
         let online = CloudNotesService.shared.offering
         return await Task.detached(priority: .utility) {
-            WelcomeCard.redoCall(store.calls(), page: { store.notesPage(in: $0) }, plan: plan, online: online)
+            let calls = store.calls()
+            return (WelcomeCard.redoCalls(calls, page: { store.notesPage(in: $0) }, plan: plan, online: online),
+                    WelcomeCard.openedLine(calls))
         }.value
     }
 
@@ -680,6 +738,39 @@ final class MeetingNotesModel {
         let path = folder.standardizedFileURL.path
         if self.folder?.standardizedFileURL.path == path { return true }
         return summaries.keys.contains { $0.standardizedFileURL.path == path }
+    }
+
+    /// "Move to Trash" on a call in the calls window (review CALL-12). The
+    /// call being written down now is refused (the window doesn't offer it).
+    /// A call these notes still hold, in case it carries on, is let go of
+    /// first, so nothing writes its folder back; its notes stop being
+    /// written. What a plan counts of a call (`NotesListening`) is kept by
+    /// the flow, never read from the folders, so deleting one gives no
+    /// minutes back. To the Trash, where Finder can put it back.
+    func deleteCall(_ folder: URL) throws -> MeetingStore.Removal {
+        let path = folder.standardizedFileURL.path
+        if self.folder?.standardizedFileURL.path == path {
+            guard !(recordIsLive && record?.endedAt == nil) else { throw CocoaError(.fileWriteNoPermission) }
+            pendingSave?.cancel()
+            pendingSave = nil
+            self.folder = nil
+            record = nil
+            sealer = nil
+        }
+        if resumable?.standardizedFileURL.path == path { resumable = nil }
+        for (held, task) in summaries where held.standardizedFileURL.path == path {
+            task.cancel()
+            summaries[held] = nil
+        }
+        let went = try store.trash(folder)
+        log(went == .trashed ? "notes: call moved to the Trash by hand" : "notes: call removed by hand")
+        let name = folder.lastPathComponent
+        for id in [Notifications.ID.notesReady(name), Notifications.ID.callLock(name),
+                   Notifications.ID.notesOutcome(name), Notifications.ID.notesGaveUp(name)] {
+            Notifications.withdraw(id)
+        }
+        recentCalls.refresh()
+        return went
     }
 
     /// A call changed on disk from elsewhere (`CallUnlockService`): the
@@ -742,7 +833,8 @@ final class MeetingNotesModel {
             close: { [weak self] in self?.liveWindow?.close() },
             startAgain: { [weak self] in self?.takeNotesAgain() },
             canName: { [weak self] voice in self?.canNameLive(voice) ?? true },
-            name: { [weak self] names in self?.nameLiveCall(names) }))
+            name: { [weak self] names in self?.nameLiveCall(names) },
+            writesNotes: { [weak self] in self?.notesPlace.writesNotes ?? true }))
         liveWindow = shown
         shown.show()
         log("live transcript: opened")
@@ -768,6 +860,10 @@ final class MeetingNotesModel {
                        press: { [weak self] in self?.pressHandButton() })
         made.saveNames { [weak self] folder, names in self?.saveNames(names, in: folder) }
         made.checkWords { [weak self] folder, answer in self?.checkWord(answer, in: folder) }
+        made.library.deleteCall = { [weak self] folder in
+            guard let self else { throw CocoaError(.fileWriteNoPermission) }
+            return try self.deleteCall(folder)
+        }
         made.recordings(CallNotesLibrary.Recordings(
             reading: { [weak self] in self?.recordings.reading },
             takes: { [weak self] url in self?.recordings.takes(url) ?? false },
@@ -777,7 +873,8 @@ final class MeetingNotesModel {
         let notes = CloudNotesService.shared
         made.offering(CallNotesLibrary.Offering(
             offers: { call in
-                CallNotesOffers.of(call.record, page: call.page, plan: notes.plan(), online: notes.offering)
+                CallNotesOffers.of(call.record, page: call.page, plan: notes.plan(), online: notes.offering,
+                                   freeTryUsed: notes.freeTryUsed)
             },
             showPlans: { [weak self] in self?.showPlans() },
             showComparison: { [weak self] in self?.showComparison() },
@@ -787,7 +884,12 @@ final class MeetingNotesModel {
                 return result
             },
             plan: { notes.plan() },
-            openLocked: { await CallUnlockService.shared.look() }))
+            openLocked: { await CallUnlockService.shared.look() },
+            freeTry: { [weak self] call in
+                let outcome = await notes.freeTry(call.folder, log: { MeetingDiagnostics.log($0) })
+                self?.recentCalls.refresh()
+                return outcome
+            }))
         madeCallsPage = made
         return made
     }
@@ -1021,7 +1123,7 @@ final class MeetingNotesModel {
         if next.stoppedAtLimit, !before.stoppedAtLimit {
             log("notes: stopped, the plan's listening time is used up")
             // Counted already when the rest was locked, if sealing it failed.
-            if !before.locked { onNotesStopped() }
+            if !before.locked { onNotesStopped(nil) }
         }
         if event.asksToStart, !effects.contains(where: \.startsNotes),
            next.listening?.isSpent(at: running, plan: plan) == true {
@@ -1045,6 +1147,15 @@ final class MeetingNotesModel {
         if before.isWaitingForCallBack != next.isWaitingForCallBack, case .recording = next.phase {
             log(next.isWaitingForCallBack ? "notes: waiting to be sure the call ended" : "notes: the call is back")
         }
+        // Heard as well as seen, and a key to stop them (`CallNotesCues`).
+        // Not from a model drawing a picture, which never sends.
+        CallNotesCues.shared.follow(effects, from: before.phase, to: next.phase,
+                                    callTitle: { [unowned self] in callTitle($0) }) { [weak self] press in
+            switch press {
+            case .skipCountdown: self?.skipCountdown()
+            case .stop: self?.stop()
+            }
+        }
         // Before the effects, so notes that end while paused close their
         // pause in their own record, not the next one's.
         followPauseInRecord()
@@ -1059,7 +1170,7 @@ final class MeetingNotesModel {
             case .lockNotes:
                 log("notes: locked, the plan's listening time is used up; still listening")
                 lockIfDue()
-                onNotesStopped()
+                onNotesStopped(record?.locked?.keptUntil)
             case .finishNotes:
                 // Stopped or locked by the plan's limit: the page says how
                 // much it covers.
@@ -1084,6 +1195,12 @@ final class MeetingNotesModel {
         if next.pausedSince == nil { closePause(at: Date()) }
         // Put away, the call can't carry on: its key goes.
         if before.locked, !next.locked, !next.phase.isRecording { sealer = nil }
+        // An offer, a countdown, notes starting, stopping or failing: the
+        // notch shows each and VoiceOver now hears each (review A11Y-03).
+        if before.phase != next.phase,
+           let line = SpokenMoments.call(from: before.phase, to: next.phase, title: { self.callTitle($0) }) {
+            Spoken.say(line)
+        }
         if before.phase != next.phase {
             // Said beside the call too, whether it stopped mid-call or once
             // it was over.
@@ -1480,6 +1597,17 @@ final class MeetingNotesModel {
     private func begin(_ call: OngoingCall, continuing: Bool) async {
         let call = current(call)
         let now = Date()
+        // The call the app quit during, past its limit, carried on after the
+        // relaunch: its folder is taken up again.
+        if continuing, folder == nil || record == nil, let resumable,
+           let found = store.loadRecord(in: resumable), found.bundleID == call.bundleID {
+            self.resumable = nil
+            folder = resumable
+            record = found
+            sealer = nil
+            saving = CallNotesSaving()
+            log("notes: carrying on after the relaunch, locked")
+        }
         if continuing, let folder, var record {
             summaries[folder]?.cancel()
             summaries[folder] = nil
@@ -2022,7 +2150,9 @@ final class MeetingNotesModel {
 
     /// The server's key a Free call's locked part is sealed to, put in at
     /// packaging. Without it Free's notes stop at the limit, as before.
-    private static let callLockKey = CallLock.publicKey(
+    /// The server's key for sealing a call past Free's limit; nil in a
+    /// build without it. The recording reader seals with it too.
+    static let callLockKey = CallLock.publicKey(
         Bundle.main.object(forInfoDictionaryKey: "ALCallLockPublicKey") as? String)
     private static var locks: Bool { callLockKey != nil }
 
@@ -2030,11 +2160,21 @@ final class MeetingNotesModel {
     /// from now on what is heard is sealed, and only the server can open the
     /// key. A call that carries on keeps the lock it had.
     private func lockIfDue() {
-        guard flow.locked, recordIsLive, var record, record.locked == nil, let key = Self.callLockKey else { return }
+        guard flow.locked, recordIsLive, sealer == nil, var record, let key = Self.callLockKey else { return }
         let from = Date().timeIntervalSince(record.startedAt)
         do {
-            let sealer = try CallLock.Sealer(publicKey: key, machine: MachineIdentity.current,
+            let sealer: CallLock.Sealer
+            if let part = record.locked {
+                // Sealed before, and its key went with the app (a relaunch
+                // mid-call): what is heard from now on gets a key of its own,
+                // sealed to the same Mac and week.
+                guard part.key != nil else { return }
+                sealer = try CallLock.Sealer(extending: part, publicKey: key)
+                log("notes: locked part carried on with a new key")
+            } else {
+                sealer = try CallLock.Sealer(publicKey: key, machine: MachineIdentity.current,
                                              keptUntil: CallLock.keptUntil(startedAt: record.startedAt), from: from)
+            }
             self.sealer = sealer
             record.locked = sealer.part
             self.record = record

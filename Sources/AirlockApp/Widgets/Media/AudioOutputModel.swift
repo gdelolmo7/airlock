@@ -1,6 +1,7 @@
 import AirlockCore
 import CoreAudio
 import Observation
+import SwiftUI
 
 /// Which output device sound is going to, and how loud.
 ///
@@ -40,6 +41,23 @@ final class AudioOutputModel {
     /// Whether the mute glyph is a button or just a readout. Not every device
     /// has a settable mute — see `AudioDevices.canMuteOutput`.
     private(set) var canMute = false
+    /// The output somebody picked that macOS didn't switch to, by name, for
+    /// the line under the list (review WID-17). Cleared by the next pick, by
+    /// that output becoming the current one, or after `refusalShownFor`.
+    private(set) var refusedSwitch: String?
+    @ObservationIgnored private var refusalCheck: Task<Void, Never>?
+
+    /// How long a switch has to show up before it counts as refused. macOS
+    /// can say yes to the request and then not move (AirPods out of range,
+    /// or taken by an iPhone), and the current output only says so later.
+    static let switchSettlesWithin: Duration = .seconds(2)
+    /// How long the refusal's line stays.
+    static let refusalShownFor: Duration = .seconds(8)
+
+    /// "Couldn't switch to AirPods Pro. Check that they're on and connected."
+    static func refusedSentence(_ name: String) -> String {
+        String(localized: "Couldn't switch to \(name). Check that it's on and connected.")
+    }
 
     /// How many chips the media card has room for. Overflow is counted, never
     /// silently dropped — see `AudioOutputMenu`.
@@ -107,6 +125,8 @@ final class AudioOutputModel {
     func refresh() {
         devices = AudioDevices.outputs()
         adoptCurrent(AudioDevices.currentOutputUID())
+        // It went through after all, or by another route.
+        if let refusedSwitch, currentDeviceName == refusedSwitch { self.refusedSwitch = nil }
         // A capability of the device, so it belongs with the device change and
         // not with the level — no amount of pressing the mute key makes a
         // device grow a mute property.
@@ -163,8 +183,14 @@ final class AudioOutputModel {
         if !listeners.isEmpty { volumeWatch = (id, listeners) }
     }
 
-    func select(_ device: AudioOutputDevice) {
-        guard device.uid != currentUID else { return }
+    /// Switches the output. False when macOS refused it on the spot, so the
+    /// list can stay open over the line that says so; a switch macOS takes
+    /// and then doesn't make is caught a moment later (`switchSettlesWithin`).
+    @discardableResult
+    func select(_ device: AudioOutputDevice) -> Bool {
+        refusalCheck?.cancel()
+        refusedSwitch = nil
+        guard device.uid != currentUID else { return true }
         // Optimistic, then confirmed. CoreAudio's default-device change lands a
         // beat later, and a chip that stays unselected for that beat reads as a
         // click that did nothing.
@@ -180,11 +206,36 @@ final class AudioOutputModel {
             // if it had worked — the one thing worse than saying nothing.
             routeChangedAt = previousStamp
             onRouteChange?()
-            return
+            refuse(device.name)
+            return false
         }
         Moments.shared.announce(.outputSwitched, "picked")
         UsageCounts.shared.record(.used(.outputSwitched))
         refresh()
+        // Still where it was once things settle: macOS let the request
+        // through and then didn't move.
+        refusalCheck = Task { [weak self] in
+            try? await Task.sleep(for: Self.switchSettlesWithin)
+            guard !Task.isCancelled, let self else { return }
+            self.refresh()
+            if OutputSwitch.wasRefused(picked: device.uid, before: previous, now: self.currentUID) {
+                self.refuse(device.name)
+            }
+        }
+        return true
+    }
+
+    /// Says the switch didn't take, for a while.
+    private func refuse(_ name: String) {
+        refusedSwitch = name
+        // The line is drawn where the eyes are; VoiceOver hears it too.
+        AccessibilityNotification.Announcement(Self.refusedSentence(name)).post()
+        refusalCheck?.cancel()
+        refusalCheck = Task { [weak self] in
+            try? await Task.sleep(for: Self.refusalShownFor)
+            guard !Task.isCancelled, let self, self.refusedSwitch == name else { return }
+            self.refusedSwitch = nil
+        }
     }
 
     func setVolume(_ value: Float) {

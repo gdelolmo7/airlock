@@ -16,10 +16,26 @@ final class ShelfDropWordsTests: XCTestCase {
         XCTAssertNotEqual(one.line, DropPocketNote.done(.shelf, count: 1).line, "not 'Kept' yet")
     }
 
-    func testACopyThatWorkedSaysKept() {
+    /// WID-02: the box says whether the original left its folder, never
+    /// the vague "Kept on the shelf".
+    func testAMoveThatWorkedSaysMoved() {
+        let note = DropPocketNote.shelfEnded(TrayIngestResult(added: 2, moved: 2, failures: []))
+        XCTAssertEqual(note, DropPocketNote.done(.shelf, count: 2, moved: true))
+        XCTAssertEqual(note.line, "Moved to the shelf")
+        XCTAssertTrue(note.ok)
+    }
+
+    func testACopyThatWorkedSaysCopied() {
         let note = DropPocketNote.shelfEnded(TrayIngestResult(added: 2, failures: []))
         XCTAssertEqual(note, DropPocketNote.done(.shelf, count: 2))
-        XCTAssertEqual(note.line, "Kept on the shelf")
+        XCTAssertEqual(note.line, "Copied to the shelf")
+    }
+
+    /// One moved and one that its source wouldn't give up: an original may
+    /// have left, so it says moved.
+    func testSomeMovedAndSomeCopiedSaysMoved() {
+        XCTAssertEqual(DropPocketNote.shelfEnded(TrayIngestResult(added: 2, moved: 1, failures: [])).line,
+                       "Moved to the shelf")
     }
 
     func testACopyThatFailedSaysWhyInTheShelfsOwnWords() {
@@ -30,7 +46,7 @@ final class ShelfDropWordsTests: XCTestCase {
         XCTAssertFalse(note.ok)
         XCTAssertEqual(note.work, .failed)
         XCTAssertEqual(note.line, result.message)
-        XCTAssertEqual(note.line, "Film.mov couldn't go on the Shelf. There isn't enough room on the disk.")
+        XCTAssertEqual(note.line, "Film.mov couldn't go on the shelf. There isn't enough room on the disk.")
     }
 
     func testSomeKeptAndSomeNotIsStillAReasonToRead() {

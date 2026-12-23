@@ -1,4 +1,5 @@
 import AppKit
+import AirlockTestSupport
 import XCTest
 import AirlockCore
 @testable import AirlockApp
@@ -125,9 +126,8 @@ final class AddOnSwitchesTests: XCTestCase {
     /// because the seed writes them. Every other add-on is on by its model's
     /// own default and must be left alone, so an update never changes it.
     func testANewMacStartsWithDictationAndThisMacOn() {
-        let suite = "airlock.addon-switches-seed.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = TestDefaults("AddOnSwitchesTests")
+        let defaults = store.defaults
 
         XCTAssertEqual(AddOnSwitches.seedAtLaunch(in: defaults), .freshInstall)
         XCTAssertEqual(defaults.object(forKey: DictationModel.enabledKey) as? Bool, true)
@@ -140,13 +140,42 @@ final class AddOnSwitchesTests: XCTestCase {
 
     /// Someone who updates keeps dictation as they left it, off included.
     func testAnUpdateNeverSwitchesDictationOn() {
+        let store = TestDefaults("AddOnSwitchesTests")
+        let defaults = store.defaults
+        defaults.set(true, forKey: OnboardingModel.completedKey)
+
+        XCTAssertEqual(AddOnSwitches.seedAtLaunch(in: defaults), .existingInstall)
+        XCTAssertNil(defaults.object(forKey: DictationModel.enabledKey))
+    }
+
+    /// The owner's call (review WID-06): a new Mac starts without the window
+    /// layout keys, about seventeen ⌃⌥ chords another window tool may hold,
+    /// until setup or Settings turns them on. The add-on itself stays on.
+    func testANewMacStartsWithTheWindowKeysOff() {
+        let suite = "airlock.addon-switches-seed.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        XCTAssertEqual(AddOnSwitches.seedAtLaunch(in: defaults), .freshInstall)
+        XCTAssertEqual(defaults.object(forKey: WindowLayoutModel.shortcutsKey) as? Bool, false)
+        XCTAssertNil(defaults.object(forKey: WindowLayoutModel.enabledKey), "window layouts stay on")
+    }
+
+    /// Somebody who already uses Airlock keeps the window keys they have.
+    func testAnUpdateKeepsTheWindowKeys() {
         let suite = "airlock.addon-switches-seed.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: OnboardingModel.completedKey)
 
         XCTAssertEqual(AddOnSwitches.seedAtLaunch(in: defaults), .existingInstall)
-        XCTAssertNil(defaults.object(forKey: DictationModel.enabledKey))
+        XCTAssertNil(defaults.object(forKey: WindowLayoutModel.shortcutsKey),
+                     "no stored answer reads as on, as it always has")
+    }
+
+    /// The key the seed writes is the one the model reads.
+    func testTheWindowKeysSwitchIsStoredUnderItsKey() {
+        XCTAssertEqual(WindowLayoutModel.shortcutsKey, "windowLayouts.shortcuts")
     }
 
     // MARK: Coding agents

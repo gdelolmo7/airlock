@@ -248,12 +248,11 @@ struct KeepAwakeStrip: View {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(Theme.textTertiary)
-                    .frame(width: 16, height: 18)
-                    .contentShape(Rectangle())
+                    .hitArea(drawn: CGSize(width: 16, height: 18))
             }
             .buttonStyle(.plain)
             .clickable()
-            .help("Back to the lengths")
+            .notchHint("Back to the lengths")
             .accessibilityLabel("Back to the lengths")
 
             step(time, by: -1, symbol: "minus", spoken: String(localized: "\(KeepAwakeTimer.untilStep) minutes earlier"))
@@ -284,12 +283,13 @@ struct KeepAwakeStrip: View {
                 .foregroundStyle(Theme.textSecondary)
                 .frame(width: 18, height: 18)
                 .background(Circle().fill(Theme.textPrimary.opacity(0.08)))
-                .contentShape(Circle())
+                // The circle stays 18; the press reaches 24 (review A11Y-13).
+                .hitArea(drawn: CGSize(width: 18, height: 18))
         }
         .buttonStyle(.plain)
         .buttonRepeatBehavior(.enabled)
         .clickable()
-        .help(spoken)
+        .notchHint(spoken)
         .accessibilityLabel(spoken)
     }
 
@@ -367,7 +367,7 @@ struct KeepAwakeCountdownLine: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(KeepAwakeTimer.spokenCountdown(until: deadline, now: now))
-            .help(endsAt(now: now))
+            .notchHint(endsAt(now: now))
             Spacer(minLength: 4)
             Button(action: add) {
                 Text(KeepAwakeTimer.addedTimeTitle)
@@ -381,7 +381,7 @@ struct KeepAwakeCountdownLine: View {
             }
             .buttonStyle(.plain)
             .clickable()
-            .help(KeepAwakeTimer.spokenAddedTime)
+            .notchHint(KeepAwakeTimer.spokenAddedTime)
             .accessibilityLabel(KeepAwakeTimer.spokenAddedTime)
         }
         .foregroundStyle(Theme.textSecondary)
@@ -539,8 +539,6 @@ struct ControlTile: View {
         Button(action: action) {
             VStack(spacing: 5) {
                 Image(systemName: symbol)
-                    // A small hop when it switches, so the press visibly took.
-                    .symbolEffect(.bounce, options: .nonRepeating, value: isOn)
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(isOn ? Color.white : Theme.textSecondary)
                     .frame(width: 40, height: 40)
@@ -549,6 +547,10 @@ struct ControlTile: View {
                     // belongs to which button.
                     .overlay(Circle().strokeBorder(Theme.running.opacity(isOpen ? 0.6 : 0), lineWidth: 2)
                         .padding(-4))
+                    // Turning on settles, so the press visibly took. It was a
+                    // symbol bounce, the one movement not from the five
+                    // motions; Confirm has a calm version (motion item 14).
+                    .confirmSettle(when: isOn)
                 Text(title)
                     .font(Theme.chrome(10.5, .medium))
                     .foregroundStyle(isOn ? Theme.textPrimary : Theme.textTertiary)
@@ -560,9 +562,9 @@ struct ControlTile: View {
             .animation(Motion.swap.animation(reduceMotion: reduceMotion), value: isOpen)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.airlock)
         .clickable()
-        .help(accessibilityLabel)
+        .notchHint(accessibilityLabel)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : [.isButton])
@@ -604,7 +606,7 @@ struct ControlTile: View {
         }
         .buttonStyle(.plain)
         .clickable()
-        .help(label)
+        .notchHint(label)
         .accessibilityLabel(label)
         .accessibilityAddTraits(isOpen ? [.isButton, .isSelected] : [.isButton])
         .offset(x: Self.menuBadgeCentre.x,

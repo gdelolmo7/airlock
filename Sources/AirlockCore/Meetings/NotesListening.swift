@@ -8,12 +8,19 @@ import Foundation
 /// and setting it forward would make the "same call" window below pass at
 /// once.
 ///
-/// **Stopping and starting again carries on the same count**: notes started
-/// while the call they were of is still on, or within `carriesOnFor` of the
-/// last stop, add to it rather than starting a new one. So a stop and a
-/// restart, a dropped call that comes back, or "Take notes" in the room
-/// right after, never buy a second allowance. A call in another app is
-/// another meeting and starts its own count.
+/// **Every call has its own count** (the owner's call, 2026-12-21: "every
+/// call gets its own 60 minutes"). Until then a new call in the same app
+/// within ten minutes of the last one's end shared its count, so the second
+/// of two back-to-back meetings got nothing at all.
+///
+/// **The same call carries on its count**: notes started while the call
+/// they were of is still on, or within `carriesOnFor` of the last stop (the
+/// same call dropping and coming straight back, as `MeetingNotesFlow`
+/// carries it on into the same folder), add to it rather than starting a
+/// new one. So a stop and a restart, or a dropped call that comes back,
+/// never buy a second allowance. After a quit the call can't be followed,
+/// so a relaunch carries it on for `carriesOnAfterRelaunch` (a crash or an
+/// update is back within it). A call in another app starts its own count.
 ///
 /// **The cap is the plan the count started on** (`startedOn`), never lowered
 /// on the way (`PlanSnapshot.kept`): a call started on Pro keeps full notes
@@ -21,8 +28,13 @@ import Foundation
 /// its cap the moment a bigger plan is bought.
 public struct NotesListening: Codable, Equatable, Sendable {
     /// How soon notes must start again after the last stop, or after the end
-    /// of the call they were of, to carry on the same count.
-    public static let carriesOnFor: TimeInterval = 10 * 60
+    /// of the call they were of, to carry on the same count: the time a call
+    /// that drops is still the same call (`MeetingNotesFlow.sameMeetingWindow`).
+    public static let carriesOnFor: TimeInterval = MeetingNotesFlow.sameMeetingWindow
+    /// The same, for a count kept across a quit (`relaunched`): the call
+    /// can't have been followed meanwhile, and a relaunch after a crash or
+    /// an update takes longer than a call dropping.
+    public static let carriesOnAfterRelaunch: TimeInterval = 10 * 60
 
     /// The plan when the count started.
     public let startedOn: PlanSnapshot
@@ -39,6 +51,9 @@ public struct NotesListening: Codable, Equatable, Sendable {
     /// Whether that call is still on: notes started during it carry on the
     /// count however long ago they stopped.
     public private(set) var callOn: Bool
+    /// Kept across a quit and taken back at launch (`MeetingNotesFlow.restore`),
+    /// and not carried on since. Nil is false: counts kept before this was.
+    public private(set) var relaunched: Bool?
 
     /// A new count, listening from `running`.
     public init(startedOn: PlanSnapshot, call: OngoingCall, at running: TimeInterval) {
@@ -78,16 +93,29 @@ public struct NotesListening: Codable, Equatable, Sendable {
         guard running >= lastSeen else { return false }
         let sameApp = call.isInPerson || bundleID == nil || call.bundleID == bundleID
         if callOn, sameApp { return true }
-        return sameApp && running - lastSeen <= Self.carriesOnFor
+        let window = relaunched == true ? Self.carriesOnAfterRelaunch : Self.carriesOnFor
+        return sameApp && running - lastSeen <= window
     }
 
     /// Notes on `call` carry on the count from `running`.
     public mutating func carryOn(into call: OngoingCall, at running: TimeInterval) {
+        relaunched = nil
         if !call.isInPerson {
             bundleID = call.bundleID
             callOn = true
         }
         open(at: running)
+    }
+
+    /// The call this count is of is on again, with no notes taken (they
+    /// are used up): notes started during it carry on this count, as they
+    /// would during the call it first was.
+    public mutating func callIsBack(_ call: OngoingCall, at running: TimeInterval) {
+        guard !call.isInPerson else { return }
+        relaunched = nil
+        bundleID = call.bundleID
+        callOn = true
+        lastSeen = max(lastSeen, running)
     }
 
     /// Listening (again) from `running`. Does nothing if already listening.
@@ -109,6 +137,13 @@ public struct NotesListening: Codable, Equatable, Sendable {
         guard callOn else { return }
         callOn = false
         lastSeen = max(lastSeen, running)
+    }
+
+    /// Taken back at launch: its call is taken as over when it was kept,
+    /// and carries on only within `carriesOnAfterRelaunch` of that.
+    public mutating func takenBackAfterRelaunch() {
+        callIsOver(at: lastSeen)
+        relaunched = true
     }
 
     /// This count as it stands at `running`, closed there: what is kept

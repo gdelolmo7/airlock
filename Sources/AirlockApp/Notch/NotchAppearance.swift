@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import AirlockCore
 
@@ -54,9 +55,41 @@ final class NotchAppearanceModel {
     var textScale: CGFloat {
         didSet {
             store(textScale, Keys.textScale)
-            Theme.setTextScale(textScale)
+            Theme.setTextScale(effectiveTextScale)
         }
     }
+
+    /// The Mac's own Text size (System Settings › Accessibility › Display),
+    /// as a multiplier: 1 at the default. Read at launch and whenever macOS
+    /// says it changed (`followTheMac`). Not stored: it is the Mac's, not ours.
+    var systemTextScale: CGFloat = 1 {
+        didSet { Theme.setTextScale(effectiveTextScale) }
+    }
+
+    /// What the text is actually drawn at: the Mac's Text size times
+    /// Airlock's own slider, held to 100–140% (`TextScaleRule`, the owner's
+    /// call: text follows the Mac's setting). The panel re-identifies on THIS
+    /// value, not on `textScale`, or a change of the Mac's setting would move
+    /// nothing until the slider was touched.
+    var effectiveTextScale: CGFloat {
+        CGFloat(TextScaleRule.effective(own: Double(textScale), system: Double(systemTextScale)))
+    }
+
+    /// Whether the Mac's setting and the slider together ask for more than
+    /// Airlock can draw, so Settings says so at the slider.
+    var textScaleIsHeldAtCeiling: Bool {
+        TextScaleRule.isHeldAtCeiling(own: Double(textScale), system: Double(systemTextScale))
+    }
+
+    /// The Mac's other display settings, kept current by `followTheMac`.
+    /// Observable, so the ground and the desktop widgets follow a change at
+    /// once.
+    var display: DisplayPreferences = .standard
+
+    /// The ground actually drawn: the chosen one, except that glass becomes
+    /// Black under Reduce Transparency or Increase Contrast (review A11Y-01).
+    /// Settings shows and changes `surface`, the choice, which is kept.
+    var shownSurface: NotchSurface { surface.shown(under: display) }
 
     /// The panel's ground. Black is the default and the identity — the island
     /// reading as one piece with the physical notch. Glass trades that for the
@@ -77,6 +110,14 @@ final class NotchAppearanceModel {
         didSet { store(showsClaudeUsage, Keys.showsUsage) }
     }
 
+    /// Whether those figures may be asked of Anthropic with the sign-in
+    /// Claude Code saved on this Mac. On unless switched off (the owner's
+    /// call, 2026-12-21: keep it, say it, let it be turned off). Off, nothing
+    /// is read or asked, and the figures come only from Claude's status line.
+    var readsClaudeSignIn: Bool {
+        didSet { store(readsClaudeSignIn, Keys.readsClaudeSignIn) }
+    }
+
     var showsBatteryPercentage: Bool {
         didSet { store(showsBatteryPercentage, Keys.showsBatteryPercentage) }
     }
@@ -88,6 +129,7 @@ final class NotchAppearanceModel {
         /// Historical, and must not change. See `showsClaudeUsage`.
         static let showsUsage = "notch.showsUsageInGutter"
         static let showsBatteryPercentage = "notch.showsBatteryPercentage"
+        static let readsClaudeSignIn = "agents.usageFromClaudeSignIn"
         static let textScale = "notch.textScale"
     }
 
@@ -113,13 +155,50 @@ final class NotchAppearanceModel {
         centreTightening = CGFloat(defaults.double(forKey: Keys.centreTightening))
         surface = defaults.string(forKey: Keys.surface).flatMap(NotchSurface.init(rawValue:)) ?? .black
         showsClaudeUsage = defaults.object(forKey: Keys.showsUsage) as? Bool ?? true
+        readsClaudeSignIn = defaults.object(forKey: Keys.readsClaudeSignIn) as? Bool ?? true
         showsBatteryPercentage = defaults.object(forKey: Keys.showsBatteryPercentage) as? Bool ?? true
         let scale = defaults.object(forKey: Keys.textScale) as? Double
         textScale = scale.map { CGFloat($0) } ?? 1
         // `didSet` does not fire during init, so the static would stay at 1 for
         // a user who had set a scale — the panel would come up unscaled and only
         // follow the setting after the first nudge of the slider.
-        Theme.setTextScale(textScale)
+        Theme.setTextScale(effectiveTextScale)
+    }
+
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+
+    /// Start following the Mac's display settings and Text size. Called once
+    /// by the app; tests and the state gallery never do, so they draw the
+    /// same on every Mac.
+    func followTheMac() {
+        guard observers.isEmpty else { return }
+        readTheMac()
+        let workspace = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.readTheMac() }
+            }
+        let textSize = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name(SystemTextSize.changeNotification),
+            object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.readTheMac() }
+            }
+        observers = [workspace, textSize]
+    }
+
+    private func readTheMac() {
+        let now = DisplaySettings.current()
+        if display != now {
+            let groundBefore = shownSurface
+            display = now
+            // The kit's ground and the desktop widgets listen for this, as
+            // they do for a change of Background in Settings.
+            if shownSurface != groundBefore {
+                NotificationCenter.default.post(name: .notchSurfaceDidChange, object: nil)
+            }
+        }
+        let size = CGFloat(DisplaySettings.systemTextMultiplier())
+        if systemTextScale != size { systemTextScale = size }
     }
 
     private func store(_ value: some Any, _ key: String) {
@@ -190,7 +269,7 @@ final class NotchAppearanceModel {
     /// line that appears slightly early costs a sentence, while one that appears
     /// slightly late means the gutter is already behind the camera housing,
     /// which is the exact bug the advice exists to prevent.
-    private var gutterTextScale: CGFloat { min(textScale, 1.25) }
+    private var gutterTextScale: CGFloat { min(effectiveTextScale, 1.25) }
 
     /// Non-nil when the trailing gutter can't hold its contents, which is the
     /// failure that puts the Agents tab, the gear or the battery behind the
@@ -238,6 +317,12 @@ enum NotchSurface: String, CaseIterable, Identifiable {
 
     /// The same choice, as the desktop widget reads it.
     var desk: DeskSurface { DeskSurface(rawValue: rawValue) ?? .black }
+
+    /// What is drawn for this choice under the Mac's display settings: glass
+    /// falls back to Black when they ask for a solid ground. Pure and tested.
+    func shown(under display: DisplayPreferences) -> NotchSurface {
+        display.wantsSolidGround ? .black : self
+    }
 
     /// Flips the whole palette — see `Theme.adaptive`.
     var colorScheme: ColorScheme {

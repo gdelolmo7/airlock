@@ -124,4 +124,14 @@ final class OnboardingPlanTests: XCTestCase {
                                                     hookStatuses: [], leftHalfway: true),
                        "finished is finished")
     }
+
+    /// Done leaves the panel open on Home, where "Try these" is, so the
+    /// first thing after setup is the app and not the notch closing on it
+    /// (review SET-07). Skip setup and a collapse still close it: those say
+    /// "not now".
+    func testOnlyDoneLeavesThePanelOpen() {
+        XCTAssertTrue(OnboardingPlan.leavesPanelOpen(after: .done))
+        XCTAssertFalse(OnboardingPlan.leavesPanelOpen(after: .skipped))
+        XCTAssertFalse(OnboardingPlan.leavesPanelOpen(after: nil), "closed from outside setup")
+    }
 }

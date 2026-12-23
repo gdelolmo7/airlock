@@ -12,6 +12,8 @@ final class AirlockSoundTests: XCTestCase {
         })
         XCTAssertEqual(sounding, [
             .gateArrived: .needsYou,
+            // A request's last minute: the same call back, once.
+            .gateLastMinute: .needsYou,
             .agentFinished: .done,
             .approved: .approved,
             .agentFailed: .wentWrong,

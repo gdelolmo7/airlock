@@ -35,12 +35,12 @@ public enum GateOutcome: String, Codable, Sendable, Equatable {
 
     public var label: String {
         switch self {
-        case .allowedOnce: return "Allowed once"
-        case .denied: return "Denied"
-        case .alwaysAllowed: return "Always allowed"
-        case .deferred: return "Deferred to terminal"
-        case .autoAllowed: return "Auto-approved"
-        case .autoDenied: return "Auto-denied"
+        case .allowedOnce: return String(localized: "Allowed once")
+        case .denied: return String(localized: "Denied")
+        case .alwaysAllowed: return String(localized: "Always allowed")
+        case .deferred: return String(localized: "Deferred to terminal")
+        case .autoAllowed: return String(localized: "Auto-approved")
+        case .autoDenied: return String(localized: "Auto-denied")
         }
     }
 }
@@ -150,10 +150,11 @@ public struct PolicySuggestion: Equatable, Sendable, Identifiable {
 
     public var id: String { "\(kind.rawValue):\(ruleText)" }
 
-    /// What the button writes unless you pick otherwise.
+    /// What the button writes unless you pick otherwise: the same choice
+    /// the card's "Always" starts on (`RuleGeneralizer.preferredIndex`).
     public var recommended: RuleCandidate {
-        candidates.count > 1 ? candidates[1] : (candidates.first
-            ?? RuleCandidate(text: ruleText, summary: "", isExact: true))
+        guard !candidates.isEmpty else { return RuleCandidate(text: ruleText, summary: "", isExact: true) }
+        return candidates[RuleGeneralizer.preferredIndex(in: candidates, projectRoot: projectRoot)]
     }
 }
 

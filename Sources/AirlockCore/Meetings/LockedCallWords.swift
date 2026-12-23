@@ -32,13 +32,13 @@ public enum LockedCallWords {
         return format.string(from: date)
     }
 
-    /// The ready card's line: "Notes cover the first 60 minutes. The last
-    /// 12 are kept until Tuesday 27 October, for Pro."
+    /// The ready card's line: "The transcript covers the first 60 minutes.
+    /// The last 12 are kept until Tuesday 27 October, for Pro."
     public static func ready(minutes: Int, until: Date, timeZone: TimeZone = .current) -> String {
         let untilDay = day(until, timeZone: timeZone)
         return minutes == 1
-            ? String(localized: "Notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes. The last minute is kept until \(untilDay), for Pro.")
-            : String(localized: "Notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes. The last \(minutes) are kept until \(untilDay), for Pro.")
+            ? String(localized: "The transcript covers the first \(PlanLimits.freeNotesListenMinutes) minutes. The last minute is kept until \(untilDay), for Pro.")
+            : String(localized: "The transcript covers the first \(PlanLimits.freeNotesListenMinutes) minutes. The last \(minutes) are kept until \(untilDay), for Pro.")
     }
 
     /// Said after the window's "These notes cover the first 60 minutes…"

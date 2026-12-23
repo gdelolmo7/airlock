@@ -17,8 +17,8 @@ final class CallLockTests: XCTestCase {
     /// What the server does: the call's key, from the sealed key and what
     /// it was sealed with.
     private func serverOpens(_ part: LockedPart, machine: String?? = nil,
-                             keptUntil: Date? = nil) throws -> SymmetricKey {
-        let key = try XCTUnwrap(part.key)
+                             keptUntil: Date? = nil, sealedKey: LockedPart.SealedKey? = nil) throws -> SymmetricKey {
+        let key = try XCTUnwrap(sealedKey ?? part.key)
         var recipient = try HPKE.Recipient(privateKey: server, ciphersuite: CallLock.suite, info: CallLock.info,
                                            encapsulatedKey: try XCTUnwrap(Data(base64Encoded: key.encapsulated)))
         let aad = CallLock.aad(machine: machine ?? part.machine, keptUntil: keptUntil ?? part.keptUntil)
@@ -98,13 +98,114 @@ final class CallLockTests: XCTestCase {
         XCTAssertEqual(try CallLock.open(part, with: try serverOpens(part)).count, 2)
     }
 
-    func testTheWeekIsCountedFromTheCallsStartInWholeSeconds() {
-        let until = CallLock.keptUntil(startedAt: startedAt)
-        XCTAssertEqual(until.timeIntervalSince1970, 1_791_468_600 + 7 * 86_400)
+    private func calendar(_ zone: String) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: zone)!
+        return calendar
+    }
+
+    /// "Kept until Thursday 15 October" keeps it all of that Thursday, in the
+    /// Mac's time zone: to its last second, whatever hour the call began.
+    func testTheWeekRunsToTheEndOfTheDayAWeekAfterTheCall() {
+        let madrid = calendar("Europe/Madrid")
+        // Thursday 8 October 2026, 16:10 in Madrid.
+        let until = CallLock.keptUntil(startedAt: startedAt, calendar: madrid)
+        XCTAssertEqual(until.timeIntervalSince1970, 1_792_101_599, "Thursday 15 October, 23:59:59 in Madrid")
+        XCTAssertEqual(LockedCallWords.day(until, timeZone: madrid.timeZone), "Thursday 15 October")
+        XCTAssertEqual(LockedCallWords.day(until.addingTimeInterval(1), timeZone: madrid.timeZone), "Friday 16 October")
+        // Late the same evening: the same day kept.
+        XCTAssertEqual(CallLock.keptUntil(startedAt: Date(timeIntervalSince1970: 1_791_495_000), calendar: madrid), until)
+        // Across the change back from summer time, still to midnight.
+        let october20 = Date(timeIntervalSince1970: 1_792_483_200)
+        XCTAssertEqual(CallLock.keptUntil(startedAt: october20, calendar: madrid).timeIntervalSince1970, 1_793_141_999,
+                       "Tuesday 27 October, 23:59:59 in Madrid, an hour later in UTC than in summer")
+        XCTAssertEqual(until.timeIntervalSince1970.rounded(.down), until.timeIntervalSince1970, "whole seconds")
+    }
+
+    func testTheWeekIsSealedIntoTheKeyInWholeSeconds() {
+        let until = CallLock.keptUntil(startedAt: startedAt, calendar: calendar("Europe/Madrid"))
         XCTAssertEqual(String(decoding: CallLock.aad(machine: "MAC-1", keptUntil: until), as: UTF8.self),
-                       "airlock-call-lock-v1|MAC-1|1792073400")
+                       "airlock-call-lock-v1|MAC-1|1792101599")
         XCTAssertEqual(String(decoding: CallLock.aad(machine: nil, keptUntil: until), as: UTF8.self),
-                       "airlock-call-lock-v1||1792073400")
+                       "airlock-call-lock-v1||1792101599")
+    }
+
+    // MARK: - Carried on after a relaunch
+
+    /// The app quit past the limit and came back to the same call: the first
+    /// key went with it, so what is heard next is sealed with a key of its
+    /// own, to the same Mac and week. Both open with the server's answers,
+    /// one request each, and nothing is readable without them.
+    func testAPartCarriedOnAfterARelaunchGetsASecondKeyAndOpensWhole() throws {
+        let (first, _) = try locked()
+        var record = first
+        let carried = try CallLock.Sealer(extending: try XCTUnwrap(record.locked), publicKey: server.publicKey)
+        record.locked = carried.part
+        record.add(line(from + 900, "After the relaunch, the dates."), sealing: carried)
+        let part = try XCTUnwrap(record.locked)
+        XCTAssertEqual(part.moreKeys?.count, 1)
+        XCTAssertEqual(part.lines.map(\.keyIndex), [nil, nil, 1])
+        XCTAssertEqual(part.keptUntil, first.locked?.keptUntil, "the same week")
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(record), as: UTF8.self).contains("dates"))
+
+        let keys = try [serverOpens(part), serverOpens(part, sealedKey: try XCTUnwrap(part.moreKeys?.first))]
+        XCTAssertEqual(try CallLock.open(part, with: keys).map(\.text),
+                       ["The budget is forty thousand.", "Agreed.", "After the relaunch, the dates."])
+        XCTAssertThrowsError(try CallLock.open(part, with: [keys[0]]), "the first key alone opens nothing")
+
+        XCTAssertEqual(CallUnlockWire.requestBodies(token: "t", part: part).count, 2)
+        var whole = record
+        whole.endedAt = startedAt.addingTimeInterval(from + 1000)
+        let opened = CallUnlock.apply(keys: keys.map { $0.withUnsafeBytes { Data($0) } }, to: &whole)
+        XCTAssertEqual(opened, .opened(minutes: 17))
+        XCTAssertNil(whole.locked)
+        XCTAssertEqual(whole.segments.count, 4)
+
+        var removed = part
+        removed.removeIfDue(at: part.keptUntil)
+        XCTAssertNil(removed.moreKeys, "removed with the rest")
+        XCTAssertEqual(CallUnlockWire.requestBodies(token: "t", part: removed), [])
+    }
+
+    // MARK: - A recording added by hand
+
+    /// Free's 60 minutes hold for a recording as for a live call: the rest
+    /// sealed for Pro, kept a week from when it was added, and the page
+    /// says how much the transcript covers. Pro, and a recording within the
+    /// hour, are read whole.
+    func testARecordingOnFreeFollowsTheSameSixtyMinutes() throws {
+        let cap = PlanLimits.freeNotesListen
+        let added = Date(timeIntervalSince1970: 1_792_000_000)
+        let limit = try XCTUnwrap(RecordingLimit(plan: .free, seconds: cap + 1800) { cap in
+            try? CallLock.Sealer(publicKey: self.server.publicKey, machine: "MAC-1",
+                                 keptUntil: CallLock.keptUntil(startedAt: added), from: cap)
+        })
+        var record = record()
+        limit.start(&record)
+        limit.add(line(cap - 30, "Inside the hour."), to: &record)
+        limit.add(line(cap + 30, "Past the hour."), to: &record)
+        limit.finish(&record)
+        XCTAssertEqual(record.segments.map(\.text), ["Inside the hour."])
+        XCTAssertEqual(record.locked?.lines.count, 1)
+        XCTAssertEqual(record.locked?.from, cap)
+        XCTAssertEqual(record.locked?.keptUntil, CallLock.keptUntil(startedAt: added), "a week from when it was added")
+        XCTAssertEqual(record.stoppedAtLimit, cap)
+        XCTAssertEqual(try CallLock.open(try XCTUnwrap(record.locked),
+                                         with: try serverOpens(try XCTUnwrap(record.locked))).map(\.text),
+                       ["Past the hour."])
+
+        // No key to seal it to: the rest is left out, as a live call stops.
+        let unsealed = try XCTUnwrap(RecordingLimit(plan: .free, seconds: cap + 1800) { _ in nil })
+        var plain = self.record()
+        unsealed.start(&plain)
+        unsealed.add(line(cap + 30, "Past the hour."), to: &plain)
+        unsealed.finish(&plain)
+        XCTAssertTrue(plain.segments.isEmpty)
+        XCTAssertNil(plain.locked)
+        XCTAssertEqual(plain.stoppedAtLimit, cap)
+
+        XCTAssertNil(RecordingLimit(plan: PlanSnapshot(plan: .pro, isPaid: true), seconds: cap * 3) { _ in nil })
+        XCTAssertNil(RecordingLimit(plan: .free, seconds: cap) { _ in nil }, "an hour exactly is read whole")
     }
 
     func testThePublicKeyIsThirtyTwoBytesOrNothing() {
@@ -226,7 +327,7 @@ final class CallLockTests: XCTestCase {
         let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: body) as? [String: Any])
         XCTAssertEqual(Set(object.keys), ["token", "keptUntil", "enc", "key", "machine"])
         XCTAssertEqual(object["token"] as? String, "tok")
-        XCTAssertEqual(object["keptUntil"] as? Int, 1_792_073_400)
+        XCTAssertEqual(object["keptUntil"] as? Int, Int(part.keptUntil.timeIntervalSince1970))
         XCTAssertEqual(object["enc"] as? String, part.key?.encapsulated)
         XCTAssertEqual(object["key"] as? String, part.key?.sealed)
         XCTAssertEqual(object["machine"] as? String, "MAC-1")

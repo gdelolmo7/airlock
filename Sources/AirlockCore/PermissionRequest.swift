@@ -10,6 +10,19 @@ public enum PermissionDecision: String, Codable, Sendable, Hashable {
     case deferred
 }
 
+/// One change an edit makes: the text it replaces, if any, and what goes in
+/// its place. `old` is nil for a whole file written (Write) or a cell set
+/// (NotebookEdit), where nothing is being matched and replaced.
+public struct TextChange: Codable, Sendable, Hashable {
+    public var old: String?
+    public var new: String
+
+    public init(old: String?, new: String) {
+        self.old = old
+        self.new = new
+    }
+}
+
 /// A pending permission gate raised by an agent (e.g. Claude Code `PreToolUse`).
 ///
 /// The card shows the *actual* command or diff — approving with real context is
@@ -36,8 +49,15 @@ public struct PermissionRequest: Codable, Sendable, Hashable, Identifiable {
     public var refusal: String?
     /// The shell command, when the tool is a command runner.
     public var command: String?
-    /// A unified diff, when the tool edits a file.
+    /// The new text, when the tool edits a file: Edit's replacement, Write's
+    /// whole content. Kept beside `changes` for requests cached before it.
     public var diff: String?
+    /// What an edit changes, old text and new, in the order the agent sent
+    /// them: one for Edit and Write, several for MultiEdit, the new cell for
+    /// NotebookEdit. The card draws all of it, because an edit approved from
+    /// its new half alone is an edit nobody read. Nil when the tool says
+    /// nothing about text.
+    public var changes: [TextChange]?
     /// The policy-matchable subject: the command for Bash, the full file path
     /// for file tools. Policy matching falls back to `command` when absent.
     public var target: String?
@@ -54,6 +74,36 @@ public struct PermissionRequest: Codable, Sendable, Hashable, Identifiable {
     /// decodes.
     private var laterQuestions: [QuestionPrompt]?
     public var createdAt: Date
+    /// Where and how the agent was working when it asked: what its own
+    /// permission settings need to say whether it would have asked at all
+    /// (`AgentIntegration.ownPermissions`). Nil on a request built without
+    /// it, which is then never let through on the agent's say-so.
+    public var context: CallContext?
+
+    /// See `context`. Only what is read off the call; nothing here is shown.
+    public struct CallContext: Codable, Sendable, Hashable {
+        /// The session's permission mode as the agent named it ("default",
+        /// "acceptEdits", …).
+        public var permissionMode: String?
+        /// The folder the agent was working in.
+        public var workingDirectory: String?
+        /// The file or folder the call is about: `file_path`, `notebook_path`
+        /// or `path`, as the agent sent it.
+        public var path: String?
+        /// The address, for a fetch.
+        public var url: String?
+        /// The kind of helper, for a sub-agent start.
+        public var subagent: String?
+
+        public init(permissionMode: String? = nil, workingDirectory: String? = nil, path: String? = nil,
+                    url: String? = nil, subagent: String? = nil) {
+            self.permissionMode = permissionMode
+            self.workingDirectory = workingDirectory
+            self.path = path
+            self.url = url
+            self.subagent = subagent
+        }
+    }
 
     /// The call itself, the same for the card PreToolUse opened and for
     /// Claude asking again about it, whatever their ids.
@@ -118,6 +168,7 @@ public struct PermissionRequest: Codable, Sendable, Hashable, Identifiable {
         command: String? = nil,
         diff: String? = nil,
         target: String? = nil,
+        changes: [TextChange]? = nil,
         question: QuestionPrompt? = nil,
         createdAt: Date
     ) {
@@ -129,6 +180,7 @@ public struct PermissionRequest: Codable, Sendable, Hashable, Identifiable {
         self.command = command
         self.diff = diff
         self.target = target
+        self.changes = changes
         self.question = question
         self.createdAt = createdAt
     }

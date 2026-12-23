@@ -68,7 +68,7 @@ struct RepositorySectionView: View {
                 .strokeBorder(Theme.rowStroke, lineWidth: 1)
         )
         .contentShape(Rectangle())
-        .help(entry.root.path)
+        .notchHint(entry.root.path)
     }
 
     /// A conflict is the one fact that stops anyone; new files are the

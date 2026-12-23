@@ -142,8 +142,12 @@ final class GateQueueAppTests: XCTestCase {
         let deploy = hook("npm run deploy:prod", path: path)
         await waiting(model, count: 3)
 
+        // "Wider" on the card: for `npm test` the rule it starts on is the
+        // exact command, and `npm *` is the wider one beside it.
         let drawn = try XCTUnwrap(model.state.sessions["q"])
-        model.resolve(drawn, .alwaysAllow)
+        let wider = try XCTUnwrap(RuleGeneralizer.candidates(for: try XCTUnwrap(drawn.pendingPermission)).last)
+        XCTAssertEqual(wider.text, "Bash(npm *)")
+        model.resolve(drawn, .alwaysAllow, rule: wider.text)
 
         let testReply = await test.value
         let lintReply = await lint.value
@@ -174,6 +178,84 @@ final class GateQueueAppTests: XCTestCase {
         model.resolve(session, .deny)
         let deployReply = await deploy.value
         XCTAssertEqual(deployReply?.action, .deny)
+        await model.stop()
+    }
+
+    // MARK: - "Always", with a moment to take it back
+
+    private var projectRules: String? {
+        try? String(contentsOf: PolicyStore().projectFileURL(projectRoot: project), encoding: .utf8)
+    }
+
+    /// Undo inside the window: nothing is written, and the request is still
+    /// waiting on the card.
+    func testUndoAfterAlwaysSavesNothing() async throws {
+        let (model, path) = try await startedModel()
+        model.alwaysUndoWindow = .milliseconds(300)
+        await sessionStart(model, path: path)
+        let reply = hook("git log --oneline -5", path: path)
+        await waiting(model, count: 1)
+
+        let drawn = try XCTUnwrap(model.state.sessions["q"])
+        let request = try XCTUnwrap(drawn.pendingPermission)
+        let rule = RuleGeneralizer.recommended(for: request, projectRoot: project)
+        XCTAssertEqual(rule.text, "Bash(git log *)")
+        model.alwaysAllow(drawn, rule: rule)
+        XCTAssertEqual(model.pendingAlways[request.id]?.rule, rule, "the card shows what it is saving")
+        model.undoAlways(requestID: request.id)
+        XCTAssertNil(model.pendingAlways[request.id])
+
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertFalse(projectRules?.contains("git log") ?? false, "nothing was saved")
+        XCTAssertEqual(model.state.sessions["q"]?.pendingPermission?.id, request.id, "the request still waits")
+
+        model.resolve(try XCTUnwrap(model.state.sessions["q"]), .deny)
+        _ = await reply.value
+        await model.stop()
+    }
+
+    /// Left alone, the Always saves the rule the card showed and lets the
+    /// request through.
+    func testAlwaysSavesTheChosenRuleAfterTheWindow() async throws {
+        let (model, path) = try await startedModel()
+        model.alwaysUndoWindow = .milliseconds(200)
+        await sessionStart(model, path: path)
+        let reply = hook("git log --oneline -5", path: path)
+        await waiting(model, count: 1)
+
+        let drawn = try XCTUnwrap(model.state.sessions["q"])
+        let request = try XCTUnwrap(drawn.pendingPermission)
+        let exact = RuleGeneralizer.candidates(for: request)[0]
+        model.alwaysAllow(drawn, rule: exact)
+        XCTAssertNotNil(model.state.sessions["q"]?.pendingPermission, "not allowed yet: Undo is still on the card")
+
+        let directive = await reply.value
+        XCTAssertEqual(directive?.action, .allow)
+        XCTAssertNil(model.pendingAlways[request.id])
+        let rules = try XCTUnwrap(projectRules)
+        XCTAssertTrue(rules.contains("Bash(git log --oneline -5)"), "the narrower rule picked on the card")
+        XCTAssertFalse(rules.contains("Bash(git log *)"))
+        await model.stop()
+    }
+
+    /// Answering the card another way while an Always waits cancels it.
+    func testAnotherAnswerCancelsAWaitingAlways() async throws {
+        let (model, path) = try await startedModel()
+        model.alwaysUndoWindow = .milliseconds(300)
+        await sessionStart(model, path: path)
+        let reply = hook("git log --oneline -5", path: path)
+        await waiting(model, count: 1)
+
+        let drawn = try XCTUnwrap(model.state.sessions["q"])
+        let request = try XCTUnwrap(drawn.pendingPermission)
+        model.alwaysAllow(drawn, rule: RuleGeneralizer.recommended(for: request, projectRoot: project))
+        model.resolve(drawn, .deny)
+        let denied = await reply.value
+        XCTAssertEqual(denied?.action, .deny)
+
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertNil(model.pendingAlways[request.id])
+        XCTAssertFalse(projectRules?.contains("git log") ?? false)
         await model.stop()
     }
 }

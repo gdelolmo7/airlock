@@ -4,8 +4,8 @@ import Foundation
 import ImageIO
 import WidgetKit
 
-/// Keeps the "Last copied" desktop widget current: the newest copies the
-/// plan shows, a small picture of each copied image, and whether clipboard
+/// Keeps the "Last copied" desktop widget current: the newest copies, a
+/// small picture of each copied image, and whether clipboard
 /// history is switched on.
 ///
 /// Built by `DeskClips.make`, which writes text that looks secret as its

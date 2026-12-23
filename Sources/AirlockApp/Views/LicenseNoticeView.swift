@@ -1,114 +1,17 @@
 import AirlockCore
 import SwiftUI
 
-/// The licence, as seen from the island. `LicenseNotice` decides whether either
-/// of these appears — these only draw it.
+/// The licence, as seen from the island. `LicenseNotice` decides whether this
+/// appears; this only draws it.
 ///
-/// Both are deliberately plain. The island is somewhere you glance at a build or
-/// a meeting, and a billing message that competes with that is worse for the
+/// Deliberately plain. The island is somewhere you glance at a build or a
+/// meeting, and a billing message that competes with that is worse for the
 /// product than a missed renewal.
-
-/// The trial's last day, argued with the user's own history.
-///
-/// **Evidence, not a feature list.** "214 commands approved without leaving what
-/// you were doing" is a claim somebody can check against their own memory; "run
-/// agents from the notch" is a claim about a product. Only one of those is worth
-/// making on the day the money is due.
-///
-/// Shown once and only on the last day — `LicenseNoticeBanner` keeps the line on
-/// every other day, and a card that appeared for three days running would be
-/// three asks rather than one.
-struct LastDayCard: View {
-    let tally: UsageTally
-    /// The two price buttons buy; "I have a key" goes to the field that takes
-    /// one. Pointing all three at Settings made the card's own headline act
-    /// like a link to a preferences tree.
-    @Environment(LicenseModel.self) private var license
-
-    /// The price buttons, each with the period Settings › Plans opens on.
-    /// One table so a button's words and its period cannot part: both used
-    /// to open on yearly, so "€3.99 a month" led to a page offering €35.99.
-    static let offers: [(title: String, plan: License.Period, prominent: Bool)] = [
-        (String(localized: "Keep it — \(License.Period.yearly.price)"), .yearly, true),
-        (License.Period.monthly.price, .monthly, false),
-    ]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "clock.badge.exclamationmark")
-                    .font(.system(size: 11, weight: .medium))
-                Text("Last day of your trial")
-                    .font(Theme.chrome(12, .semibold))
-                Spacer(minLength: 6)
-                Text("\(License.Period.yearly.price) · \(License.Period.monthly.price)")
-                    .font(Theme.chrome(10.5))
-                    .foregroundStyle(Theme.textTertiary)
-            }
-            .foregroundStyle(Theme.needs)
-
-            VStack(alignment: .leading, spacing: 5) {
-                ForEach(tally.lines, id: \.label) { line in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("\(line.count)")
-                            .font(Theme.chrome(15, .semibold))
-                            .foregroundStyle(Theme.textPrimary)
-                            .monospacedDigit()
-                        Text(line.label)
-                            .font(Theme.chrome(11))
-                            .foregroundStyle(Theme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                    }
-                }
-            }
-
-            HStack(spacing: 6) {
-                ForEach(Self.offers, id: \.title) { offer in
-                    action(offer.title, prominent: offer.prominent) { license.showPlans(period: offer.plan, from: "notice") }
-                }
-                Spacer(minLength: 0)
-                action(String(localized: "I have a key"), prominent: false) { license.showPlans(keyField: true, from: "notice_key") }
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Theme.needs.opacity(0.08))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Theme.needs.opacity(0.28), lineWidth: 1))
-        )
-    }
-
-    private func action(_ title: String, prominent: Bool,
-                        perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
-            Text(title)
-                .font(Theme.chrome(11.5, .semibold))
-                .foregroundStyle(prominent ? Color(red: 0.14, green: 0.09, blue: 0.01)
-                                 : Theme.textSecondary)
-                .padding(.horizontal, 10)
-                .frame(height: 24)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(prominent ? Theme.needs : Color.clear)
-                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .strokeBorder(Color.white.opacity(prominent ? 0 : 0.14), lineWidth: 1))
-                )
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .clickable()
-    }
-}
 
 // MARK: - A line above the widgets
 
 struct LicenseNoticeBanner: View {
     let notice: LicenseNotice
-    /// Lifetime counts, for the last day only.
-    var tally: UsageTally = UsageTally()
     /// Where the pill goes: Settings › Plans, both ways. It used to be a bare
     /// "open Settings", which landed on whichever page was open last while
     /// VoiceOver promised the licence. An overdue subscription is offered no
@@ -117,18 +20,7 @@ struct LicenseNoticeBanner: View {
     @Environment(LicenseModel.self) private var license
 
     var body: some View {
-        // The SAME slot, grown. On the last day the line becomes the card,
-        // because that is the one moment the ask is due and the one moment
-        // there is something to argue with — their own history rather than a
-        // feature list. Every other day it stays a line, which is the whole
-        // restraint the banner exists to keep.
-        //
-        // `isLastDay`, not `days <= 0`: a trial with no days left is
-        // `.free`, so the old test could never pass and the card was
-        // written, designed and never seen.
-        if notice.isLastDay, tally.isWorthShowing {
-            LastDayCard(tally: tally)
-        } else if notice == .overdue {
+        if notice == .overdue {
             VStack(alignment: .leading, spacing: 6) {
                 line
                 // The second line is REASSURANCE, not a second ask. A payment
@@ -181,12 +73,15 @@ struct LicenseNoticeBanner: View {
         }
     }
 
-    private var button: String { notice == .overdue ? String(localized: "See plan") : String(localized: "See plans") }
+    private var button: String { String(localized: "See plan") }
 
+    /// What stopped and what didn't. Call notes did: a late payment writes
+    /// none online (`PlanSnapshot.paymentLate`), so "Nothing has stopped"
+    /// was untrue for anyone who takes calls (review PLAN-05).
     private var reassurance: String {
         handIssued
-            ? String(localized: "Nothing has stopped. Write to hello@useairlock.app for a new key.")
-            : String(localized: "Nothing has stopped. Approvals, dictation and rules all still work — we just couldn't confirm the payment.")
+            ? String(localized: "Call notes are paused until you have a new key. Everything else still works. Write to hello@useairlock.app for one.")
+            : String(localized: "Call notes are paused until the payment goes through. Approvals, dictation and rules all still work — we just couldn't confirm the payment.")
     }
 
     /// A key issued by hand has no shop subscription behind it, so there is
@@ -199,21 +94,16 @@ struct LicenseNoticeBanner: View {
 
     private func act() { license.showPlans(from: "notice") }
 
-    private var icon: String {
-        switch notice {
-        case .overdue: return "clock.badge.exclamationmark"
-        default: return "clock"
-        }
-    }
+    private var icon: String { "clock.badge.exclamationmark" }
 
     private var text: String? {
         switch notice {
-        case .endingSoon(let days):
-            return days <= 1 ? String(localized: "Last day of your trial") : String(localized: "\(days) days left in your trial")
         case .overdue:
-            // Says what is true and what is not: it has not stopped working, and
-            // nobody is being accused of anything.
-            return handIssued ? String(localized: "Your key has run out") : String(localized: "Your subscription needs renewing")
+            // Says what is true and what is not: only call notes have stopped,
+            // and nobody is being accused of anything. "Couldn't check", never
+            // "needs renewing": past its check date the Mac only knows it
+            // couldn't reach the licence server.
+            return handIssued ? String(localized: "Your key has run out") : String(localized: "Airlock couldn't check your subscription")
         case .none:
             return nil
         }
@@ -223,7 +113,7 @@ struct LicenseNoticeBanner: View {
 // MARK: - Once, on moving to Free
 
 /// "You're on Free now": shown once, above the widgets, when a Mac that was on
-/// a trial or a paid plan has moved to Free (`FreeCard.due`).
+/// a paid plan, or an old trial, has moved to Free (`FreeCard.due`).
 ///
 /// **It takes the place of the screen that used to lock the panel, and says
 /// the opposite.** Airlock keeps working, nothing anybody made is gone, and the
@@ -341,7 +231,7 @@ struct MovedToFreeCard: View {
         .buttonStyle(.plain)
         .clickable()
         .fixedSize()
-        .help(FreeCard.prices)
+        .notchHint(FreeCard.prices)
         .accessibilityHint("Opens Plans in Settings")
     }
 

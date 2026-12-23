@@ -132,19 +132,40 @@ final class CallUnlockService {
                     changed = keep(stopped, on: record, in: folder) || changed
                     continue
                 }
-                guard let access = access(),
-                      let body = CallUnlockWire.requestBody(token: access.token, part: part) else { continue }
-                let reply = await transport(body, access.endpoint)
-                MeetingDiagnostics.log("call lock: asked, \(reply.logName)")
+                guard let access = access() else { continue }
+                let bodies = CallUnlockWire.requestBodies(token: access.token, part: part)
+                guard !bodies.isEmpty else { continue }
+                // One request per key: a call the app was relaunched during
+                // has a key for each stretch (`LockedPart.moreKeys`). The
+                // first answer that isn't a key decides.
+                var keys: [Data] = []
+                var refused: CallUnlockWire.Reply?
+                for body in bodies {
+                    let answer = await transport(body, access.endpoint)
+                    MeetingDiagnostics.log("call lock: asked, \(answer.logName)")
+                    guard case .key(let key) = answer else {
+                        refused = answer
+                        break
+                    }
+                    keys.append(key)
+                }
+                let reply = refused ?? .key(keys[0])
                 // Read again: names may have been given while the server
                 // answered, or the call taken up again.
                 guard !isHolding(folder), let fresh = store.loadRecord(in: folder), fresh.locked == part else { continue }
                 record = fresh
-                let outcome = CallUnlock.apply(reply, to: &record)
+                let outcome = refused.map { CallUnlock.apply($0, to: &record) } ?? CallUnlock.apply(keys: keys, to: &record)
                 let problem = CallUnlock.problem(after: reply, outcome: outcome)
                 switch outcome {
                 case .opened(let minutes):
-                    changed = save(record, in: folder, saying: "opened, \(minutes) min") || changed
+                    if save(record, in: folder, saying: "opened, \(minutes) min") {
+                        changed = true
+                        // Whole now: its page stops saying it covers the
+                        // first 60 minutes.
+                        do { try store.dropCoverLine(in: folder) } catch {
+                            MeetingDiagnostics.log("call lock: cover line not dropped: \(error.localizedDescription)")
+                        }
+                    }
                 case .removed:
                     changed = save(record, in: folder, saying: "removed, the server says its week is over") || changed
                 case .givenUp:

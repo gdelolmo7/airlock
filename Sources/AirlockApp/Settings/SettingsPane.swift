@@ -56,7 +56,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     /// The sidebar's groups, in order: the base app, one row per add-on, then
-    /// the account. Every add-on has a page of its own, so the old Add-ons
+    /// permissions and the plan. Every add-on has a page of its own, so the old Add-ons
     /// page is not a row any more; its raw value still opens the first add-on.
     struct SidebarGroup: Identifiable {
         let title: String
@@ -68,7 +68,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         [
             SidebarGroup(title: String(localized: "Airlock"), panes: [.general, .appearance, .words]),
             SidebarGroup(title: String(localized: "Add-ons"), panes: AddOn.allCases.map(\.pane)),
-            SidebarGroup(title: String(localized: "Account"), panes: [.permissions, .license]),
+            // Not "Account": there are no accounts (SET-17).
+            SidebarGroup(title: String(localized: "Permissions and plan"), panes: [.permissions, .license]),
         ]
     }
 

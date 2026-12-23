@@ -10,10 +10,28 @@ enum Theme {
     /// `.colorScheme` flips the whole palette. Needed because the surface is no
     /// longer always black: on light glass, a palette that is light-on-dark by
     /// construction would be white text on a pale background.
-    private static func adaptive(dark: NSColor, light: NSColor) -> Color {
+    ///
+    /// With Increase Contrast on (`DisplaySettings.increaseContrast`), the
+    /// `highDark` / `highLight` values are used where given: the faint greys
+    /// and the hairline edges step up, the brand colours stay put.
+    private static func adaptive(dark: NSColor, light: NSColor,
+                                 highDark: NSColor? = nil, highLight: NSColor? = nil) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            if DisplaySettings.increaseContrast {
+                return isDark ? (highDark ?? dark) : (highLight ?? light)
+            }
+            return isDark ? dark : light
         })
+    }
+
+    /// A wash of white on dark grounds (black on light ones) at `standard`
+    /// opacity, and at `high` with Increase Contrast on. For the fills,
+    /// strokes and switch tracks that used to be a bare `Color.white.opacity`,
+    /// which no setting could reach.
+    static func wash(_ standard: CGFloat, high: CGFloat) -> Color {
+        adaptive(dark: .white.withAlphaComponent(standard), light: .black.withAlphaComponent(standard),
+                 highDark: .white.withAlphaComponent(high), highLight: .black.withAlphaComponent(high))
     }
 
     private static func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> NSColor {
@@ -32,17 +50,37 @@ enum Theme {
     /// Text drawn ON a filled accent (the today circle). Stays dark in both
     /// schemes because the fill it sits on is saturated either way.
     static let pill = Color(red: 0.020, green: 0.024, blue: 0.031)
+    //
+    // Increase Contrast (review A11Y-01): card edges and the panel's outline
+    // go from about 1.1:1 to about 3:1 against the ground, so a card reads as
+    // a card; the row fill steps up a little with them.
     static let panelStroke = adaptive(dark: .white.withAlphaComponent(0.11),
-                                      light: .black.withAlphaComponent(0.12))
+                                      light: .black.withAlphaComponent(0.12),
+                                      highDark: .white.withAlphaComponent(0.45),
+                                      highLight: .black.withAlphaComponent(0.5))
     static let rowFill = adaptive(dark: .white.withAlphaComponent(0.035),
-                                  light: .black.withAlphaComponent(0.05))
+                                  light: .black.withAlphaComponent(0.05),
+                                  highDark: .white.withAlphaComponent(0.07),
+                                  highLight: .black.withAlphaComponent(0.08))
     static let rowStroke = adaptive(dark: .white.withAlphaComponent(0.05),
-                                    light: .black.withAlphaComponent(0.09))
+                                    light: .black.withAlphaComponent(0.09),
+                                    highDark: .white.withAlphaComponent(0.4),
+                                    highLight: .black.withAlphaComponent(0.45))
+    /// A switch that is off: its track. 1.39:1 against the ground normally.
+    static let switchOff = wash(0.14, high: 0.4)
 
     // Text (cool off-white, chosen not defaulted)
+    //
+    // Increase Contrast: the tertiary grey (3.76:1 on black, used at 222
+    // places, many of them 10 pt) takes the secondary grey (7.28:1), and the
+    // secondary steps up to match.
+    private static let secondaryDark = rgb(0.57, 0.61, 0.68)
+    private static let secondaryLight = rgb(0.33, 0.36, 0.42)
     static let textPrimary = adaptive(dark: rgb(0.918, 0.929, 0.953), light: rgb(0.09, 0.10, 0.12))
-    static let textSecondary = adaptive(dark: rgb(0.57, 0.61, 0.68), light: rgb(0.33, 0.36, 0.42))
-    static let textTertiary = adaptive(dark: rgb(0.38, 0.42, 0.48), light: rgb(0.52, 0.55, 0.60))
+    static let textSecondary = adaptive(dark: secondaryDark, light: secondaryLight,
+                                        highDark: rgb(0.76, 0.79, 0.84), highLight: rgb(0.18, 0.20, 0.25))
+    static let textTertiary = adaptive(dark: rgb(0.38, 0.42, 0.48), light: rgb(0.52, 0.55, 0.60),
+                                       highDark: secondaryDark, highLight: secondaryLight)
     static let codeText = adaptive(dark: rgb(0.953, 0.851, 0.659), light: rgb(0.42, 0.30, 0.06))
 
     // Agent brand identities (leading glyphs)
@@ -108,8 +146,9 @@ enum Theme {
 
     // MARK: - Type
 
-    /// The user's text size, 1.0–1.4. Written by `NotchAppearanceModel` and by
-    /// nothing else.
+    /// The text size drawn, 1.0–1.4: the Mac's Text size times Airlock's own
+    /// slider (`NotchAppearanceModel.effectiveTextScale`). Written by
+    /// `NotchAppearanceModel` and by nothing else.
     ///
     /// A static, and that deserves justification because this codebase prefers
     /// the compiler to convention. The alternatives do not work here:
@@ -140,7 +179,7 @@ enum Theme {
     /// different layout at large sizes — real work, verifiable only by eye. Until
     /// then this is an honest text-size nudge and Settings says so rather than
     /// claiming a conformance it does not have.
-    static let maxTextScale: CGFloat = 1.4
+    static let maxTextScale = CGFloat(TextScaleRule.range.upperBound)
 
     /// The Sound card's glyph column, shared by the output row and every app
     /// row so every bar starts at the same x: the whole point of that card is

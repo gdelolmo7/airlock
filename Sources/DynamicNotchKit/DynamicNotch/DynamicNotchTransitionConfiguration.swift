@@ -38,6 +38,14 @@ public struct DynamicNotchTransitionConfiguration: Sendable {
     /// hide step, resulting in a faster, more direct animation.
     public var skipIntermediateHides: Bool
 
+    /// agentic-notch (LOCAL MODIFICATION 6; see THIRD-PARTY-LICENSES.txt):
+    /// when `true`, the notch's shape does not grow or shrink between states.
+    /// It takes its new size at once and fades in over 0.2 s, the compact
+    /// sides change width without sliding, and the hover lift is a short ease
+    /// instead of a spring. The host sets it under Reduce Motion, which asks
+    /// for exactly this zoom to stop. Defaults to `false`: upstream behaviour.
+    public var calmGeometry: Bool = false
+
     /// Creates a new transition configuration.
     /// - Parameters:
     ///   - openingAnimation: Custom opening animation, or `nil` to use the style default.

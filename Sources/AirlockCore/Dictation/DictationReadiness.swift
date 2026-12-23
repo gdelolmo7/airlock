@@ -7,6 +7,28 @@ public enum MicrophoneAuthorization: Equatable, Sendable {
     case granted
 }
 
+/// Where the speech model for dictation's language is, while it isn't on
+/// this Mac yet (review WID-12).
+///
+/// Without it a model still downloading, one that failed to, and a language
+/// the Mac can't do at all all said "isn't available on this Mac yet. Choose
+/// another language", so somebody who had just picked Catalan was told to
+/// pick something else while it downloaded.
+public enum SpeechModelDownload: Equatable, Sendable {
+    /// macOS is fetching it. `percent` is nil until macOS says how big it is.
+    case downloading(percent: Int?)
+    /// The download stopped without the model: offline, usually.
+    case failed
+
+    /// From the download's own progress: a fraction 0…1, or nil while macOS
+    /// doesn't know the size. Rounded down, so 100% is only ever said once
+    /// it is done, and never more than 99 while it is still going.
+    public static func downloading(fraction: Double?) -> SpeechModelDownload {
+        guard let fraction, fraction.isFinite else { return .downloading(percent: nil) }
+        return .downloading(percent: min(max(Int((fraction * 100).rounded(.down)), 0), 99))
+    }
+}
+
 /// Whether dictation can run, and if not, the one thing to say about it.
 ///
 /// A single answer rather than a pile of booleans, because the settings pane and
@@ -20,8 +42,23 @@ public struct DictationReadiness: Equatable, Sendable {
         case microphoneDenied
         /// No on-device speech model for this locale, and none obtainable.
         case noSpeechModel(locale: String)
+        /// The model for this locale is downloading; dictation works once
+        /// it is here.
+        case speechModelDownloading(locale: String, percent: Int?)
+        /// The model for this locale didn't download.
+        case speechModelDidNotDownload(locale: String)
         /// Not a real `.app`, so neither TCC prompt can appear at all.
         case notBundled
+
+        /// The model downloading, or not having downloaded. Settings draws
+        /// these live under the language, so a hold doesn't leave a copy of
+        /// one (with a percentage already out of date) as its status line.
+        public var isAboutTheDownload: Bool {
+            switch self {
+            case .speechModelDownloading, .speechModelDidNotDownload: return true
+            default: return false
+            }
+        }
 
         public var message: String {
             switch self {
@@ -33,6 +70,10 @@ public struct DictationReadiness: Equatable, Sendable {
                 return String(localized: "Microphone access was denied — turn it on in System Settings › Privacy & Security › Microphone.")
             case .noSpeechModel(let locale):
                 return DictationHoldNotice.noSpeechModelSentence(locale: locale)
+            case .speechModelDownloading(let locale, let percent):
+                return DictationHoldNotice.downloadingSentence(locale: locale, percent: percent)
+            case .speechModelDidNotDownload(let locale):
+                return DictationHoldNotice.didNotDownloadSentence(locale: locale)
             case .notBundled:
                 return DictationHoldNotice.notBundledSentence
             }
@@ -78,6 +119,7 @@ public struct DictationReadiness: Equatable, Sendable {
                                 isBundled: Bool,
                                 microphone: MicrophoneAuthorization,
                                 hasSpeechModel: Bool,
+                                speechModelDownload: SpeechModelDownload? = nil,
                                 locale: String,
                                 isTrustedToType: Bool,
                                 isWatchingHoldKey: Bool) -> DictationReadiness {
@@ -94,7 +136,13 @@ public struct DictationReadiness: Equatable, Sendable {
         } else if microphone == .undetermined {
             blocker = .microphoneUndetermined
         } else if !hasSpeechModel {
-            blocker = .noSpeechModel(locale: locale)
+            // Only "not available" once nothing is coming: a download under
+            // way or one that failed each say so instead.
+            switch speechModelDownload {
+            case .downloading(let percent)?: blocker = .speechModelDownloading(locale: locale, percent: percent)
+            case .failed?: blocker = .speechModelDidNotDownload(locale: locale)
+            case nil: blocker = .noSpeechModel(locale: locale)
+            }
         } else {
             blocker = nil
         }

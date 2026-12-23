@@ -212,10 +212,11 @@ private struct OverlayCardButton: View {
                             in: .capsule)
                 .contentShape(.capsule)
         }
-        .buttonStyle(.plain)
-        .onHover { inside in
-            if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
-        }
+        .buttonStyle(.airlock)
+        // `.clickable()`, never a raw push and pop (review MOT-03): either
+        // button takes the card away under the pointer, so hover-out never
+        // came and the whole Mac kept a pointing hand.
+        .clickable()
     }
 }
 

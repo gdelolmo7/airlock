@@ -122,18 +122,38 @@ final class SpeechSession {
     /// Logged, because a model still downloading or one that failed to was
     /// invisible: every hold until then said the language was unavailable,
     /// and the log had nothing to tell that apart from a Mac without it.
-    static func prepareModel(for locale: Locale) async {
+    ///
+    /// `downloading` hears the download's progress, about twice a second,
+    /// from its start to its end (a fraction, nil while macOS doesn't know
+    /// the size), so the notch and Settings can say "Getting Catalan ready:
+    /// 40%" instead of "not available" (review WID-12). Not called when the
+    /// model is already here. Returns false only when a download was needed
+    /// and didn't finish.
+    @discardableResult
+    static func prepareModel(for locale: Locale,
+                             downloading: ((Double?) -> Void)? = nil) async -> Bool {
         let id = locale.identifier
         let probe = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
+        var downloaded = true
         do {
             if let request = try await AssetInventory.assetInstallationRequest(supporting: [probe]) {
                 let started = Date()
                 dictationLog("speech model \(id): downloading…")
+                let progress = request.progress
+                downloading?(nil)
+                let watch = Task { @MainActor in
+                    while !Task.isCancelled {
+                        downloading?(progress.isIndeterminate ? nil : progress.fractionCompleted)
+                        try? await Task.sleep(for: .milliseconds(500))
+                    }
+                }
+                defer { watch.cancel() }
                 try await request.downloadAndInstall()
                 dictationLog("speech model \(id): installed in "
                              + String(format: "%.1f", Date().timeIntervalSince(started)) + "s")
             }
         } catch {
+            downloaded = false
             dictationLog("speech model \(id): download FAILED — \(error.localizedDescription)")
         }
         do {
@@ -141,6 +161,7 @@ final class SpeechSession {
         } catch {
             dictationLog("speech model \(id): reserve failed — \(error.localizedDescription)")
         }
+        return downloaded
     }
 
     // MARK: - Lifecycle

@@ -104,4 +104,15 @@ final class DormantTrackTests: XCTestCase {
         XCTAssertEqual(next(previous: track(playing: false), next: nil)?.title,
                        "Hablan de Unión, Pt. 2")
     }
+
+    /// Review WID-09: with nothing to show, the card says which players it
+    /// follows, so "Nothing playing" beside a YouTube video isn't read as
+    /// broken. Every player it reads is named, and only those.
+    func testTheIdleCardNamesEveryPlayerItFollows() {
+        for player in MediaPlayerKind.allCases {
+            XCTAssertTrue(MediaWidgetModel.followsLine.contains(player.displayName),
+                          "\(player.displayName) is followed but not named: \(MediaWidgetModel.followsLine)")
+        }
+        XCTAssertEqual(MediaWidgetModel.followsLine, "Follows Spotify and Music")
+    }
 }

@@ -74,7 +74,7 @@ struct UpgradeReminderCard: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                Text(UpgradeReminder.recapClosing)
+                Text(month.closing(now: Date()))
                     .font(Theme.chrome(11.5))
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.top, 2)
@@ -106,7 +106,7 @@ struct UpgradeReminderCard: View {
             .buttonStyle(.plain)
             .clickable()
             .fixedSize()
-            .help(FreeCard.prices)
+            .notchHint(FreeCard.prices)
             .accessibilityHint("Opens Plans in Settings")
 
             Button(action: onNotNow) {

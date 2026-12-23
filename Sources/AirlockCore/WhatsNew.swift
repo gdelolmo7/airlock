@@ -54,10 +54,16 @@ public enum WhatsNew {
     /// Written for someone who is not technical: what changes for them on the
     /// Mac, never how.
     public static let catalog: [Notes] = [
+        Notes(version: "1.6.0", title: String(localized: "Approvals you can read"), items: [
+            Item("checkmark.shield", String(localized: "Requests show the whole command, Always shows its rule, and a notification lets you answer.")),
+            Item("tray.and.arrow.down", String(localized: "The shelf shows progress and takes several files; clipboard pastes keep their formatting.")),
+            Item("phone", String(localized: "Search inside a call, sort and delete calls. Pro shows how much of the month's notes is left.")),
+            Item("laptopcomputer.and.arrow.down", String(localized: "Move your licence to a new Mac yourself, and save, load or reset your settings.")),
+        ]),
         Notes(version: "1.5.0", title: String(localized: "An inbox for your agents"), items: [
             Item("tray.full", String(localized: "Agents is an inbox: who needs you comes first. Click one to read its conversation.")),
             Item("chart.bar", String(localized: "Claude usage for every account, as bars that show when you'd run out.")),
-            Item("square.grid.2x2", String(localized: "Home, Dashboard, the Shelf and the drop box have new, roomier layouts.")),
+            Item("square.grid.2x2", String(localized: "Home, Dashboard, the shelf and the drop box have new, roomier layouts.")),
             Item("crown", String(localized: "Free has every part of Airlock. Pro, the one paid plan, adds whole calls and notes.")),
         ]),
         Notes(version: "1.4.0", title: String(localized: "Dictation, your way"), items: [
@@ -107,7 +113,7 @@ public enum WhatsNew {
         ]),
         Notes(version: "1.2.0", title: String(localized: "Windows in place, and a better Shelf"), items: [
             Item("rectangle.split.2x2", String(localized: "With Plus, drag a window to the notch or rest on its green button to snap it to a half or quarter.")),
-            Item("tray.2", String(localized: "Select files on the Shelf as in Finder, or drag a box over several, then drag them out together.")),
+            Item("tray.2", String(localized: "Select files on the shelf as in Finder, or drag a box over several, then drag them out together.")),
             Item("doc.on.clipboard", String(localized: "Write it out puts what you said on the clipboard. Copied call notes paste neatly anywhere.")),
             Item("sparkles", String(localized: "The notch opens without a bounce and hides only over full-screen video. Dictation keeps up on M1.")),
         ]),
@@ -121,7 +127,7 @@ public enum WhatsNew {
         ]),
         Notes(version: "1.0.26", title: String(localized: "Call notes by topic"), items: [
             Item("list.bullet.rectangle", String(localized: "On Plus and Pro, call notes go topic by topic, with to-dos by person and words to check.")),
-            Item("tray.and.arrow.down", String(localized: "Files dragged onto the island now land in the tray on a monitor too.")),
+            Item("tray.and.arrow.down", String(localized: "Files dragged onto the island now land on the shelf on a monitor too.")),
             Item("doc.on.clipboard", String(localized: "What you copy from Airlock itself, like a call's notes, now shows in clipboard history.")),
             Item("questionmark.circle", String(localized: "Settings › Plans is simpler, and Settings pages link to help on the website.")),
         ]),
@@ -285,6 +291,17 @@ public enum WhatsNew {
         let shown = Array(notes.items.prefix(maxItems))
         return Card(version: notes.version, label: String(localized: "new in \(notes.version)"), title: notes.title,
                     items: shown, moreCount: notes.items.count - shown.count)
+    }
+
+    /// The card Help › What's New in Airlock opens again, any time: the
+    /// running version's notes, or, for a version that shipped without any,
+    /// the newest notes before it. Never a version newer than this build.
+    /// A build with no version (`swift run`) gets the newest notes there are.
+    /// Nil only with nothing in the catalog to show.
+    public static func cardToReopen(version: String, catalog: [Notes] = catalog) -> Card? {
+        let candidates = version.isEmpty ? catalog : catalog.filter { !isNewer($0.version, than: version) }
+        let newest = candidates.max { isNewer($1.version, than: $0.version) }
+        return newest.map(card(for:))
     }
 
     /// The website's list of every version, opened at this one. Where the

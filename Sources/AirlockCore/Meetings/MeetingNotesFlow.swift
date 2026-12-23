@@ -408,14 +408,25 @@ public struct MeetingNotesFlow: Equatable, Sendable {
     /// The count kept from before a quit, taken back at launch. Ignored once
     /// notes have started here. Its call is taken as over when it was kept:
     /// the detector starts afresh and would never say it ended, so notes
-    /// carry the count on only within `NotesListening.carriesOnFor` of the
-    /// quit, never into a call in the same app days later.
-    public mutating func restore(_ kept: NotesListening) {
+    /// carry the count on only within `NotesListening.carriesOnAfterRelaunch`
+    /// of the quit, never into a call in the same app days later.
+    ///
+    /// `resumesLocked`: the call the app quit during went past the plan's
+    /// limit and its sealed part is still on the Mac, unfinished. If that
+    /// call is still on when the detector first finds it, its notes carry
+    /// on locked, into the same folder, rather than saying the 60 minutes
+    /// are used (a crash or an update past minute 60 lost the rest of the
+    /// call until 2026-12-21).
+    public mutating func restore(_ kept: NotesListening, resumesLocked: Bool = false) {
         guard listening == nil else { return }
         var count = kept
-        count.callIsOver(at: kept.lastSeen)
+        count.takenBackAfterRelaunch()
         listening = count
+        self.resumesLocked = resumesLocked
     }
+
+    /// Set by `restore`: a locked call from before the quit can carry on.
+    private var resumesLocked = false
 
     /// What the cap is counted with: the Mac's running time (`RunningTime`)
     /// and the plan, as they are at this event.
@@ -514,6 +525,21 @@ public struct MeetingNotesFlow: Equatable, Sendable {
                 firstStarted = last.firstStarted ?? at
                 return finished + [.startNotes(call, continuing: true)]
             }
+            // The call the app quit during, past its limit, still on: it
+            // carries on locked into its folder, as if the app had never
+            // gone. Counted as long, so it is never dropped as a short call.
+            if locks, resumesLocked, let reading, listening?.relaunched == true, isSpent(for: call, reading),
+               var count = listening {
+                resumesLocked = false
+                let listened = count.listened(at: reading.running)
+                count.close(at: reading.running)
+                count.carryOn(into: call, at: reading.running)
+                listening = count
+                phase = .recording(call, since: at)
+                locked = true
+                firstStarted = at.addingTimeInterval(-listened)
+                return finished + [.startNotes(call, continuing: true)]
+            }
             // Its notes are used up: no offer, and nothing starts. Said for
             // as long as the call is on, never left to be wondered at.
             if isSpent(for: call, reading) {
@@ -521,6 +547,9 @@ public struct MeetingNotesFlow: Equatable, Sendable {
                 case .offering, .startingSoon: phase = .idle
                 default: break
                 }
+                // The same call, on: "Take notes" during it carries on its
+                // count however long it lasts.
+                if let reading { listening?.callIsBack(call, at: reading.running) }
                 sayUsedUp(call, at: at)
                 return finished
             }
@@ -938,13 +967,31 @@ public struct MeetingNotesFlow: Equatable, Sendable {
     /// `locks` as `apply` has it: the heads-up then says the rest is kept.
     public func limitWord(running: TimeInterval, plan: PlanSnapshot, locks: Bool = false) -> LimitWord? {
         if locked {
-            if case .recording = phase { return .stillListening }
+            // Pro bought past the limit: the rest opens once the call is
+            // over (`CallUnlockService` never opens a call still heard).
+            if case .recording = phase { return CallUnlock.opens(on: plan) ? .opensAfterCall : .stillListening }
             return .kept
         }
         if stoppedAtLimit { return .stopped }
         guard case .recording = phase, let left = listening?.left(at: running, plan: plan) else { return nil }
         guard left > 0 && left <= LimitWord.headsUp else { return nil }
         return locks ? .locksSoon : .stopsSoon
+    }
+
+    /// Whole minutes the notes may still listen on a plan that caps them,
+    /// rounded up, for "56 min left on Free" beside the panel's timer from
+    /// the start of the call, so the limit is a fact and not a surprise at
+    /// minute 55. Nil on a plan with no cap, once locked or stopped, and
+    /// when nothing is being taken.
+    public func minutesLeft(running: TimeInterval, plan: PlanSnapshot) -> Int? {
+        guard case .recording = phase, !locked, !stoppedAtLimit,
+              let left = listening?.left(at: running, plan: plan) else { return nil }
+        return max(0, Int((left / 60).rounded(.up)))
+    }
+
+    /// Beside the panel's timer: "56 min left on Free".
+    public static func minutesLeftWord(_ minutes: Int) -> String {
+        String(localized: "\(minutes) min left on Free")
     }
 
     /// Free's notes stop at `PlanLimits.freeNotesListen`; the call goes on.
@@ -959,8 +1006,23 @@ public struct MeetingNotesFlow: Equatable, Sendable {
         case stillListening
         /// Locked notes, written or ready. The ready card says how much is
         /// kept, and until when, from the call (`LockedCallWords.ready`);
-        /// this is the line without it.
+        /// this is the line without it. Never "Notes ready": it is said
+        /// while the call's end is still being saved, on a plan that
+        /// writes no notes.
         case kept
+        /// Past the limit, locked, and Pro bought since: still sealed, and
+        /// opened as soon as the call ends.
+        case opensAfterCall
+
+        /// Whether "See Pro" goes with it: before the limit, buying Pro
+        /// covers the whole call, and past it, Pro opens the rest. Not once
+        /// Pro is bought.
+        public var offersPro: Bool { self != .opensAfterCall }
+
+        /// Under the heads-up, beside "See Pro": minute 55 to 60 is the one
+        /// moment buying Pro loses nothing (`NotesListening` lifts the cap
+        /// at once).
+        public static let upgradeNow = String(localized: "Get Pro now and this whole call is covered.")
 
         /// How long before the limit the heads-up starts.
         public static let headsUp: TimeInterval = 5 * 60
@@ -969,15 +1031,18 @@ public struct MeetingNotesFlow: Equatable, Sendable {
         /// wider pill is allowed for this long only (`CompactSlot`'s ladder).
         public static let pillFor: TimeInterval = 30
 
-        /// In the call pill, in place of the call's timer.
+        /// In the call pill, in place of the call's timer. Free keeps a
+        /// transcript, so its limit is the transcript's: "notes" is what
+        /// Pro writes, and is never said of what Free has.
         public var pillWord: String {
             switch self {
-            case .stopsSoon: String(localized: "Notes stop at \(PlanLimits.freeNotesListenMinutes) min")
+            case .stopsSoon: String(localized: "Transcript stops at \(PlanLimits.freeNotesListenMinutes) min")
             // Nothing stops: the rest is heard and kept, so it never says so.
-            case .locksSoon: String(localized: "\(PlanLimits.freeNotesListenMinutes) min of notes, rest kept")
+            case .locksSoon: String(localized: "\(PlanLimits.freeNotesListenMinutes) min transcript, rest kept")
             case .stopped: String(localized: "Notes stopped")
             case .stillListening: String(localized: "Still listening")
-            case .kept: String(localized: "Notes ready")
+            case .kept: String(localized: "\(PlanLimits.freeNotesListenMinutes) min saved, rest kept")
+            case .opensAfterCall: String(localized: "On Pro now")
             }
         }
 
@@ -985,15 +1050,17 @@ public struct MeetingNotesFlow: Equatable, Sendable {
         public var line: String {
             switch self {
             case .stopsSoon:
-                String(localized: "Notes stop at \(PlanLimits.freeNotesListenMinutes) minutes on Free. The call itself goes on.")
+                String(localized: "The transcript stops at \(PlanLimits.freeNotesListenMinutes) minutes on Free. The call itself goes on.")
             case .stopped:
-                String(localized: "The first \(PlanLimits.freeNotesListenMinutes) minutes are saved. Pro takes notes of the whole call.")
+                String(localized: "The first \(PlanLimits.freeNotesListenMinutes) minutes are in the transcript. Pro takes the whole call, with notes.")
             case .locksSoon:
-                String(localized: "Free's notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes. After that Airlock goes on listening and holds the rest \(LockedCallWords.keptDays) days, for Pro.")
+                String(localized: "Free's transcript covers the first \(PlanLimits.freeNotesListenMinutes) minutes. After that Airlock goes on listening and holds the rest \(LockedCallWords.keptDays) days, for Pro.")
             case .stillListening:
-                String(localized: "Your notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes. The rest is kept \(LockedCallWords.keptDays) days, for Pro.")
+                String(localized: "The transcript covers the first \(PlanLimits.freeNotesListenMinutes) minutes. The rest is kept \(LockedCallWords.keptDays) days, for Pro.")
             case .kept:
-                String(localized: "Notes cover the first \(PlanLimits.freeNotesListenMinutes) minutes. The rest is kept \(LockedCallWords.keptDays) days, for Pro.")
+                String(localized: "The transcript covers the first \(PlanLimits.freeNotesListenMinutes) minutes. The rest is kept \(LockedCallWords.keptDays) days, for Pro.")
+            case .opensAfterCall:
+                String(localized: "You're on Pro now. The rest of this call opens when it ends.")
             }
         }
     }

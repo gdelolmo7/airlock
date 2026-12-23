@@ -13,7 +13,7 @@ import Foundation
 /// written where the widget can read them.
 ///
 /// A click on a copy opens `airlock://clip?id=<uuid>`, and the app copies it
-/// again only if that copy is in the history and shown on this plan. A link
+/// again only if that copy is still in the history. A link
 /// typed by anybody can at most put back something you copied yourself.
 public struct DeskClips: Codable, Equatable, Sendable {
     public struct Clip: Codable, Equatable, Sendable, Identifiable {

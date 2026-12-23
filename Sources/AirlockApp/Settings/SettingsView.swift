@@ -237,7 +237,6 @@ private struct GeneralPane: View {
 
             NotchScreenSection(followsMainDisplay: $model.followsMainDisplay,
                                showsOnExternalWhenClosed: $model.showsOnExternalWhenClosed,
-                               canSeeFullScreen: TypeService.isTrusted,
                                hidesWhenIdle: NotchScreen.target?.standInCutout != nil
                                    ? $model.hidesIdleStandIn : nil)
 
@@ -256,12 +255,16 @@ private struct GeneralPane: View {
             LookToggleRow("Open on hover",
                           subtitle: String(localized: "Rest the pointer on the notch to open it. Clicking always works."),
                           isOn: $openOnHover)
+                .settingsAnchor(.openOnHover)
             LookToggleRow("Trackpad feedback", subtitle: String(localized: "A light tap under your finger for things you do"),
                           isOn: $trackpadTicks)
+                .settingsAnchor(.trackpadFeedback)
+            ShortcutsSection()
 
             // Version and updates. What was the About pane, where people were
             // already going to look for it.
             AboutRows()
+            HelpRow()
             if CrashReporter.shared.isAvailable {
                 CrashReportsSection(isOn: Binding(get: { CrashReporter.shared.isEnabled },
                                                   set: { CrashReporter.shared.isEnabled = $0 }))
@@ -270,6 +273,7 @@ private struct GeneralPane: View {
                 UsageCountsSection(isOn: Binding(get: { UsageCounts.shared.isEnabled },
                                                  set: { UsageCounts.shared.choose($0, from: .settings) }))
             }
+            MoveResetRemoveRows()
         } more: {
             LookGroupLabel("Screen")
             LookNote(NotchScreenSection.explanation(followsMainDisplay: model.followsMainDisplay))
@@ -279,31 +283,33 @@ private struct GeneralPane: View {
             // Updates, crash reports, health, and the diagnostics paste
             // under the advanced switch.
             AboutDetails()
+            LookGroupLabel("Moving, resetting and removing")
+            ForEach(MoveResetRemoveRows.notes, id: \.self) { LookNote($0) }
             AdvancedSwitch()
         }
     }
 }
 
-/// "Which screen is the notch on?" — the placement switches, and the two
-/// cases where the notch cannot do what the explanation promises.
+/// "Which screen is the notch on?" — the placement switches, and the case
+/// where the notch cannot do what the explanation promises.
 ///
 /// Values in rather than models read, so the state gallery draws these rows
 /// as they ship (I21, I23). It changes no placement; it only says what the
 /// placement rules already do.
+///
+/// **No Accessibility warning here.** There was one ("the notch can't tell
+/// when an app is full screen"), and it stopped being true when
+/// `FullScreenFront` learned to read the window's frame without the
+/// permission. It still sat on General for every new install, pushing the
+/// one permission setup deliberately does not ask for.
 struct NotchScreenSection: View {
     @Binding var followsMainDisplay: Bool
     @Binding var showsOnExternalWhenClosed: Bool
-    /// Whether Accessibility is granted — full screen is read through it.
-    var canSeeFullScreen: Bool
     /// "Only show it when something's happening". Nil where the island sits
     /// over a real notch, which is black hardware either way, so the row is
     /// not drawn there.
     var hidesWhenIdle: Binding<Bool>? = nil
 
-    /// Without Accessibility, `FullScreenFront` cannot see a full-screen
-    /// window, so the notch stays over it — and nothing said why.
-    static let fullScreenNeedsAccessibility =
-        String(localized: "Without the Accessibility permission the notch can't tell when an app is full screen, so it stays on top of it.")
     /// Lid closed, this switch off: there is no screen left to draw on, and
     /// until this sentence nothing said so before it happened.
     static let lidClosedHidesTheNotch =
@@ -334,10 +340,7 @@ struct NotchScreenSection: View {
                               ? String(localized: "Hidden until you dictate, a call starts, an agent needs you or you move the pointer to the top")
                               : String(localized: "Always in the middle of the menu bar"),
                           isOn: hidesWhenIdle)
-        }
-        if !canSeeFullScreen {
-            ProblemCard(sentence: Self.fullScreenNeedsAccessibility, button: String(localized: "Turn it on"),
-                        action: { TypeService.openAccessibilitySettings() })
+                .settingsAnchor(.hidesWhenIdle)
         }
     }
 }
@@ -406,6 +409,11 @@ private struct NotchLookRows: View {
             }
         }
         .settingsAnchor(.surface)
+        // Glass is kept as the choice and drawn as Black while the Mac asks
+        // for a solid ground; saying so stops it looking like the menu broke.
+        if appearance.surface != appearance.shownSurface {
+            LookNote("Reduce transparency or Increase contrast is on in your Mac's Accessibility settings, so the notch shows Black for now.")
+        }
 
         // The screen's range, not the product's: half the screen is the whole
         // window, the island drawn around the panel has to fit in it, and
@@ -430,7 +438,14 @@ private struct NotchLookRows: View {
                        label: String(localized: "\(Int(appearance.textScale * 100))%"))
         }
         .settingsAnchor(.textSize)
-        if appearance.textScale > 1.2 {
+        // Said at the slider, not in a note further down (review A11Y-07):
+        // the Mac's own Text size moves this too, and past 140% nothing grows.
+        if appearance.textScaleIsHeldAtCeiling {
+            LookNote("Your Mac's text size and this slider together ask for more than 140%, the most Airlock can show for now. Past it, pictures and the calendar would be cut off.")
+        } else if appearance.systemTextScale > 1.001 {
+            LookNote("Your Mac's text size adds to this: Airlock's text is at \(Int((appearance.effectiveTextScale * 100).rounded()))% now.")
+        }
+        if appearance.effectiveTextScale > 1.2 {
             // Honest rather than silent: at the top of the range a narrow
             // panel runs out of width before it runs out of height, and the
             // fix is the slider directly above.
@@ -456,11 +471,23 @@ private struct NotchLookRows: View {
             .onChange(of: appearance.showsClaudeUsage) { _, on in
                 usage.sync(wantsUsage: on)
             }
+        // How the figures are got, said where they are switched on (AGT-17):
+        // the sign-in Claude Code saved, sent to Anthropic and nowhere else.
+        // Off, nothing is read or asked and the status line is the only
+        // source, so its state shows below.
+        if appearance.showsClaudeUsage, agents.isEnabled {
+            LookToggleRow("Use Claude Code's sign-in",
+                          subtitle: String(localized: "Asks Anthropic for your limits with the sign-in Claude Code saved on this Mac. Nothing goes to Airlock."),
+                          isOn: $appearance.readsClaudeSignIn)
+                .onChange(of: appearance.readsClaudeSignIn) { _, on in
+                    if !on { AccountUsage.forget() }
+                }
+        }
         // The status line's state only matters while it is the figures' only
         // source: with a Claude account answering directly, they update
         // whoever holds it.
         if appearance.showsClaudeUsage, agents.isEnabled {
-            if !agents.accountsAnswer() {
+            if !appearance.readsClaudeSignIn || !agents.accountsAnswer() {
                 usageConnection
             } else {
                 LookNote("Connected. The figures come from your Claude account and update whenever a Claude agent works.")
@@ -526,7 +553,7 @@ private struct NotchLookNotes: View {
         LookGroupLabel("Look")
         LookNote(surfaceNote)
         LookNote(gutterSummary)
-        LookNote("Text size makes the notch's text up to 140% bigger. The strip beside the camera keeps its size — text that grew there would be cut off rather than wrap — and the top bar grows only part way, because it has to stay clear of the camera.")
+        LookNote("Airlock's text follows your Mac's text size (System Settings › Accessibility › Display), and Text size here makes it bigger on top of that, up to 140% in all. The strip beside the camera keeps its size — text that grew there would be cut off rather than wrap — and the top bar grows only part way, because it has to stay clear of the camera.")
         LookRow("Width and text size", subtitle: String(localized: "Back to how they came")) {
             HStack(spacing: 6) {
                 LookButton("Reset width") { appearance.panelWidth = NotchAppearanceModel.defaultPanelWidth }
@@ -814,6 +841,7 @@ private struct AboutRows: View {
     var body: some View {
         @Bindable var updater = updater
         LookRow("Version") { LookValue(model.versionLabel) }
+            .settingsAnchor(.version)
         // The whole group, not just the button. Packaging leaves the updater
         // out entirely when there is no appcast URL or signing key, and
         // `swift run` has nothing to update either — rows offering to check
@@ -825,6 +853,18 @@ private struct AboutRows: View {
                            statusLine: updater.statusLine,
                            onCheck: { updater.checkForUpdates() })
         }
+    }
+}
+
+/// Where a person answers: the same address as the Help menu's
+/// (`HelpLinks`). On the page so Settings search has somewhere to land for
+/// "help", "support" or "email", which found nothing before.
+private struct HelpRow: View {
+    var body: some View {
+        LookRow("Help", subtitle: String(localized: "A person reads every email to \(HelpLinks.email)")) {
+            LookButton("Write to us") { NSWorkspace.shared.open(HelpLinks.emailURL) }
+        }
+        .settingsAnchor(.help)
     }
 }
 
@@ -1033,11 +1073,21 @@ struct AgentsPane: View {
     }
 
     @ViewBuilder private func connectionRows(_ row: SettingsModel.AgentRow) -> some View {
-        LookRow(row.name, subtitle: caption(for: row.kind)) {
+        let connection = LookRow(row.name, subtitle: caption(for: row.kind)) {
             HStack(spacing: 10) {
                 StatusBadge(status: row.status)
                 actionButton(row)
             }
+        }
+        // Search lands on the first agent's row: Connect and Disconnect are
+        // there, and an anchor can name only one row.
+        if row.id == model.agents.first?.id {
+            connection.settingsAnchor(.agentConnections)
+        } else {
+            connection
+        }
+        if case .partlyInstalled(let reason) = row.status {
+            ProblemCard(icon: "exclamationmark.triangle", sentence: reason, tone: .needs)
         }
         if case .conflict = row.status {
             // The same sentence the Agents tab draws (X25): Airlock never
@@ -1112,6 +1162,13 @@ struct AgentsPane: View {
         }
         .disabled(Sounds.binding($soundLevel).wrappedValue == .off)
 
+        // AGT-07: the one way to hear of a waiting request away from the
+        // screen the island is on. Approve is offered only for what the
+        // notification shows whole and the risk floor lets through.
+        LookToggleRow("Notify me when I'm not looking",
+                      subtitle: String(localized: "A Mac notification with Approve and Deny, when a request waits and the notch isn't in front of you"),
+                      isOn: Binding(get: { agents.notifiesOnRequest }, set: { agents.notifiesOnRequest = $0 }))
+
         // Card Agents 1. Here rather than beside the usage figures on The
         // notch page: those rows are about what the top bar shows, and this is
         // about being told something, the subject of this page.
@@ -1153,13 +1210,15 @@ struct AgentsPane: View {
         LookNote("A request never takes the keyboard by itself — it arrives while you're typing somewhere else, and a keypress meant for your editor would answer something you hadn't read. Press the shortcut and the request becomes answerable; only then does it show its shortcuts.")
         LookNote("With nothing waiting it opens the Agents tab, and pressing it again closes it. It works even with AI agents switched off in Settings › \(SettingsPane.appearance.tabTitle), because a waiting request is shown either way.")
         LookNote("Without a sound, the notch opening is the signal, and that reaches you only if you're looking at the screen. A sound reaches you wherever you are; the spoken announcement reaches VoiceOver users. Settings › General › Sounds turns every Airlock sound on or off.")
-        LookNote("Claude usage only updates while Claude Code is running in a terminal.")
+        LookNote("Claude usage is asked of Anthropic with the sign-in Claude Code saved on this Mac, soon after a Claude agent does something and never more than once a minute. Airlock only reads that sign-in and sends it nowhere else. With \"Use Claude Code's sign-in\" off, the figures come only from the line at the bottom of a Claude session in a terminal, so they update only while one runs.")
 
         // Read-only here and edited in a file: a number you cannot change is
         // not a setting, it is a fact about an installation. `ask_timeout` is
         // read from the policy file but it is about being interrupted, not
         // about what runs, so it sits with answering.
-        LookRow("Hand the question back after") {
+        // Says where it is changed, since nothing here changes it (SET-17).
+        LookRow("Hand the question back after",
+                subtitle: String(localized: "Set as ask_timeout in the Everywhere rules file: Open in editor, under Rules file below")) {
             LookValue(model.policy.askTimeout > 0
                       ? "\(Int(model.policy.askTimeout)) seconds"
                       : "never — it waits")
@@ -1177,6 +1236,8 @@ struct AgentsPane: View {
             LookButton("Disconnect") { model.toggle(row) }
         case .notInstalled:
             LookButton("Connect", prominent: true) { model.toggle(row) }
+        case .partlyInstalled:
+            LookButton("Connect again", prominent: true) { model.toggle(row) }
         case .conflict:
             // The fix is an edit in that file, so the file is the first thing
             // to reach for; the card below has the fresh look after it.
@@ -1187,7 +1248,7 @@ struct AgentsPane: View {
     private func caption(for kind: AgentKind) -> String? {
         switch kind {
         case .codex:
-            return String(localized: "Shows what Codex is doing. Its requests are still answered in the terminal.")
+            return String(localized: "Shows when Codex starts and finishes. Airlock can't tell when Codex is waiting for you, so answer it in its terminal.")
         case .claudeCode:
             return String(localized: "Requests come to the notch: Approve, Deny or Always, plus your rules.")
         default:
@@ -1423,7 +1484,7 @@ private struct StatusBadge: View {
         switch status {
         case .installed: return Theme.done
         case .notInstalled: return Theme.textTertiary
-        case .conflict: return Theme.needs
+        case .conflict, .partlyInstalled: return Theme.needs
         }
     }
 
@@ -1432,6 +1493,7 @@ private struct StatusBadge: View {
         case .installed: return String(localized: "Connected")
         case .notInstalled: return String(localized: "Not connected")
         case .conflict: return String(localized: "Needs a hand")
+        case .partlyInstalled: return String(localized: "Partly connected")
         }
     }
 }
@@ -1520,15 +1582,61 @@ private struct PolicyRows: View {
         // ordering is the safety story — a project deny is the thing that
         // beats an Everywhere allow.
         rules(.deny)
+        projectFolderRules
         rules(.allow)
     }
 
-    /// The project's folder, because the segment title is only its last
-    /// component. Nothing here writes a .gitignore: a shared project rule is
-    /// often exactly what a team wants committed.
+    /// The rules the project carries in its own folder, read-only, under the
+    /// person's own Never runs: they are Never runs too, and in force. A
+    /// project downloaded from someone else can bring them, and they refused
+    /// things while nothing here said they existed. No trash button: the file
+    /// belongs to the project, and taking a line out here would be a change to
+    /// somebody's repository made from a settings window.
+    @ViewBuilder
+    private var projectFolderRules: some View {
+        if let folder = model.projectFolderRules {
+            LookGroupLabel("Never runs, from the project's own folder")
+            if !folder.problems.isEmpty {
+                ProblemCard(sentence: String(localized: "This file has a mistake in it, so Airlock isn't using any of it."),
+                            tone: .stopped)
+            } else if folder.deny.isEmpty {
+                LookNote("It has no Never runs rules, so it changes nothing.")
+            } else {
+                ForEach(folder.deny, id: \.self) { rule in
+                    HStack(spacing: 9) {
+                        Image(systemName: "nosign")
+                            .foregroundStyle(Theme.danger)
+                        Text(rule.text)
+                            .font(Theme.chrome(12).monospaced())
+                            .foregroundStyle(Theme.textPrimary)
+                            .textSelection(.enabled)
+                        Spacer(minLength: 8)
+                    }
+                    .lookRowBox()
+                }
+            }
+            LookRow("File", subtitle: folder.path) {
+                LookButton("Show in Finder") { model.revealProjectFolderRules() }
+            }
+            LookNote(projectFolderNote(ignoring: folder.ignoredAllow.count))
+        }
+    }
+
+    private func projectFolderNote(ignoring allowed: Int) -> String {
+        let base = String(localized: "The project brought these rules with it, in its own folder. They can only stop things, never let them run, and they aren't yours to change here: edit or delete the file to change them.")
+        guard allowed > 0 else { return base }
+        return base + " " + (allowed == 1
+            ? String(localized: "Its one Runs without asking rule is ignored.")
+            : String(localized: "Its \(allowed) Runs without asking rules are ignored."))
+    }
+
+    /// Where the rules being edited live. They used to be kept inside the
+    /// project and this said so; they moved beside the Everywhere file so a
+    /// downloaded project can't pre-approve anything (`PolicyStore`), and the
+    /// line kept saying git would show them.
     private var scopeSubtitle: String? {
         guard case .project = model.policyScope else { return nil }
-        return String(localized: "Kept inside the project, so git shows it as a new file")
+        return String(localized: "Your rules for this project, kept on this Mac outside the project's folder")
     }
 
     // MARK: - Rule lists
@@ -1711,10 +1819,11 @@ private struct PolicyDetails: View {
             precedence(1, "Never runs", "auto-denied, and the agent is told which rule.")
             precedence(2, "Risky commands", "rm -rf, sudo, force push and the like always ask, whatever the other list says. Built in, not editable.")
             precedence(3, "Runs without asking", "auto-approved silently.")
-            precedence(4, "Otherwise", "the notch asks you.")
+            precedence(4, "Otherwise", "the notch asks you, unless Claude Code would run it without asking: reading files in the project, or what its own settings already allow. Anything Claude's own settings refuse is left to Claude.")
         }
         .lookRowBox()
-        LookNote("Each project can have its own rules, kept in the project's folder. They add to the Everywhere rules, and a project's Never runs always beats an Everywhere Runs without asking. The Always button in the notch writes to the project's rules when the agent was started in a folder.")
+        LookNote("Each project can have its own rules, kept on this Mac outside the project's folder. They add to the Everywhere rules, and a project's Never runs always beats an Everywhere Runs without asking. The Always button in the notch writes to the project's rules when the agent was started in a folder.")
+        LookNote("A project can also bring Never runs rules in its own folder, in .airlock/policy.yaml. They count too, and they're listed with that project's rules. Anything they would let run is ignored.")
 
         if advanced {
             LookGroupLabel("Try a request")
@@ -1772,6 +1881,12 @@ private struct PolicyDetails: View {
                     }
                     LookButton("Reload") { model.refresh() }
                 }
+            }
+            // What "Create starter rules" will add, before it is pressed. It
+            // said nothing, and adding any one rule used to bring the same set
+            // along unseen; now only this button writes them, and says which.
+            if !model.scopedPolicy.exists, model.policyScope == .everywhere {
+                LookNote(String(localized: "Starter rules let these run without asking: \(PolicyStore.starterAllowRules.joined(separator: ", ")). You can remove any of them afterwards."))
             }
             if let note = model.policyNote {
                 LookNote(note)
